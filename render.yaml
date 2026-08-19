@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: chess-inferential-engine-api
+    env: python
+    buildCommand: "apt-get update && apt-get install -y stockfish && pip install -r requirements.txt"
+    startCommand: "uvicorn backend.api.main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.2
+      - key: STOCKFISH_PATH
+        value: /usr/games/stockfish
+      - key: CORS_ORIGINS
+        value: "*"
