@@ -360,6 +360,7 @@ export default function AnalyzeGamePage(): React.JSX.Element {
           <ChessBoard
             position={boardPosition}
             lastMove={lastMoveSquares}
+            mode="review"
           />
         </div>
 
