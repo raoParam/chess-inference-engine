@@ -1,23 +1,33 @@
 """Analysis endpoints for single move and full game chess inference.
 
 Layer: Layer 5 — API Layer
-Responsibility: Accepts PGN/FEN requests, coordinates pipeline across layers 1-4,
-and returns structured MoveAnalysis / GameAnalysis responses.
+Responsibility: Accepts PGN/FEN requests, coordinates opening book fast-path,
+two-stage selective deep analysis across layers 1-4, and returns structured MoveAnalysis / GameAnalysis responses.
 """
 
 from collections import Counter
 from dataclasses import asdict
 import uuid
-from typing import List, Optional
+from typing import Dict, List, Optional
 
+import chess
 from fastapi import APIRouter, HTTPException, status
 
-from backend.config import STOCKFISH_DEPTH
+from backend.config import (
+    DEEP_ANALYSIS_DEPTH,
+    DEEP_ANALYSIS_MULTIPV,
+    SCREENING_DEPTH,
+    SCREENING_MULTIPV,
+    STOCKFISH_DEPTH,
+    STOCKFISH_MULTIPV,
+)
+from backend.engine.opening_book import OpeningBookEntry, lookup_opening
 from backend.engine.position_delta import compute_position_delta
 from backend.engine.position_parser import apply_move, parse_fen, parse_pgn
-from backend.engine.stockfish_client import analyze
+from backend.engine.stockfish_client import StockfishSession, analyze
 from backend.explanation.llm_generator import generate_with_llm
 from backend.explanation.template_generator import generate_explanation
+from backend.inference.candidate_selector import select_deep_analysis_candidates
 from backend.inference.causal_chain import build_reasoning_chain
 from backend.inference.classifier import classify_move, get_best_move_explanation
 from backend.inference.concept_matcher import match_concepts
@@ -29,6 +39,7 @@ from backend.models import (
     GameAnalysisSummarySchema,
     MoveAnalysisSchema,
     PositionDeltaSchema,
+    StockfishResult,
 )
 
 router = APIRouter(prefix="/analyze", tags=["analyze"])
@@ -41,6 +52,14 @@ def execute_move_analysis_pipeline(
     use_llm: bool = False,
     api_key: Optional[str] = None,
     depth: int = STOCKFISH_DEPTH,
+    multipv: int = STOCKFISH_MULTIPV,
+    session: Optional[StockfishSession] = None,
+    sf_before: Optional[StockfishResult] = None,
+    sf_after: Optional[StockfishResult] = None,
+    analysis_stage: int = 1,
+    opening_name: Optional[str] = None,
+    opening_book_hit: bool = False,
+    book_moves: Optional[List[str]] = None,
 ) -> MoveAnalysisSchema:
     """Executes the full 4-layer inferential engine analysis pipeline for a single move."""
     # 1. Validate FEN and Parse board
@@ -79,10 +98,18 @@ def execute_move_analysis_pipeline(
     # 3. Layer 1 — Facts (PositionDelta)
     delta = compute_position_delta(fen_before, move_uci)
 
-    # 4. Engine Analysis (Stockfish)
+    # 4. Engine Analysis (Stockfish) — only if not supplied by opening book or session
     try:
-        sf_before = analyze(fen_before, depth=depth)
-        sf_after = analyze(fen_after, depth=depth)
+        if sf_before is None:
+            try:
+                sf_before = analyze(fen_before, depth=depth, multipv=multipv, session=session)
+            except TypeError:
+                sf_before = analyze(fen_before, depth=depth)
+        if sf_after is None:
+            try:
+                sf_after = analyze(fen_after, depth=depth, multipv=multipv, session=session)
+            except TypeError:
+                sf_after = analyze(fen_after, depth=depth)
     except FileNotFoundError as fnfe:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -96,41 +123,55 @@ def execute_move_analysis_pipeline(
     concepts = match_concepts(delta, sf_after)
 
     # 6. Layer 3 — Classification (Classifier & Causal Chain)
-    classification, _ = classify_move(delta, concepts, sf_before, sf_after)
-    reasoning_chain = build_reasoning_chain(
-        delta, concepts, classification, sf_before, sf_after
-    )
-    best_move_explanation = get_best_move_explanation(sf_before.best_move, [])
+    if opening_book_hit:
+        classification = "BOOK"
+        reasoning_chain = [
+            f"Move matches standard chess opening theory in the {opening_name}." if opening_name else "Move matches known opening theory.",
+            "Development and central control are preserved according to book principles.",
+        ]
+        best_move_explanation = "This is a standard book continuation."
+    else:
+        classification, _ = classify_move(delta, concepts, sf_before, sf_after)
+        reasoning_chain = build_reasoning_chain(
+            delta, concepts, classification, sf_before, sf_after
+        )
+        best_move_explanation = get_best_move_explanation(sf_before.best_move, [])
 
-    # 7. Layer 4 — Explanation (LLM with deterministic Template fallback)
+    # 7. Layer 4 — Explanation (Book / LLM / Template)
     explanation: Optional[str] = None
     lesson: Optional[str] = None
     source = "template"
 
-    if use_llm and api_key:
-        llm_result = generate_with_llm(
-            delta=delta,
-            concepts=concepts,
-            stockfish_before=sf_before,
-            stockfish_after=sf_after,
-            classification=classification,
-            player_level=player_level,
-            api_key=api_key,
-        )
-        if llm_result:
-            explanation, lesson = llm_result
-            source = "llm"
+    if opening_book_hit:
+        op_title = opening_name or "standard opening"
+        explanation = f"Theoretical book move in the {op_title}. Follows established grandmaster opening preparation."
+        lesson = "Playing recognized opening moves ensures efficient piece development and solid king safety."
+        source = "book"
+    else:
+        if use_llm and api_key:
+            llm_result = generate_with_llm(
+                delta=delta,
+                concepts=concepts,
+                stockfish_before=sf_before,
+                stockfish_after=sf_after,
+                classification=classification,
+                player_level=player_level,
+                api_key=api_key,
+            )
+            if llm_result:
+                explanation, lesson = llm_result
+                source = "llm"
 
-    if not explanation or not lesson:
-        explanation, lesson = generate_explanation(
-            concepts=concepts,
-            delta=delta,
-            stockfish=sf_after,
-            player_level=player_level,
-            classification=classification,
-            stockfish_before=sf_before,
-        )
-        source = "template"
+        if not explanation or not lesson:
+            explanation, lesson = generate_explanation(
+                concepts=concepts,
+                delta=delta,
+                stockfish=sf_after,
+                player_level=player_level,
+                classification=classification,
+                stockfish_before=sf_before,
+            )
+            source = "template"
 
     # 8. Assemble structured MoveAnalysis response
     delta_dict = asdict(delta)
@@ -163,12 +204,29 @@ def execute_move_analysis_pipeline(
         lesson=lesson,
         explanation_source=source,
         player_level=player_level,
+        analysis_stage=analysis_stage,
+        analysis_depth=depth,
+        opening_name=opening_name,
+        opening_book_hit=opening_book_hit,
+        book_moves=book_moves or [],
     )
 
 
 @router.post("/move", response_model=MoveAnalysisSchema)
 def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
     """Analyzes a single chess move and returns complete inferential explanation."""
+    # Check if position is a known opening book entry
+    book_entry = lookup_opening(request.fen_before)
+    is_book = False
+    op_name = None
+    rec_moves = []
+    if book_entry:
+        op_name = book_entry.name
+        rec_moves = book_entry.moves
+        clean_move = request.move.strip()
+        if clean_move in book_entry.moves:
+            is_book = True
+
     return execute_move_analysis_pipeline(
         fen_before=request.fen_before,
         move_input=request.move,
@@ -176,10 +234,15 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
         use_llm=request.use_llm,
         api_key=request.api_key,
         depth=STOCKFISH_DEPTH,
+        multipv=STOCKFISH_MULTIPV,
+        analysis_stage=2,
+        opening_name=op_name,
+        opening_book_hit=is_book,
+        book_moves=rec_moves,
     )
 
 
-def generate_game_summary(moves: List[MoveAnalysisSchema]) -> GameAnalysisSummarySchema:
+def generate_game_summary(moves: List[MoveAnalysisSchema], opening_name: Optional[str] = None, opening_eco: Optional[str] = None) -> GameAnalysisSummarySchema:
     """Generates an aggregated game review summary with recurring tactical weaknesses."""
     total_blunders = sum(1 for m in moves if m.classification == "BLUNDER")
     total_mistakes = sum(1 for m in moves if m.classification == "MISTAKE")
@@ -187,10 +250,10 @@ def generate_game_summary(moves: List[MoveAnalysisSchema]) -> GameAnalysisSummar
 
     # Top 3 key moments by magnitude of evaluation delta
     key_moments = sorted(
-        moves,
+        [m for m in moves if not m.opening_book_hit],
         key=lambda m: abs(m.eval_delta),
         reverse=True,
-    )[:3]
+    )[:3] if moves else []
 
     # Recurring concept weaknesses (concepts appearing across mistakes and blunders)
     concept_counter: Counter[str] = Counter()
@@ -209,12 +272,14 @@ def generate_game_summary(moves: List[MoveAnalysisSchema]) -> GameAnalysisSummar
         total_inaccuracies=total_inaccuracies,
         key_moments=key_moments,
         recurring_weaknesses=recurring_weaknesses,
+        opening_name=opening_name,
+        opening_eco=opening_eco,
     )
 
 
 @router.post("/game", response_model=GameAnalysisResponse)
 def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
-    """Analyzes a complete chess game from PGN and produces game-level review."""
+    """Analyzes a complete chess game from PGN via Opening Book Fast Path + Two-Stage Selective Deep Analysis."""
     try:
         moves_data = parse_pgn(request.pgn)
     except ValueError as ve:
@@ -229,33 +294,193 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
             detail="The provided PGN contains no valid moves.",
         )
 
-    analyzed_moves: List[MoveAnalysisSchema] = []
     llm_calls_made = 0
 
-    # Analyze each move sequentially (using depth=15 for performance)
-    for move_info in moves_data:
-        # Rate limit LLM calls per game
-        allow_llm = request.use_llm and (llm_calls_made < 3)
+    try:
+        with StockfishSession() as session:
+            # -------------------------------------------------------------------
+            # 1. Collect all position FENs in chronological order: P0, P1, ..., PN
+            # -------------------------------------------------------------------
+            fens: List[str] = [moves_data[0]["fen_before"]] + [m["fen_after"] for m in moves_data]
 
-        move_analysis = execute_move_analysis_pipeline(
-            fen_before=move_info["fen_before"],
-            move_input=move_info["san"],
-            player_level=request.player_level,
-            use_llm=allow_llm,
-            api_key=request.api_key,
-            depth=15,
-        )
+            # -------------------------------------------------------------------
+            # 2. Stage 1 Position Screening with Local Opening Book Fast Path
+            # -------------------------------------------------------------------
+            stage1_position_results: List[StockfishResult] = []
+            book_hits: Dict[int, OpeningBookEntry] = {}
+            game_opening_name: Optional[str] = None
+            game_opening_eco: Optional[str] = None
 
-        if move_analysis.explanation_source == "llm":
-            llm_calls_made += 1
+            for idx, fen in enumerate(fens):
+                entry = lookup_opening(fen)
+                if entry is not None:
+                    # Opening Book Hit: bypass Stockfish screening!
+                    book_hits[idx] = entry
+                    if entry.name != "Starting Position":
+                        game_opening_name = entry.name
+                        game_opening_eco = entry.eco
 
-        analyzed_moves.append(move_analysis)
+                    top_move = entry.moves[0] if entry.moves else ""
+                    stage1_position_results.append(
+                        StockfishResult(
+                            eval=0.1,
+                            best_move=top_move,
+                            pv=entry.moves,
+                            depth=0,
+                            mate_in=None,
+                        )
+                    )
+                else:
+                    # Book Miss: Run Stage 1 Stockfish screening (depth=15, multipv=1)
+                    try:
+                        res = analyze(
+                            fen,
+                            depth=SCREENING_DEPTH,
+                            multipv=SCREENING_MULTIPV,
+                            session=session,
+                        )
+                    except TypeError:
+                        try:
+                            res = analyze(fen, depth=SCREENING_DEPTH, session=session)
+                        except TypeError:
+                            res = analyze(fen, depth=SCREENING_DEPTH)
+                    stage1_position_results.append(res)
 
-    summary = generate_game_summary(analyzed_moves)
+            # -------------------------------------------------------------------
+            # 3. Assemble Preliminary Move Analyses
+            # -------------------------------------------------------------------
+            stage1_moves: List[MoveAnalysisSchema] = []
+            for i, move_info in enumerate(moves_data):
+                before_result = stage1_position_results[i]
+                after_result = stage1_position_results[i + 1]
+
+                is_book = False
+                op_name = None
+                book_moves = []
+
+                if i in book_hits:
+                    entry = book_hits[i]
+                    op_name = entry.name
+                    book_moves = entry.moves
+                    if move_info["san"] in entry.moves or move_info["uci"] in entry.moves or (i + 1 in book_hits):
+                        is_book = True
+
+                move_analysis = execute_move_analysis_pipeline(
+                    fen_before=move_info["fen_before"],
+                    move_input=move_info["san"],
+                    player_level=request.player_level,
+                    use_llm=False,
+                    api_key=request.api_key,
+                    depth=SCREENING_DEPTH,
+                    multipv=SCREENING_MULTIPV,
+                    session=session,
+                    sf_before=before_result,
+                    sf_after=after_result,
+                    analysis_stage=1,
+                    opening_name=op_name,
+                    opening_book_hit=is_book,
+                    book_moves=book_moves,
+                )
+                stage1_moves.append(move_analysis)
+
+            # -------------------------------------------------------------------
+            # 4. Candidate Selection for Stage 2
+            # -------------------------------------------------------------------
+            candidate_indices = set(select_deep_analysis_candidates(stage1_moves))
+
+            # -------------------------------------------------------------------
+            # 5. Stage 2: Selective Deep Analysis (depth=20, multipv=3) ONLY for candidates
+            # -------------------------------------------------------------------
+            final_moves: List[MoveAnalysisSchema] = list(stage1_moves)
+
+            for i in range(len(moves_data)):
+                move_info = moves_data[i]
+                if i in candidate_indices:
+                    # Authoritative deep re-evaluation of candidate move positions
+                    try:
+                        deep_before = analyze(
+                            move_info["fen_before"],
+                            depth=DEEP_ANALYSIS_DEPTH,
+                            multipv=DEEP_ANALYSIS_MULTIPV,
+                            session=session,
+                        )
+                    except TypeError:
+                        try:
+                            deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH, session=session)
+                        except TypeError:
+                            deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH)
+
+                    try:
+                        deep_after = analyze(
+                            move_info["fen_after"],
+                            depth=DEEP_ANALYSIS_DEPTH,
+                            multipv=DEEP_ANALYSIS_MULTIPV,
+                            session=session,
+                        )
+                    except TypeError:
+                        try:
+                            deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH, session=session)
+                        except TypeError:
+                            deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH)
+
+                    allow_llm = request.use_llm and (llm_calls_made < 3)
+                    deep_analysis = execute_move_analysis_pipeline(
+                        fen_before=move_info["fen_before"],
+                        move_input=move_info["san"],
+                        player_level=request.player_level,
+                        use_llm=allow_llm,
+                        api_key=request.api_key,
+                        depth=DEEP_ANALYSIS_DEPTH,
+                        multipv=DEEP_ANALYSIS_MULTIPV,
+                        session=session,
+                        sf_before=deep_before,
+                        sf_after=deep_after,
+                        analysis_stage=2,
+                        opening_name=stage1_moves[i].opening_name,
+                        opening_book_hit=stage1_moves[i].opening_book_hit,
+                        book_moves=stage1_moves[i].book_moves,
+                    )
+
+                    if deep_analysis.explanation_source == "llm":
+                        llm_calls_made += 1
+
+                    final_moves[i] = deep_analysis
+                else:
+                    # Non-candidate moves retain Stage 1 results, optionally invoking LLM if requested
+                    if request.use_llm and (llm_calls_made < 3) and final_moves[i].classification in ("BLUNDER", "MISTAKE"):
+                        allow_llm = True
+                        updated_move = execute_move_analysis_pipeline(
+                            fen_before=move_info["fen_before"],
+                            move_input=move_info["san"],
+                            player_level=request.player_level,
+                            use_llm=allow_llm,
+                            api_key=request.api_key,
+                            depth=SCREENING_DEPTH,
+                            multipv=SCREENING_MULTIPV,
+                            session=session,
+                            sf_before=stage1_position_results[i],
+                            sf_after=stage1_position_results[i + 1],
+                            analysis_stage=1,
+                            opening_name=stage1_moves[i].opening_name,
+                            opening_book_hit=stage1_moves[i].opening_book_hit,
+                            book_moves=stage1_moves[i].book_moves,
+                        )
+                        if updated_move.explanation_source == "llm":
+                            llm_calls_made += 1
+                        final_moves[i] = updated_move
+
+    except FileNotFoundError as fnfe:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stockfish chess engine binary is not configured or unavailable on the server.",
+        ) from fnfe
+
+    summary = generate_game_summary(final_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
 
     return GameAnalysisResponse(
         game_id=uuid.uuid4().hex[:8],
-        moves=analyzed_moves,
+        moves=final_moves,
         summary=summary,
+        opening_name=game_opening_name,
+        opening_eco=game_opening_eco,
     )
-

@@ -2,12 +2,13 @@
 
 Layer: Layer 1 Helper / Engine Interface
 Responsibility: Interfaces with the Stockfish chess engine via chess.engine.SimpleEngine.popen_uci
-to retrieve position evaluations, best moves, and principal variations.
+to retrieve position evaluations, best moves, and principal variations, supporting persistent sessions
+and position evaluation caching.
 """
 
 import os
 import shutil
-from typing import Dict
+from typing import Dict, Optional, Tuple
 
 import chess
 import chess.engine
@@ -44,65 +45,125 @@ def _get_stockfish_executable() -> str:
     )
 
 
-def analyze(
-    fen: str,
-    depth: int = STOCKFISH_DEPTH,
-    multipv: int = STOCKFISH_MULTIPV,
-    time_limit: float = DEFAULT_TIMEOUT_SECONDS,
-) -> StockfishResult:
-    """Runs Stockfish analysis on a given FEN position."""
+class StockfishSession:
+    """Manages the lifecycle of a persistent Stockfish engine instance for multi-position analysis.
 
-    try:
-        board = chess.Board(fen)
-    except Exception as exc:
-        raise ValueError(f"Invalid FEN string provided: {exc}") from exc
+    Supports context manager usage (with StockfishSession() as session: ...).
+    Engine process launch is handled on demand / lazily when position evaluation is required.
+    Maintains an evaluation cache to eliminate duplicate FEN calculations under the same settings.
+    """
 
-    # Handle immediate game-over states without spawning engine
-    if board.is_checkmate():
-        eval_score = (
-            -MATE_EVAL_MAX if board.turn == chess.WHITE else MATE_EVAL_MAX
-        )
+    def __init__(
+        self,
+        engine_path: Optional[str] = None,
+        threads: int = 1,
+        hash_mb: int = 8,
+        time_limit: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> None:
+        self.engine_path = engine_path
+        self.threads = threads
+        self.hash_mb = hash_mb
+        self.time_limit = time_limit
+        self.engine: Optional[chess.engine.SimpleEngine] = None
+        self._cache: Dict[Tuple[str, int, int], StockfishResult] = {}
 
-        return StockfishResult(
-            eval=eval_score,
-            best_move="",
-            pv=[],
-            depth=depth,
-            mate_in=0,
-        )
+    def start(self) -> "StockfishSession":
+        """Starts and configures the persistent Stockfish engine process if not already started."""
+        if self.engine is None:
+            resolved_path = self.engine_path or _get_stockfish_executable()
+            try:
+                self.engine = chess.engine.SimpleEngine.popen_uci(
+                    resolved_path,
+                    timeout=self.time_limit,
+                )
+                self.engine.configure(
+                    {
+                        "Threads": self.threads,
+                        "Hash": self.hash_mb,
+                    }
+                )
+            except Exception as exc:
+                self.close()
+                raise exc
+        return self
 
-    if board.is_stalemate() or board.is_insufficient_material():
-        return StockfishResult(
-            eval=0.0,
-            best_move="",
-            pv=[],
-            depth=depth,
-            mate_in=None,
-        )
+    def close(self) -> None:
+        """Safely terminates and cleans up the persistent Stockfish engine process."""
+        self._cache.clear()
+        if self.engine is not None:
+            try:
+                self.engine.quit()
+            except Exception:
+                try:
+                    self.engine.close()
+                except Exception:
+                    pass
+            finally:
+                self.engine = None
 
-    engine_path = _get_stockfish_executable()
+    def __enter__(self) -> "StockfishSession":
+        return self
 
-    try:
-        with chess.engine.SimpleEngine.popen_uci(
-            engine_path,
-            timeout=time_limit,
-        ) as engine:
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
 
-            # Keep Stockfish lightweight for Render's 512 MB
-            # free-instance memory limit.
-            engine.configure(
-                {
-                    "Threads": 1,
-                    "Hash": 8,
-                }
+    def analyze(
+        self,
+        fen: str,
+        depth: int = STOCKFISH_DEPTH,
+        multipv: int = STOCKFISH_MULTIPV,
+        time_limit: Optional[float] = None,
+    ) -> StockfishResult:
+        """Runs Stockfish analysis on a given FEN position using this persistent session."""
+        try:
+            board = chess.Board(fen)
+        except Exception as exc:
+            raise ValueError(f"Invalid FEN string provided: {exc}") from exc
+
+        cache_key = (board.epd(), depth, multipv)
+        if cache_key in self._cache:
+            return self._cache[cache_key]
+
+        # Handle immediate game-over states without invoking engine
+        if board.is_checkmate():
+            eval_score = (
+                -MATE_EVAL_MAX if board.turn == chess.WHITE else MATE_EVAL_MAX
             )
+            result = StockfishResult(
+                eval=eval_score,
+                best_move="",
+                pv=[],
+                depth=depth,
+                mate_in=0,
+            )
+            self._cache[cache_key] = result
+            return result
 
+        if board.is_stalemate() or board.is_insufficient_material():
+            result = StockfishResult(
+                eval=0.0,
+                best_move="",
+                pv=[],
+                depth=depth,
+                mate_in=None,
+            )
+            self._cache[cache_key] = result
+            return result
+
+        # Lazily start the engine if not yet running
+        if self.engine is None:
+            self.start()
+
+        effective_timeout = time_limit if time_limit is not None else self.time_limit
+
+        try:
             limit = chess.engine.Limit(
                 depth=depth,
-                time=time_limit,
+                time=effective_timeout,
             )
 
-            info_list = engine.analyse(
+            assert self.engine is not None
+            info_list = self.engine.analyse(
                 board,
                 limit=limit,
                 multipv=multipv,
@@ -145,34 +206,69 @@ def analyze(
             ]
 
             # Extract best move in SAN
-            best_move_san = (
-                board.san(pv_moves[0])
-                if pv_moves
-                else ""
-            )
+            if pv_moves:
+                try:
+                    best_move_san = board.san(pv_moves[0])
+                except Exception:
+                    best_move_san = pv_moves[0].uci()
+            else:
+                best_move_san = ""
 
-            return StockfishResult(
+            result = StockfishResult(
                 eval=eval_val,
                 best_move=best_move_san,
                 pv=pv_uci,
                 depth=primary_info.get("depth", depth),
                 mate_in=mate_in,
             )
+            self._cache[cache_key] = result
+            return result
 
-    except TimeoutError as te:
-        raise TimeoutError(
-            f"Stockfish analysis timed out after {time_limit} seconds."
-        ) from te
+        except TimeoutError as te:
+            raise TimeoutError(
+                f"Stockfish analysis timed out after {effective_timeout} seconds."
+            ) from te
 
-    except chess.engine.EngineTerminatedError as ete:
-        raise RuntimeError(
-            f"Stockfish engine terminated unexpectedly: {ete}"
-        ) from ete
+        except chess.engine.EngineTerminatedError as ete:
+            self.close()
+            raise RuntimeError(
+                f"Stockfish engine terminated unexpectedly: {ete}"
+            ) from ete
 
-    except chess.engine.EngineError as ee:
-        raise RuntimeError(
-            f"Stockfish engine error occurred: {ee}"
-        ) from ee
+        except chess.engine.EngineError as ee:
+            self.close()
+            raise RuntimeError(
+                f"Stockfish engine error occurred: {ee}"
+            ) from ee
+
+
+def analyze(
+    fen: str,
+    depth: int = STOCKFISH_DEPTH,
+    multipv: int = STOCKFISH_MULTIPV,
+    time_limit: float = DEFAULT_TIMEOUT_SECONDS,
+    session: Optional[StockfishSession] = None,
+) -> StockfishResult:
+    """Runs Stockfish analysis on a given FEN position.
+
+    If an active StockfishSession is provided, reuses its persistent engine instance and cache.
+    Otherwise, creates and manages a single-use session.
+    """
+    if session is not None:
+        return session.analyze(
+            fen=fen,
+            depth=depth,
+            multipv=multipv,
+            time_limit=time_limit,
+        )
+
+    with StockfishSession(time_limit=time_limit) as temp_session:
+        return temp_session.analyze(
+            fen=fen,
+            depth=depth,
+            multipv=multipv,
+            time_limit=time_limit,
+        )
 
 
 def compare(
@@ -180,20 +276,32 @@ def compare(
     fen_after: str,
     depth: int = STOCKFISH_DEPTH,
     multipv: int = STOCKFISH_MULTIPV,
+    session: Optional[StockfishSession] = None,
 ) -> Dict[str, object]:
     """Compares positions before and after a move via Stockfish."""
 
-    result_before = analyze(
-        fen_before,
-        depth=depth,
-        multipv=multipv,
-    )
-
-    result_after = analyze(
-        fen_after,
-        depth=depth,
-        multipv=multipv,
-    )
+    if session is not None:
+        result_before = session.analyze(
+            fen_before,
+            depth=depth,
+            multipv=multipv,
+        )
+        result_after = session.analyze(
+            fen_after,
+            depth=depth,
+            multipv=multipv,
+        )
+    else:
+        result_before = analyze(
+            fen_before,
+            depth=depth,
+            multipv=multipv,
+        )
+        result_after = analyze(
+            fen_after,
+            depth=depth,
+            multipv=multipv,
+        )
 
     eval_delta = round(
         result_after.eval - result_before.eval,

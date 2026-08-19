@@ -121,8 +121,6 @@ class TestClassifier(unittest.TestCase):
         self.assertEqual(label, "BRILLIANT")
         self.assertIn("Extraordinary piece sacrifice", reason)
 
-    def test_get_best_move_explanation(self) -> None:
-        """Tests best move explanation generator."""
         fork_concept = ConceptMatch(
             concept_id="fork",
             confidence="high",
@@ -130,6 +128,66 @@ class TestClassifier(unittest.TestCase):
         )
         reason = get_best_move_explanation("Nd5", [fork_concept])
         self.assertIn("fork", reason)
+
+
+class TestCandidateSelector(unittest.TestCase):
+    """Test suite for Stage 2 candidate selection rules."""
+
+    def test_blunder_selected_as_candidate(self) -> None:
+        """Verifies BLUNDER moves are selected for Stage 2 analysis."""
+        from backend.inference.candidate_selector import is_candidate_for_deep_analysis
+        from backend.models import MoveAnalysisSchema, PositionDeltaSchema
+
+        delta_schema = PositionDeltaSchema(
+            move_uci="d1h5", move_san="Qh5", color="white", piece_moved="queen", from_square="d1", to_square="h5"
+        )
+        move = MoveAnalysisSchema(
+            move_san="Qh5",
+            move_uci="d1h5",
+            classification="BLUNDER",
+            eval_before=0.8,
+            eval_after=-3.5,
+            eval_delta=-4.3,
+            best_move="d4",
+            best_move_explanation="",
+            continuation=[],
+            position_delta=delta_schema,
+            concepts_matched=[],
+            reasoning_chain=[],
+            explanation="Blunder explanation",
+            lesson="Lesson",
+            explanation_source="template",
+            player_level="intermediate",
+        )
+        self.assertTrue(is_candidate_for_deep_analysis(move))
+
+    def test_quiet_good_move_not_selected_as_candidate(self) -> None:
+        """Verifies quiet BEST/GOOD moves with minimal eval delta are not selected."""
+        from backend.inference.candidate_selector import is_candidate_for_deep_analysis
+        from backend.models import MoveAnalysisSchema, PositionDeltaSchema
+
+        delta_schema = PositionDeltaSchema(
+            move_uci="g1f3", move_san="Nf3", color="white", piece_moved="knight", from_square="g1", to_square="f3"
+        )
+        move = MoveAnalysisSchema(
+            move_san="Nf3",
+            move_uci="g1f3",
+            classification="BEST",
+            eval_before=0.3,
+            eval_after=0.3,
+            eval_delta=0.0,
+            best_move="Nf3",
+            best_move_explanation="",
+            continuation=[],
+            position_delta=delta_schema,
+            concepts_matched=[],
+            reasoning_chain=[],
+            explanation="Best move explanation",
+            lesson="Lesson",
+            explanation_source="template",
+            player_level="intermediate",
+        )
+        self.assertFalse(is_candidate_for_deep_analysis(move))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Layer: Testing
 Responsibility: Validates POST /analyze/move and POST /analyze/game endpoints,
-pipeline integration across Layers 1-4, and HTTP error responses.
+pipeline integration across Layers 1-4, FEN deduplication, and HTTP error responses.
 """
 
 import os
@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 # Ensure project root is on sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+import chess
 from backend.api.main import app
 from backend.models import StockfishResult
 
@@ -30,7 +31,7 @@ class TestAPIEndpoints(unittest.TestCase):
         # 1. e4 e5 (Black has Nf6 on f6), White plays Qh5
         fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
 
-        def mock_engine_analyze(fen: str, depth: int = 20) -> StockfishResult:
+        def mock_engine_analyze(fen: str, depth: int = 20, session=None) -> StockfishResult:
             if fen != fen_before:
                 return StockfishResult(eval=-3.5, best_move="f6h5", pv=["f6h5"], depth=depth)
             return StockfishResult(eval=+0.8, best_move="d2d4", pv=["d2d4"], depth=depth)
@@ -102,6 +103,241 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertIn("summary", data)
         self.assertIn("total_blunders", data["summary"])
         self.assertIn("key_moments", data["summary"])
+
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    def test_post_analyze_game_creates_single_engine_process_and_deduplicates(
+        self, mock_popen: MagicMock, mock_get_exe: MagicMock, mock_lookup: MagicMock
+    ) -> None:
+        """Verifies that an entire game analysis request uses 1 process and evaluates each unique position once."""
+        mock_score = MagicMock()
+        mock_score.is_mate.return_value = False
+        mock_score.score.return_value = 15
+
+        mock_info = {
+            "score": MagicMock(white=MagicMock(return_value=mock_score)),
+            "pv": [chess.Move.from_uci("g1f3")],
+            "depth": 15,
+        }
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.return_value = [mock_info]
+        mock_popen.return_value = mock_engine
+
+        pgn_text = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *'  # 6 plies -> 7 unique positions
+        payload = {
+            "pgn": pgn_text,
+            "player_level": "intermediate",
+            "use_llm": False,
+        }
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        # 1 process launch for the whole request
+        self.assertEqual(mock_popen.call_count, 1)
+        # 6 plies + 1 = 7 unique position evaluations instead of 12
+        self.assertEqual(mock_engine.analyse.call_count, 7)
+        # Process cleanly terminated
+        mock_engine.quit.assert_called_once()
+
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    def test_2_ply_game_evaluates_3_unique_positions(
+        self, mock_popen: MagicMock, mock_get_exe: MagicMock, mock_lookup: MagicMock
+    ) -> None:
+        """Verifies a 2-ply game has 3 unique positions (P0, P1, P2) and evaluates 3 times, not 4."""
+        mock_score = MagicMock()
+        mock_score.is_mate.return_value = False
+        mock_score.score.return_value = 10
+
+        mock_info = {
+            "score": MagicMock(white=MagicMock(return_value=mock_score)),
+            "pv": [chess.Move.from_uci("g1f3")],
+            "depth": 15,
+        }
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.return_value = [mock_info]
+        mock_popen.return_value = mock_engine
+
+        pgn_text = "1. e4 e5 *"  # 2 plies: start, after e4, after e5 = 3 positions
+        payload = {
+            "pgn": pgn_text,
+            "player_level": "intermediate",
+            "use_llm": False,
+        }
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        self.assertEqual(len(data["moves"]), 2)
+        # Verify 3 evaluations (P0, P1, P2), not 4
+        self.assertEqual(mock_engine.analyse.call_count, 3)
+
+        # Verify continuity: Move 1 eval_before is exactly Move 0 eval_after
+        move0 = data["moves"][0]
+        move1 = data["moves"][1]
+        self.assertEqual(move0["eval_after"], move1["eval_before"])
+
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    def test_non_consecutive_repetition_reuses_cached_fen(
+        self, mock_popen: MagicMock, mock_get_exe: MagicMock, mock_lookup: MagicMock
+    ) -> None:
+        """Verifies non-consecutive repeated FENs (e.g. Knights moving back) are reused without re-evaluating."""
+        mock_score = MagicMock()
+        mock_score.is_mate.return_value = False
+        mock_score.score.return_value = 0
+
+        mock_info = {
+            "score": MagicMock(white=MagicMock(return_value=mock_score)),
+            "pv": [chess.Move.from_uci("g1f3")],
+            "depth": 15,
+        }
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.return_value = [mock_info]
+        mock_popen.return_value = mock_engine
+
+        # 4 plies: 1. Nf3 Nf6 2. Ng1 Ng8 (P4 is identical to P0 starting FEN)
+        pgn_text = "1. Nf3 Nf6 2. Ng1 Ng8 *"
+        payload = {
+            "pgn": pgn_text,
+            "player_level": "intermediate",
+            "use_llm": False,
+        }
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        # Total 5 position steps: P0, P1, P2, P3, P4
+        # Since P4 == P0, unique FENs = 4.
+        # Should execute exactly 4 analyse() calls, NOT 5 and NOT 8!
+        self.assertEqual(mock_engine.analyse.call_count, 4)
+
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    def test_post_analyze_game_uses_screening_multipv_1_and_depth_15(
+        self, mock_popen: MagicMock, mock_get_exe: MagicMock, mock_lookup: MagicMock
+    ) -> None:
+        """Verifies POST /analyze/game explicitly requests multipv=1 and depth=15 for position screening."""
+        mock_score = MagicMock()
+        mock_score.is_mate.return_value = False
+        mock_score.score.return_value = 10
+
+        # Test with single dict return from engine.analyse (standard python-chess multipv=1 return)
+        mock_info = {
+            "score": MagicMock(white=MagicMock(return_value=mock_score)),
+            "pv": [chess.Move.from_uci("g1f3")],
+            "depth": 15,
+        }
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.return_value = mock_info  # single dict return
+        mock_popen.return_value = mock_engine
+
+        pgn_text = "1. e4 e5 *"
+        payload = {
+            "pgn": pgn_text,
+            "player_level": "intermediate",
+            "use_llm": False,
+        }
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        # Verify all initial screening analyse calls used multipv=1 and depth=15
+        first_call_args = mock_engine.analyse.call_args_list[0]
+        _, first_kwargs = first_call_args
+        self.assertEqual(first_kwargs.get("multipv"), 1)
+        self.assertEqual(first_kwargs["limit"].depth, 15)
+
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    def test_two_stage_good_moves_stay_stage_1(
+        self, mock_popen: MagicMock, mock_get_exe: MagicMock, mock_lookup: MagicMock
+    ) -> None:
+        """Verifies normal/good moves are analyzed cheaply in Stage 1 only."""
+        mock_score = MagicMock()
+        mock_score.is_mate.return_value = False
+        mock_score.score.return_value = 10
+
+        mock_info = {
+            "score": MagicMock(white=MagicMock(return_value=mock_score)),
+            "pv": [chess.Move.from_uci("g1f3")],
+            "depth": 15,
+        }
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.return_value = mock_info
+        mock_popen.return_value = mock_engine
+
+        pgn_text = "1. e4 e5 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        for move in data["moves"]:
+            self.assertEqual(move["analysis_stage"], 1)
+            self.assertEqual(move["analysis_depth"], 15)
+
+        # 2 plies = 3 positions screened at Stage 1, 0 Stage 2 calls
+        self.assertEqual(mock_engine.analyse.call_count, 3)
+
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    def test_two_stage_blunder_triggers_stage_2_override(
+        self, mock_popen: MagicMock, mock_get_exe: MagicMock
+    ) -> None:
+        """Verifies a detected blunder triggers Stage 2 deep analysis (depth=20, multipv=3)."""
+        def mock_analyse(board, limit=None, multipv=1):
+            depth = limit.depth if limit else 15
+            mock_score = MagicMock()
+            mock_score.is_mate.return_value = False
+
+            # If White Queen is on h5, position eval drops to -3.50 pawns
+            if board.piece_at(chess.H5) == chess.Piece(chess.QUEEN, chess.WHITE):
+                mock_score.score.return_value = -350  # -3.50 pawns
+            else:
+                mock_score.score.return_value = 20    # +0.20 pawns
+
+            return [{
+                "score": MagicMock(white=MagicMock(return_value=mock_score)),
+                "pv": [chess.Move.from_uci("g1f3")],
+                "depth": depth,
+            }]
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.side_effect = mock_analyse
+        mock_popen.return_value = mock_engine
+
+        # Game with Qh5 blunder: 1. e4 e5 2. Qh5
+        pgn_text = "1. e4 e5 2. Qh5 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        moves = data["moves"]
+        self.assertEqual(len(moves), 3)
+
+        # Move 1 (e4): Stage 1
+        self.assertEqual(moves[0]["analysis_stage"], 1)
+
+        # Move 3 (Qh5): Stage 2 (blunder triggered deep analysis)
+        self.assertEqual(moves[2]["classification"], "BLUNDER")
+        self.assertEqual(moves[2]["analysis_stage"], 2)
+        self.assertEqual(moves[2]["analysis_depth"], 20)
 
 
 if __name__ == "__main__":

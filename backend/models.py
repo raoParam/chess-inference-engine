@@ -115,6 +115,11 @@ class MoveAnalysis:
     lesson: str
     explanation_source: str
     player_level: str
+    analysis_stage: int = 1
+    analysis_depth: int = 15
+    opening_name: Optional[str] = None
+    opening_book_hit: bool = False
+    book_moves: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -214,6 +219,11 @@ class MoveAnalysisSchema(BaseModel):
     lesson: str
     explanation_source: str
     player_level: str
+    analysis_stage: int = 1
+    analysis_depth: int = 15
+    opening_name: Optional[str] = None
+    opening_book_hit: bool = False
+    book_moves: List[str] = Field(default_factory=list)
 
 
 class GameAnalysisSummarySchema(BaseModel):
@@ -223,6 +233,8 @@ class GameAnalysisSummarySchema(BaseModel):
     total_inaccuracies: int
     key_moments: List[MoveAnalysisSchema] = Field(default_factory=list)
     recurring_weaknesses: List[str] = Field(default_factory=list)
+    opening_name: Optional[str] = None
+    opening_eco: Optional[str] = None
 
 
 class AnalyzeMoveRequest(BaseModel):
@@ -248,3 +260,5 @@ class GameAnalysisResponse(BaseModel):
     game_id: str
     moves: List[MoveAnalysisSchema]
     summary: GameAnalysisSummarySchema
+    opening_name: Optional[str] = None
+    opening_eco: Optional[str] = None

@@ -1,0 +1,729 @@
+{
+  "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -": {
+    "name": "Starting Position",
+    "eco": "A00",
+    "moves": [
+      "e4",
+      "d4",
+      "Nf3",
+      "c4"
+    ]
+  },
+  "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -": {
+    "name": "King's Pawn Opening",
+    "eco": "B00",
+    "moves": [
+      "e5",
+      "c5",
+      "e6",
+      "c6",
+      "d6"
+    ]
+  },
+  "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -": {
+    "name": "Queen's Pawn Opening",
+    "eco": "A40",
+    "moves": [
+      "d5",
+      "Nf6",
+      "f5",
+      "e6"
+    ]
+  },
+  "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq -": {
+    "name": "English Opening",
+    "eco": "A10",
+    "moves": [
+      "e5",
+      "c5",
+      "Nf6",
+      "e6"
+    ]
+  },
+  "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq -": {
+    "name": "Reti Opening",
+    "eco": "A04",
+    "moves": [
+      "d5",
+      "Nf6",
+      "c5"
+    ]
+  },
+  "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -": {
+    "name": "King's Pawn Game: Open Game",
+    "eco": "C20",
+    "moves": [
+      "Nf3",
+      "Nc3",
+      "Bc4",
+      "f4"
+    ]
+  },
+  "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -": {
+    "name": "King's Knight Opening",
+    "eco": "C40",
+    "moves": [
+      "Nc6",
+      "Nf6",
+      "d6"
+    ]
+  },
+  "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -": {
+    "name": "King's Knight Opening: Normal Continuation",
+    "eco": "C44",
+    "moves": [
+      "Bc4",
+      "Bb5",
+      "d4",
+      "Nc3"
+    ]
+  },
+  "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq -": {
+    "name": "Italian Game",
+    "eco": "C50",
+    "moves": [
+      "Bc5",
+      "Nf6",
+      "Be7",
+      "d6"
+    ]
+  },
+  "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -": {
+    "name": "Italian Game: Giuoco Piano",
+    "eco": "C50",
+    "moves": [
+      "c3",
+      "d3",
+      "O-O",
+      "Nc3"
+    ]
+  },
+  "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R b KQkq -": {
+    "name": "Italian Game: Giuoco Piano, Main Line",
+    "eco": "C53",
+    "moves": [
+      "Nf6",
+      "Qe7",
+      "d6"
+    ]
+  },
+  "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -": {
+    "name": "Two Knights Defense",
+    "eco": "C55",
+    "moves": [
+      "d3",
+      "Ng5",
+      "d4"
+    ]
+  },
+  "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -": {
+    "name": "Ruy Lopez",
+    "eco": "C60",
+    "moves": [
+      "a6",
+      "Nf6",
+      "d6",
+      "f5"
+    ]
+  },
+  "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -": {
+    "name": "Ruy Lopez: Morphy Defense",
+    "eco": "C68",
+    "moves": [
+      "Ba4",
+      "Bxc6"
+    ]
+  },
+  "r1bqkbnr/1ppp1ppp/p1n5/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R b KQkq -": {
+    "name": "Ruy Lopez: Morphy Defense, Columbus Variation",
+    "eco": "C70",
+    "moves": [
+      "Nf6",
+      "d6",
+      "b5"
+    ]
+  },
+  "r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq -": {
+    "name": "Ruy Lopez: Open / Closed Variations",
+    "eco": "C80",
+    "moves": [
+      "O-O",
+      "d3",
+      "Qe2"
+    ]
+  },
+  "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -": {
+    "name": "Ruy Lopez: Berlin Defense",
+    "eco": "C65",
+    "moves": [
+      "O-O",
+      "d3",
+      "Qe2"
+    ]
+  },
+  "r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq -": {
+    "name": "Scotch Game",
+    "eco": "C45",
+    "moves": [
+      "exd4"
+    ]
+  },
+  "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq -": {
+    "name": "Scotch Game: Accepted",
+    "eco": "C45",
+    "moves": [
+      "Nxd4",
+      "Bc4",
+      "c3"
+    ]
+  },
+  "r1bqkbnr/pppp1ppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq -": {
+    "name": "Scotch Game: Main Line",
+    "eco": "C45",
+    "moves": [
+      "Nf6",
+      "Bc5",
+      "Qh4"
+    ]
+  },
+  "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R b KQkq -": {
+    "name": "Three Knights Opening",
+    "eco": "C46",
+    "moves": [
+      "Nf6",
+      "Bc5",
+      "g6",
+      "Bb4"
+    ]
+  },
+  "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq -": {
+    "name": "Four Knights Game",
+    "eco": "C47",
+    "moves": [
+      "Bb5",
+      "d4",
+      "Bc4",
+      "g3"
+    ]
+  },
+  "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/2N2N2/PPPP1PPP/R1BQK2R b KQkq -": {
+    "name": "Four Knights Game: Spanish Variation",
+    "eco": "C48",
+    "moves": [
+      "Bb4",
+      "Nd4",
+      "a6"
+    ]
+  },
+  "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -": {
+    "name": "Sicilian Defense",
+    "eco": "B20",
+    "moves": [
+      "Nf3",
+      "Nc3",
+      "c3",
+      "d4"
+    ]
+  },
+  "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -": {
+    "name": "Sicilian Defense: Open Preparation",
+    "eco": "B27",
+    "moves": [
+      "d6",
+      "Nc6",
+      "e6",
+      "g6",
+      "a6"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -": {
+    "name": "Sicilian Defense: Modern Line",
+    "eco": "B50",
+    "moves": [
+      "d4",
+      "Bb5+",
+      "c3"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq -": {
+    "name": "Sicilian Defense: Open Sicilian",
+    "eco": "B53",
+    "moves": [
+      "cxd4"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/3p4/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq -": {
+    "name": "Sicilian Defense: Open Sicilian Exchange",
+    "eco": "B53",
+    "moves": [
+      "Nxd4"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/3p4/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq -": {
+    "name": "Sicilian Defense: Open Main Line",
+    "eco": "B54",
+    "moves": [
+      "Nf6",
+      "g6",
+      "e6",
+      "a6"
+    ]
+  },
+  "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq -": {
+    "name": "Sicilian Defense: Classical / Najdorf Setup",
+    "eco": "B56",
+    "moves": [
+      "Nc3"
+    ]
+  },
+  "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq -": {
+    "name": "Sicilian Defense: Open Four Knights",
+    "eco": "B56",
+    "moves": [
+      "a6",
+      "g6",
+      "Nc6",
+      "e6"
+    ]
+  },
+  "rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq -": {
+    "name": "Sicilian Defense: Najdorf Variation",
+    "eco": "B90",
+    "moves": [
+      "Be3",
+      "Bg5",
+      "Be2",
+      "f4",
+      "h3"
+    ]
+  },
+  "rnbqkb1r/pp2pp1p/3p1np1/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq -": {
+    "name": "Sicilian Defense: Dragon Variation",
+    "eco": "B70",
+    "moves": [
+      "Be3",
+      "Be2",
+      "f4",
+      "Bc4"
+    ]
+  },
+  "r1bqkbnr/pp1ppppp/2n5/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -": {
+    "name": "Sicilian Defense: Old Sicilian",
+    "eco": "B30",
+    "moves": [
+      "d4",
+      "Bb5",
+      "Nc3",
+      "c3"
+    ]
+  },
+  "rnbqkbnr/pp1p1ppp/4p3/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -": {
+    "name": "Sicilian Defense: French Variation",
+    "eco": "B40",
+    "moves": [
+      "d4",
+      "c3",
+      "Nc3",
+      "d3"
+    ]
+  },
+  "rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -": {
+    "name": "French Defense",
+    "eco": "C00",
+    "moves": [
+      "d4",
+      "d3",
+      "Nf3",
+      "c4"
+    ]
+  },
+  "rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq -": {
+    "name": "French Defense: Normal Line",
+    "eco": "C00",
+    "moves": [
+      "d5",
+      "c5"
+    ]
+  },
+  "rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq -": {
+    "name": "French Defense: Main Line",
+    "eco": "C01",
+    "moves": [
+      "Nc3",
+      "Nd2",
+      "e5",
+      "exd5"
+    ]
+  },
+  "rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/2N5/PPP2PPP/R1BQKBNR b KQkq -": {
+    "name": "French Defense: Paulsen Variation",
+    "eco": "C10",
+    "moves": [
+      "Nf6",
+      "Bb4",
+      "dxe4"
+    ]
+  },
+  "rnbqkbnr/ppp2ppp/4p3/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq -": {
+    "name": "French Defense: Advance Variation",
+    "eco": "C02",
+    "moves": [
+      "c5"
+    ]
+  },
+  "rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPPN1PPP/R1BQKBNR b KQkq -": {
+    "name": "French Defense: Tarrasch Variation",
+    "eco": "C03",
+    "moves": [
+      "Nf6",
+      "c5",
+      "Be7"
+    ]
+  },
+  "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -": {
+    "name": "Caro-Kann Defense",
+    "eco": "B10",
+    "moves": [
+      "d4",
+      "Nf3",
+      "Nc3",
+      "c4"
+    ]
+  },
+  "rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq -": {
+    "name": "Caro-Kann Defense: Main Line",
+    "eco": "B12",
+    "moves": [
+      "d5",
+      "g6"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/2p5/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq -": {
+    "name": "Caro-Kann Defense: Classical Setup",
+    "eco": "B12",
+    "moves": [
+      "Nc3",
+      "Nd2",
+      "e5",
+      "exd5"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/2p5/3p4/3PP3/2N5/PPP2PPP/R1BQKBNR b KQkq -": {
+    "name": "Caro-Kann Defense: Main Variation",
+    "eco": "B15",
+    "moves": [
+      "dxe4"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/2p5/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq -": {
+    "name": "Caro-Kann Defense: Advance Variation",
+    "eco": "B12",
+    "moves": [
+      "Bf5",
+      "c5"
+    ]
+  },
+  "rnbqkbnr/ppp1pppp/3p4/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -": {
+    "name": "Pirc Defense",
+    "eco": "B07",
+    "moves": [
+      "d4",
+      "Nf3",
+      "Nc3"
+    ]
+  },
+  "rnbqkbnr/ppp1pppp/3p4/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq -": {
+    "name": "Pirc Defense: Main Line",
+    "eco": "B07",
+    "moves": [
+      "Nf6",
+      "g6"
+    ]
+  },
+  "rnbqkb1r/ppp1pppp/3p1n2/8/3PP3/8/PPP2PPP/RNBQKBNR w KQkq -": {
+    "name": "Pirc Defense: Classical Line",
+    "eco": "B07",
+    "moves": [
+      "Nc3",
+      "Bd3",
+      "f3"
+    ]
+  },
+  "rnbqkb1r/ppp1pppp/3p1n2/8/3PP3/2N5/PPP2PPP/R1BQKBNR b KQkq -": {
+    "name": "Pirc Defense: Three Pawns / Classical",
+    "eco": "B07",
+    "moves": [
+      "g6",
+      "e5",
+      "c6"
+    ]
+  },
+  "rnbqkb1r/ppp1pp1p/3p1np1/8/3PP3/2N5/PPP2PPP/R1BQKBNR w KQkq -": {
+    "name": "Pirc Defense: General",
+    "eco": "B07",
+    "moves": [
+      "Be3",
+      "Nf3",
+      "f4",
+      "Bg5",
+      "Be2",
+      "f3"
+    ]
+  },
+  "rnbqkb1r/ppp1pp1p/3p1np1/8/3PP3/2N1B3/PPP2PPP/R2QKBNR b KQkq -": {
+    "name": "Pirc Defense: 150 Attack",
+    "eco": "B07",
+    "moves": [
+      "Bg7",
+      "c6",
+      "a6"
+    ]
+  },
+  "rnbqk2r/ppp1ppbp/3p1np1/8/3PP3/2N1B3/PPP2PPP/R2QKBNR w KQkq -": {
+    "name": "Pirc Defense: 150 Attack, Main Line",
+    "eco": "B07",
+    "moves": [
+      "Qd2",
+      "f3",
+      "Nf3"
+    ]
+  },
+  "rnbqk2r/ppp1ppbp/3p1np1/8/3PP3/2N1B3/PPPQ1PPP/R3KBNR b KQkq -": {
+    "name": "Pirc Defense: 150 Attack Setup",
+    "eco": "B07",
+    "moves": [
+      "c6",
+      "O-O"
+    ]
+  },
+  "rnbqk2r/pp2ppbp/2pp1np1/8/3PP3/2N1B3/PPPQ1PPP/R3KBNR w KQkq -": {
+    "name": "Pirc Defense: Byrne Variation",
+    "eco": "B07",
+    "moves": [
+      "f3",
+      "Bh6",
+      "O-O-O"
+    ]
+  },
+  "rnbqk2r/pp2ppbp/2pp1np1/8/3PP3/2N1BP2/PPPQ2PP/R3KBNR b KQkq -": {
+    "name": "Pirc Defense: Austrian / 150 Attack",
+    "eco": "B07",
+    "moves": [
+      "b5",
+      "O-O"
+    ]
+  },
+  "rnbqk2r/p3ppbp/2pp1np1/1p6/3PP3/2N1BP2/PPPQ2PP/R3KBNR w KQkq -": {
+    "name": "Pirc Defense: Kasparov-Topalov Line",
+    "eco": "B07",
+    "moves": [
+      "Nge2",
+      "O-O-O",
+      "Bh6",
+      "a3"
+    ]
+  },
+  "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq -": {
+    "name": "Queen's Pawn Game: Closed Game",
+    "eco": "D00",
+    "moves": [
+      "c4",
+      "Nf3",
+      "Bf4",
+      "Nc3",
+      "e3"
+    ]
+  },
+  "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq -": {
+    "name": "Queen's Gambit",
+    "eco": "D06",
+    "moves": [
+      "e6",
+      "c6",
+      "dxc4",
+      "Nc6",
+      "e5"
+    ]
+  },
+  "rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -": {
+    "name": "Queen's Gambit Declined",
+    "eco": "D30",
+    "moves": [
+      "Nc3",
+      "Nf3",
+      "cxd5"
+    ]
+  },
+  "rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq -": {
+    "name": "Queen's Gambit Declined: Main Line",
+    "eco": "D31",
+    "moves": [
+      "Nf6",
+      "c6",
+      "Be7",
+      "c5"
+    ]
+  },
+  "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq -": {
+    "name": "Queen's Gambit Declined: Three Knights",
+    "eco": "D35",
+    "moves": [
+      "Bg5",
+      "Nf3",
+      "cxd5"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/2p5/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -": {
+    "name": "Slav Defense",
+    "eco": "D10",
+    "moves": [
+      "Nf3",
+      "Nc3",
+      "cxd5"
+    ]
+  },
+  "rnbqkbnr/pp2pppp/2p5/3p4/2PP4/5N2/PP2PPPP/RNBQKB1R b KQkq -": {
+    "name": "Slav Defense: Three Knights",
+    "eco": "D11",
+    "moves": [
+      "Nf6",
+      "e6",
+      "dxc4"
+    ]
+  },
+  "rnbqkbnr/ppp1pppp/8/8/2pP4/8/PP2PPPP/RNBQKBNR w KQkq -": {
+    "name": "Queen's Gambit Accepted",
+    "eco": "D20",
+    "moves": [
+      "Nf3",
+      "e3",
+      "e4",
+      "Nc3"
+    ]
+  },
+  "rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq -": {
+    "name": "Indian Defense",
+    "eco": "A45",
+    "moves": [
+      "c4",
+      "Nf3",
+      "g3",
+      "Bg5"
+    ]
+  },
+  "rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq -": {
+    "name": "Indian Defense: Main Line",
+    "eco": "A50",
+    "moves": [
+      "g6",
+      "e6",
+      "c5",
+      "d6"
+    ]
+  },
+  "rnbqkb1r/pppppp1p/5np1/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -": {
+    "name": "King's Indian / Gr\u00fcnfeld Defense",
+    "eco": "E60",
+    "moves": [
+      "Nc3",
+      "Nf3",
+      "g3",
+      "f3"
+    ]
+  },
+  "rnbqkb1r/pppppp1p/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq -": {
+    "name": "King's Indian Setup",
+    "eco": "E61",
+    "moves": [
+      "Bg7",
+      "d5"
+    ]
+  },
+  "rnbqk2r/ppppppbp/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq -": {
+    "name": "King's Indian Defense",
+    "eco": "E61",
+    "moves": [
+      "e4",
+      "Nf3",
+      "g3",
+      "f3"
+    ]
+  },
+  "rnbqk2r/ppppppbp/5np1/8/2PPP3/2N5/PP3PPP/R1BQKBNR b KQkq -": {
+    "name": "King's Indian Defense: Main Line",
+    "eco": "E70",
+    "moves": [
+      "d6",
+      "O-O"
+    ]
+  },
+  "rnbqk2r/ppp1ppbp/3p1np1/8/2PPP3/2N5/PP3PPP/R1BQKBNR w KQkq -": {
+    "name": "King's Indian Defense: Classical Variation",
+    "eco": "E90",
+    "moves": [
+      "Nf3",
+      "f3",
+      "Be2",
+      "f4"
+    ]
+  },
+  "rnbqkb1r/ppp1pp1p/5np1/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq -": {
+    "name": "Gr\u00fcnfeld Defense",
+    "eco": "D80",
+    "moves": [
+      "cxd5",
+      "Nf3",
+      "Bf4",
+      "Qb3"
+    ]
+  },
+  "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -": {
+    "name": "East Indian Defense",
+    "eco": "E00",
+    "moves": [
+      "Nc3",
+      "Nf3",
+      "g3"
+    ]
+  },
+  "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq -": {
+    "name": "Nimzo-Indian / Queen's Indian Setup",
+    "eco": "E20",
+    "moves": [
+      "Bb4",
+      "d5",
+      "b6",
+      "c5"
+    ]
+  },
+  "rnbqk2r/pppp1ppp/4pn2/8/1bPP4/2N5/PP2PPPP/R1BQKBNR w KQkq -": {
+    "name": "Nimzo-Indian Defense",
+    "eco": "E20",
+    "moves": [
+      "e3",
+      "Qc2",
+      "Nf3",
+      "a3",
+      "f3"
+    ]
+  },
+  "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/5N2/PP2PPPP/RNBQKB1R b KQkq -": {
+    "name": "Queen's Indian / Bogo-Indian Setup",
+    "eco": "E10",
+    "moves": [
+      "b6",
+      "d5",
+      "Bb4+"
+    ]
+  },
+  "rnbqkb1r/p1pp1ppp/1p2pn2/8/2PP4/5N2/PP2PPPP/RNBQKB1R w KQkq -": {
+    "name": "Queen's Indian Defense",
+    "eco": "E12",
+    "moves": [
+      "g3",
+      "Nc3",
+      "a3",
+      "e3"
+    ]
+  }
+}
