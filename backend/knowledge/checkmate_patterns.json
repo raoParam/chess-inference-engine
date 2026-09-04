@@ -1,0 +1,123 @@
+{
+  "smothered_mate": {
+    "name": "Smothered Mate",
+    "description": "A knight delivers checkmate to an enemy king completely trapped and suffocated by its own surrounding pieces.",
+    "theme": "knight_checkmate",
+    "lesson": "Beware of keeping your king surrounded by your own pieces with no flight squares when enemy knights lurk nearby.",
+    "templates": {
+      "beginner": "Smothered Mate! Your knight on {square} checkmates the enemy king, who is completely trapped by its own pieces.",
+      "intermediate": "Smothered Mate: The knight delivers an unstoppable checkmate on {square} because the king has zero escape squares among its own forces.",
+      "advanced": "Classic Smothered Mate (Philidor's Pattern): Geometry and lack of flight squares enable the knight on {square} to deliver decisive mate."
+    }
+  },
+  "back_rank_mate": {
+    "name": "Back-Rank Mate",
+    "description": "A rook or queen delivers checkmate along the opponent's back rank because the king is trapped behind its own pawn shield.",
+    "theme": "heavy_piece_back_rank",
+    "lesson": "Create 'luft' (an escape square by pushing a flank pawn like h3 or g3) before opening lines for enemy rooks.",
+    "templates": {
+      "beginner": "Back-Rank Mate! The enemy king is trapped behind its own pawns on the back row and cannot escape.",
+      "intermediate": "Back-Rank Weakness exploited: The heavy piece delivers checkmate along the back rank because the king lacks an escape square ('luft').",
+      "advanced": "Corridor / Back-Rank Mate: Tactical penetration along the 1st/8th rank proves fatal due to the opponent's compromised back-rank defense."
+    }
+  },
+  "anastasia_mate": {
+    "name": "Anastasia's Mate",
+    "description": "A knight and a rook coordinate where the knight seals the king's two escape squares and the rook mates along an open edge file.",
+    "theme": "knight_rook_battery",
+    "lesson": "Watch out for enemy knights controlling escape squares along the file near your castled king.",
+    "templates": {
+      "beginner": "Anastasia's Mate! The knight blocks the king from fleeing while the rook delivers checkmate down the open file.",
+      "intermediate": "Anastasia's Mate pattern executed: The knight seals the escape squares while the rook strikes decisively along the open file.",
+      "advanced": "Anastasia's Mating Net: Coordinated knight-rook geometry denies all flight squares and seals an aesthetic mating conclusion."
+    }
+  },
+  "arabian_mate": {
+    "name": "Arabian Mate",
+    "description": "A knight and rook coordinate in the corner: the knight protects the rook on the edge and covers the king's only flight square.",
+    "theme": "knight_rook_corner",
+    "lesson": "Never allow an active enemy knight on the 6th or 3rd rank near your cornered king.",
+    "templates": {
+      "beginner": "Arabian Mate! The knight and rook work together to trap and checkmate the king in the corner.",
+      "intermediate": "Arabian Mate: The knight defends the mating rook on {square} while cutting off the king's corner escape.",
+      "advanced": "Ancient Arabian Mating Pattern: The synergistic knight and rook battery delivers an inescapable corner checkmate."
+    }
+  },
+  "boden_mate": {
+    "name": "Boden's Mate",
+    "description": "Two crisscrossing bishops deliver checkmate across intersecting open diagonals while friendly pieces obstruct the king.",
+    "theme": "bishop_pair_crisscross",
+    "lesson": "Avoid obstructing your king's diagonal flight squares when the opponent possesses active bishop pairs.",
+    "templates": {
+      "beginner": "Boden's Mate! Two crisscrossing bishops deliver checkmate along open diagonals.",
+      "intermediate": "Boden's Mate: Intersecting bishop diagonals slice across the king's position while friendly pieces block escape.",
+      "advanced": "Boden's Diagonal Crossfire: Coordinated bishop pair slices through the pawn shield to deliver decisive geometric checkmate."
+    }
+  },
+  "hook_mate": {
+    "name": "Hook Mate",
+    "description": "A rook, knight, and defending pawn coordinate to trap the enemy king in a hook-shaped mating net.",
+    "theme": "rook_knight_pawn_hook",
+    "lesson": "Defend the squares around your castled king to prevent hook formations between enemy knights and rooks.",
+    "templates": {
+      "beginner": "Hook Mate! The rook, knight, and pawn form a tight trap around the king for checkmate.",
+      "intermediate": "Hook Mate executed: The rook delivers check supported by the knight, which is firmly protected by a pawn.",
+      "advanced": "Hook Mating Structure: Complete tactical interlock between rook, knight, and pawn paralyzes the defending monarch."
+    }
+  },
+  "greek_gift": {
+    "name": "Greek Gift Sacrifice",
+    "description": "A classical bishop sacrifice on h7 (or h2) shattering the enemy king's pawn shelter and launching an unstoppable mating attack.",
+    "theme": "bishop_sacrifice_shelter",
+    "lesson": "Do not castle with an undefended h-pawn if the enemy can bring a knight to g5 and a queen to h5.",
+    "templates": {
+      "beginner": "Greek Gift Sacrifice! Sacrificing the bishop on h7 tears open the enemy king's shield for a winning attack.",
+      "intermediate": "Classical Greek Gift (Bxh7+): The bishop sacrifice shatters king shelter, opening unstoppable attack vectors for Queen and Knight.",
+      "advanced": "Grandmaster Greek Gift: Uncompensated tactical demolition of the kingside pawn barrier leading to decisive king hunt."
+    }
+  },
+  "scholars_mate": {
+    "name": "Scholar's Mate",
+    "description": "A rapid 4-move checkmate by queen and bishop targeting the weak f7/f2 square in the opening.",
+    "theme": "f7_weakness_opening",
+    "lesson": "Always defend the sensitive f7 square early in the opening before developing carelessly.",
+    "templates": {
+      "beginner": "Scholar's Mate! Queen and bishop coordinate to deliver checkmate on the weak f7 pawn square.",
+      "intermediate": "Scholar's Mate pattern: Rapid tactical assault against the uncastled f7 weakness ends the game immediately.",
+      "advanced": "Classic Scholar's / Early Queen mating motif exploiting the fragile f7 square prior to kingside development."
+    }
+  },
+  "fools_mate": {
+    "name": "Fool's Mate",
+    "description": "The fastest checkmate in chess, exploiting an exposed e1-h4 or e8-h5 diagonal after reckless early f-pawn and g-pawn pushes.",
+    "theme": "diagonal_weakness_opening",
+    "lesson": "Never push your f-pawn early in the opening unless you are certain your king's diagonal is safe.",
+    "templates": {
+      "beginner": "Fool's Mate! Pushing the f-pawn opened a straight diagonal for the enemy queen to deliver checkmate.",
+      "intermediate": "Fool's Mate diagonal exploitation: Moving the f-pawn fatally exposed the king along the undefended diagonal.",
+      "advanced": "Fatal weakening of the e1-h4/e8-h5 diagonal resulting in immediate opening refutation."
+    }
+  },
+  "legal_mate": {
+    "name": "Légal's Trap / Mate",
+    "description": "A pseudo queen sacrifice followed by a devastating coordination of two knights and a bishop checkmating in the center.",
+    "theme": "pseudo_queen_sacrifice",
+    "lesson": "Do not pin an enemy knight with your bishop if the opponent can sacrifice their queen for an unstoppable checkmate.",
+    "templates": {
+      "beginner": "Légal's Mate! A brilliant knight move and bishop attack deliver checkmate right in the center.",
+      "intermediate": "Légal's Trap executed: Sacrificing material lures the opponent into a deadly three-piece mating net in the center.",
+      "advanced": "Légal's Classic Mating motif: Rapid centralized minor piece coordination decisively punishes premature queen pinning."
+    }
+  },
+  "dovetail_mate": {
+    "name": "Dovetail Mate (Cozio's Mate)",
+    "description": "The queen delivers checkmate diagonally adjacent to the enemy king while friendly pieces block the king's two retreat squares.",
+    "theme": "queen_adjacent_diagonal",
+    "lesson": "Be mindful of your king's retreat squares; having pieces on both backward diagonals can allow a queen dovetail mate.",
+    "templates": {
+      "beginner": "Dovetail Mate! The queen checkmates the king diagonally while friendly pieces block the only escape routes.",
+      "intermediate": "Dovetail (Cozio's) Mate: The queen strikes from {square} as the king is hemmed in by its own forces.",
+      "advanced": "Dovetail Mating Geometry: Diagonal queen checkmate exploits self-obstructing pieces to deny escape."
+    }
+  }
+}

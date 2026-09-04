@@ -2,7 +2,8 @@
 
 Layer: Layer 5 — API Layer
 Responsibility: Accepts PGN/FEN requests, coordinates opening book fast-path,
-two-stage selective deep analysis across layers 1-4, and returns structured MoveAnalysis / GameAnalysis responses.
+lightweight in-process engine fast preview, two-stage selective deep Stockfish analysis across layers 1-4,
+and returns structured MoveAnalysis / GameAnalysis responses.
 """
 
 from collections import Counter
@@ -24,6 +25,7 @@ from backend.config import (
     STOCKFISH_DEPTH,
     STOCKFISH_MULTIPV,
 )
+from backend.engine.lightweight_engine import analyze_lightweight
 from backend.engine.opening_book import OpeningBookEntry, lookup_opening
 from backend.engine.position_delta import compute_position_delta
 from backend.engine.position_parser import apply_move, parse_fen, parse_pgn
@@ -64,6 +66,7 @@ def execute_move_analysis_pipeline(
     opening_name: Optional[str] = None,
     opening_book_hit: bool = False,
     book_moves: Optional[List[str]] = None,
+    use_lightweight_engine: bool = False,
 ) -> MoveAnalysisSchema:
     """Executes the full 4-layer inferential engine analysis pipeline for a single move."""
     # 1. Validate FEN and Parse board
@@ -102,48 +105,54 @@ def execute_move_analysis_pipeline(
     # 3. Layer 1 — Facts (PositionDelta)
     delta = compute_position_delta(fen_before, move_uci)
 
-    # 4. Engine Analysis (Stockfish) — only if not supplied by opening book or caller
-    try:
+    # 4. Engine Analysis (Stockfish or Lightweight fallback)
+    if use_lightweight_engine:
         if sf_before is None:
-            try:
-                sf_before = analyze(
-                    fen_before,
-                    depth=depth,
-                    multipv=multipv,
-                    time_limit=time_limit,
-                    session=session,
-                )
-            except TypeError:
-                try:
-                    sf_before = analyze(fen_before, depth=depth, session=session)
-                except TypeError:
-                    sf_before = analyze(fen_before, depth=depth)
-
+            sf_before = analyze_lightweight(fen_before, depth=5, time_limit=0.03)
         if sf_after is None:
-            try:
-                sf_after = analyze(
-                    fen_after,
-                    depth=depth,
-                    multipv=multipv,
-                    time_limit=time_limit,
-                    session=session,
-                )
-            except TypeError:
+            sf_after = analyze_lightweight(fen_after, depth=5, time_limit=0.03)
+    else:
+        try:
+            if sf_before is None:
                 try:
-                    sf_after = analyze(fen_after, depth=depth, session=session)
+                    sf_before = analyze(
+                        fen_before,
+                        depth=depth,
+                        multipv=multipv,
+                        time_limit=time_limit,
+                        session=session,
+                    )
                 except TypeError:
-                    sf_after = analyze(fen_after, depth=depth)
-    except FileNotFoundError as fnfe:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Stockfish chess engine binary is not configured or unavailable on the server.",
-        ) from fnfe
+                    try:
+                        sf_before = analyze(fen_before, depth=depth, session=session)
+                    except TypeError:
+                        sf_before = analyze(fen_before, depth=depth)
+
+            if sf_after is None:
+                try:
+                    sf_after = analyze(
+                        fen_after,
+                        depth=depth,
+                        multipv=multipv,
+                        time_limit=time_limit,
+                        session=session,
+                    )
+                except TypeError:
+                    try:
+                        sf_after = analyze(fen_after, depth=depth, session=session)
+                    except TypeError:
+                        sf_after = analyze(fen_after, depth=depth)
+        except FileNotFoundError as fnfe:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Stockfish chess engine binary is not configured or unavailable on the server.",
+            ) from fnfe
 
     raw_eval_delta = sf_after.eval - sf_before.eval
     eval_delta = raw_eval_delta if delta.color == "white" else -raw_eval_delta
 
-    # 5. Layer 2 — Inference (ConceptMatcher)
-    concepts = match_concepts(delta, sf_after)
+    # 5. Layer 2 — Inference (ConceptMatcher with Checkmate Pattern detection)
+    concepts = match_concepts(delta, sf_after, fen_before=fen_before)
 
     # 6. Layer 3 — Classification (Classifier & Causal Chain)
     if opening_book_hit:
@@ -239,10 +248,95 @@ def execute_move_analysis_pipeline(
     )
 
 
+@router.post("/fast", response_model=GameAnalysisResponse)
+def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
+    """Instant preview pass using the lightweight 2000-Elo in-process engine.
+
+    Executes in <150ms for an entire game, providing immediate coaching feedback before Stockfish completes.
+    """
+    try:
+        moves_data = parse_pgn(request.pgn)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid PGN text: {ve}",
+        ) from ve
+
+    if not moves_data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The provided PGN contains no valid moves.",
+        )
+
+    fens: List[str] = [moves_data[0]["fen_before"]] + [m["fen_after"] for m in moves_data]
+    stage0_results: List[StockfishResult] = []
+    book_hits: Dict[int, OpeningBookEntry] = {}
+    game_opening_name: Optional[str] = None
+    game_opening_eco: Optional[str] = None
+
+    for idx, fen in enumerate(fens):
+        entry = lookup_opening(fen)
+        if entry is not None:
+            book_hits[idx] = entry
+            if entry.name != "Starting Position":
+                game_opening_name = entry.name
+                game_opening_eco = entry.eco
+            stage0_results.append(
+                StockfishResult(
+                    eval=0.1,
+                    best_move=entry.moves[0] if entry.moves else "",
+                    pv=entry.moves,
+                    depth=0,
+                    mate_in=None,
+                )
+            )
+        else:
+            stage0_results.append(analyze_lightweight(fen, depth=5, time_limit=0.02))
+
+    fast_moves: List[MoveAnalysisSchema] = []
+    for i, move_info in enumerate(moves_data):
+        is_book = False
+        op_name = None
+        book_moves = []
+        if i in book_hits:
+            entry = book_hits[i]
+            op_name = entry.name
+            book_moves = entry.moves
+            if move_info["san"] in entry.moves or move_info["uci"] in entry.moves or (i + 1 in book_hits):
+                is_book = True
+
+        move_analysis = execute_move_analysis_pipeline(
+            fen_before=move_info["fen_before"],
+            move_input=move_info["san"],
+            player_level=request.player_level,
+            use_llm=False,
+            depth=5,
+            multipv=1,
+            time_limit=0.02,
+            sf_before=stage0_results[i],
+            sf_after=stage0_results[i + 1],
+            analysis_stage=0,
+            opening_name=op_name,
+            opening_book_hit=is_book,
+            book_moves=book_moves,
+            use_lightweight_engine=True,
+        )
+        fast_moves.append(move_analysis)
+
+    summary = generate_game_summary(fast_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
+
+    return GameAnalysisResponse(
+        game_id=uuid.uuid4().hex[:8],
+        moves=fast_moves,
+        summary=summary,
+        opening_name=game_opening_name,
+        opening_eco=game_opening_eco,
+    )
+
+
 @router.post("/move", response_model=MoveAnalysisSchema)
 def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
     """Analyzes a single chess move and returns complete inferential explanation."""
-    # Check if position is a known opening book entry
     book_entry = lookup_opening(request.fen_before)
     is_book = False
     op_name = None

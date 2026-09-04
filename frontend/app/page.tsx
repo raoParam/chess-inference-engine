@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { analyzeGame, analyzeMove } from "../lib/api";
+import { analyzeFast, analyzeGame, analyzeMove } from "../lib/api";
 
 const SAMPLE_PGNS = {
   qh5_blunder: `[Event "Demonstration Game"]
@@ -48,15 +48,27 @@ export default function HomePage(): React.JSX.Element {
         if (!pgnText.trim()) {
           throw new Error("Please enter a valid PGN string.");
         }
-        const analysis = await analyzeGame(
-          pgnText,
-          playerLevel,
-          undefined,
-          useLlm,
-          apiKey || undefined
+        // Step 1: Instant response using fast tactical engine (~100ms)
+        let fastAnalysis;
+        try {
+          fastAnalysis = await analyzeFast(pgnText, playerLevel);
+        } catch {
+          // Fallback to direct deep analysis if fast fails
+          fastAnalysis = await analyzeGame(pgnText, playerLevel, undefined, useLlm, apiKey || undefined);
+        }
+
+        sessionStorage.setItem("current_game_analysis", JSON.stringify(fastAnalysis));
+        sessionStorage.setItem(
+          "analysis_meta",
+          JSON.stringify({
+            pgn: pgnText,
+            playerLevel,
+            useLlm,
+            apiKey: apiKey || undefined,
+            isFast: true,
+          })
         );
-        sessionStorage.setItem("current_game_analysis", JSON.stringify(analysis));
-        router.push(`/analyze/${analysis.game_id}`);
+        router.push(`/analyze/${fastAnalysis.game_id}`);
       } else {
         if (!fenText.trim() || !moveText.trim()) {
           throw new Error("Please provide both a valid FEN and move string.");

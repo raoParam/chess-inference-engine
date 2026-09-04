@@ -7,7 +7,7 @@ import ChessBoard from "@/components/ChessBoard";
 import MoveList from "@/components/MoveList";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
-import { GameAnalysisResponse, MoveAnalysis } from "@/lib/api";
+import { GameAnalysisResponse, MoveAnalysis, analyzeGame } from "@/lib/api";
 
 const DEFAULT_SAMPLE_ANALYSIS: GameAnalysisResponse = {
   game_id: "sample-game",
@@ -230,8 +230,9 @@ export default function AnalyzeGamePage(): React.JSX.Element {
   const [playerLevel, setPlayerLevel] = useState<string>("intermediate");
   const [useLlm, setUseLlm] = useState<boolean>(false);
   const [apiKey, setApiKey] = useState<string>("");
+  const [enginePhase, setEnginePhase] = useState<"fast" | "upgrading" | "deep">("deep");
 
-  // Load from session storage on mount
+  // Load from session storage on mount and trigger progressive Stockfish upgrade if applicable
   useEffect(() => {
     try {
       const stored = sessionStorage.getItem("current_game_analysis");
@@ -239,9 +240,43 @@ export default function AnalyzeGamePage(): React.JSX.Element {
         const parsed = JSON.parse(stored) as GameAnalysisResponse;
         if (parsed && parsed.moves && parsed.moves.length > 0) {
           setGameData(parsed);
-          // Auto select first blunder or last move
           const firstBlunderIdx = parsed.moves.findIndex((m) => m.classification === "BLUNDER");
           setSelectedMoveIndex(firstBlunderIdx >= 0 ? firstBlunderIdx : parsed.moves.length - 1);
+        }
+      }
+
+      const rawMeta = sessionStorage.getItem("analysis_meta");
+      if (rawMeta) {
+        const meta = JSON.parse(rawMeta);
+        if (meta && meta.isFast && meta.pgn) {
+          setEnginePhase("upgrading");
+          if (meta.playerLevel) setPlayerLevel(meta.playerLevel);
+          if (meta.useLlm !== undefined) setUseLlm(meta.useLlm);
+          if (meta.apiKey) setApiKey(meta.apiKey);
+
+          // Asynchronously trigger Stockfish deep analysis in background
+          analyzeGame(
+            meta.pgn,
+            meta.playerLevel || "intermediate",
+            undefined,
+            meta.useLlm || false,
+            meta.apiKey
+          )
+            .then((deepAnalysis) => {
+              if (deepAnalysis && deepAnalysis.moves && deepAnalysis.moves.length > 0) {
+                setGameData(deepAnalysis);
+                setEnginePhase("deep");
+                sessionStorage.setItem("current_game_analysis", JSON.stringify(deepAnalysis));
+                sessionStorage.setItem(
+                  "analysis_meta",
+                  JSON.stringify({ ...meta, isFast: false })
+                );
+              }
+            })
+            .catch((err) => {
+              console.warn("Background Stockfish upgrade completed with notice:", err);
+              setEnginePhase("fast");
+            });
         }
       }
     } catch {
@@ -314,6 +349,25 @@ export default function AnalyzeGamePage(): React.JSX.Element {
             <span className="text-xs bg-[#262522] text-[#a8a6a2] font-mono px-2 py-0.5 rounded border border-[#363430]">
               ID: {gameData.game_id}
             </span>
+
+            {/* Progressive Engine Status Indicator */}
+            {enginePhase === "upgrading" && (
+              <div className="inline-flex items-center gap-1.5 bg-[#1b1a17] border border-[#e6912c]/40 px-2.5 py-0.5 rounded-full text-[11px] font-bold text-[#e6912c] shadow-sm">
+                <span className="w-2 h-2 rounded-full bg-[#e6912c] animate-pulse"></span>
+                <span>Fast Review Active &bull; Stockfish 16 Deep Analysis Computing...</span>
+              </div>
+            )}
+            {enginePhase === "fast" && (
+              <div className="inline-flex items-center gap-1.5 bg-[#1b1a17] border border-[#363430] px-2.5 py-0.5 rounded-full text-[11px] font-medium text-[#a8a6a2]">
+                <span>⚡ Fast Engine (~2000 Elo)</span>
+              </div>
+            )}
+            {enginePhase === "deep" && (
+              <div className="inline-flex items-center gap-1.5 bg-[#1b1a17] border border-[#81b64c]/40 px-2.5 py-0.5 rounded-full text-[11px] font-bold text-[#81b64c] shadow-sm">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#81b64c]"></span>
+                <span>Stockfish 16 Deep Review</span>
+              </div>
+            )}
           </div>
           <p className="text-xs text-[#a8a6a2] mt-1">
             Use <kbd className="bg-[#1b1a17] px-1.5 py-0.5 rounded border border-[#363430] font-mono text-[#e0deda]">&larr;</kbd> and <kbd className="bg-[#1b1a17] px-1.5 py-0.5 rounded border border-[#363430] font-mono text-[#e0deda]">&rarr;</kbd> arrow keys to navigate moves

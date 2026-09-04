@@ -2,7 +2,8 @@
 
 Layer: Layer 2 — Inference
 Responsibility: Maps objective board observations (PositionDelta) and engine metrics (StockfishResult)
-to human-understandable chess concepts (ConceptMatch) defined purely in declarative JSON knowledge bases.
+to human-understandable chess concepts (ConceptMatch) defined in declarative JSON knowledge bases,
+enhanced with famous checkmate and tactical pattern recognition.
 """
 
 import json
@@ -11,6 +12,7 @@ import re
 from typing import Any, Dict, List, Optional, Set
 
 from backend.config import SACRIFICE_COMPENSATION_THRESHOLD
+from backend.engine.tactical_patterns import detect_checkmate_pattern
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
 
 LIST_FIELDS: Set[str] = {
@@ -64,22 +66,7 @@ def evaluate_condition(
     delta: PositionDelta,
     stockfish: Optional[StockfishResult] = None,
 ) -> bool:
-    """Evaluates a single condition string against PositionDelta and StockfishResult.
-
-    Supported formats:
-        - "field == value"
-        - "field == 0" / "field > 0" / "field < 0"
-        - "field < other_field"
-        - "stockfish_eval_positive_after"
-
-    Inputs:
-        condition_str: Condition definition from JSON.
-        delta: PositionDelta dataclass.
-        stockfish: Optional StockfishResult dataclass.
-
-    Outputs:
-        bool: True if condition is met, False otherwise.
-    """
+    """Evaluates a single condition string against PositionDelta and StockfishResult."""
     cond_trimmed = condition_str.strip()
 
     # Special Stockfish condition for compensated sacrifice detection
@@ -98,7 +85,6 @@ def evaluate_condition(
     if left_name in LIST_FIELDS:
         list_attr = getattr(delta, left_name, [])
         left_val: Any = len(list_attr) if list_attr is not None else 0
-        # Prevent accidental bool==int comparison (len([]) == False is True in Python)
         if right_raw.lower() in ("true", "false"):
             right_raw = "1" if right_raw.lower() == "true" else "0"
     else:
@@ -156,24 +142,41 @@ def compute_confidence(
 def match_concepts(
     delta: PositionDelta,
     stockfish: Optional[StockfishResult] = None,
+    fen_before: Optional[str] = None,
 ) -> List[ConceptMatch]:
     """Evaluates all knowledge base concepts against PositionDelta and StockfishResult.
 
     Inputs:
         delta: PositionDelta representing factual board changes.
         stockfish: Optional StockfishResult representing engine evaluation.
+        fen_before: Optional FEN string to check historical checkmate patterns.
 
     Outputs:
         List[ConceptMatch] sorted by concept importance (critical -> high -> medium)
         and match confidence (high -> medium -> low).
-
-    Does NOT:
-        Hardcode concept matching logic in Python; strictly delegates to JSON rule definitions.
     """
-    concepts = _load_knowledge_base()
     matched_items: List[tuple[ConceptMatch, int, int]] = []
 
+    # 1. Check for famous tactical & checkmate patterns
+    if fen_before is not None:
+        pattern = detect_checkmate_pattern(fen_before, delta.move_uci, delta)
+        if pattern is not None:
+            pat_id, pat_name, pat_desc = pattern
+            match_obj = ConceptMatch(
+                concept_id=pat_id,
+                confidence="high",
+                evidence=[f"Pattern detected: {pat_name} ({pat_desc})"],
+                disqualifiers_present=[],
+            )
+            matched_items.append((match_obj, 3, 3))
+
+    # 2. Declarative JSON concept matching
+    concepts = _load_knowledge_base()
     for concept in concepts:
+        # Avoid duplicate pattern ID if already matched above
+        if any(item[0].concept_id == concept["id"] for item in matched_items):
+            continue
+
         conditions = concept.get("conditions", {})
         required = conditions.get("required", [])
         supporting = conditions.get("supporting", [])

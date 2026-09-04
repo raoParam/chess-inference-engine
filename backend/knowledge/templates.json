@@ -59,6 +59,21 @@
     "intermediate": "You created a discovered attack from {square}, unleashing coordinated threats from your battery of pieces.",
     "advanced": "Discovered attack coordinates multi-piece tactical pressure against the opponent's position, creating difficult defensive choices."
   },
+  "smothered_mate": {
+    "beginner": "Smothered Mate! Your knight on {square} checkmates the enemy king trapped by its own pieces.",
+    "intermediate": "Smothered Mate: The knight delivers an unstoppable checkmate on {square} because the king has zero escape squares.",
+    "advanced": "Classic Smothered Mate: Lack of flight squares enables the knight on {square} to deliver decisive mate."
+  },
+  "back_rank_mate": {
+    "beginner": "Back-Rank Mate! The enemy king is trapped behind its own pawns on the back row and cannot escape.",
+    "intermediate": "Back-Rank Weakness exploited: The heavy piece delivers checkmate along the back rank because the king lacks an escape square.",
+    "advanced": "Corridor / Back-Rank Mate: Tactical penetration along the 1st/8th rank proves fatal due to the opponent's compromised back-rank defense."
+  },
+  "greek_gift": {
+    "beginner": "Greek Gift Sacrifice! Sacrificing the bishop on h7 tears open the enemy king's shield for a winning attack.",
+    "intermediate": "Classical Greek Gift: The bishop sacrifice shatters king shelter, opening unstoppable attack vectors.",
+    "advanced": "Grandmaster Greek Gift: Uncompensated tactical demolition of the kingside pawn barrier leading to decisive king hunt."
+  },
   "fallback": {
     "beginner": "Playing {piece} to {square} shifted the evaluation. A stronger continuation was {best_move}: {best_move_explanation}",
     "intermediate": "This move led to an evaluation shift of {eval_delta}. The optimal choice was {best_move} ({best_move_explanation}).",

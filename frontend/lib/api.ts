@@ -110,6 +110,29 @@ export async function analyzeMove(
   return res.json();
 }
 
+export async function analyzeFast(
+  pgn: string,
+  playerLevel: string = "intermediate",
+  playerColor?: string
+): Promise<GameAnalysisResponse> {
+  const res = await fetch(`${API_BASE_URL}/analyze/fast`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      pgn: pgn,
+      player_level: playerLevel,
+      player_color: playerColor,
+    }),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(errorData.detail || "Failed to analyze game with fast engine");
+  }
+
+  return res.json();
+}
+
 export async function analyzeGame(
   pgn: string,
   playerLevel: string = "intermediate",
@@ -136,3 +159,4 @@ export async function analyzeGame(
 
   return res.json();
 }
+
