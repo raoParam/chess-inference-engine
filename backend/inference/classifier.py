@@ -3,10 +3,12 @@
 Layer: Layer 3 — Classification
 Responsibility: Combines engine evaluation shifts, position facts (PositionDelta),
 and inferred chess concepts (ConceptMatch) into authoritative move classifications
-(BRILLIANT, GREAT, BEST, GOOD, INACCURACY, MISTAKE, BLUNDER) and short summary reasons.
+(BRILLIANT, GREAT, BEST, GOOD, INACCURACY, MISTAKE, BLUNDER) and insightful summary reasons.
 """
 
-from typing import List, Tuple
+from typing import List, Optional, Tuple
+
+import chess
 
 from backend.config import EVAL_THRESHOLDS, SACRIFICE_COMPENSATION_THRESHOLD
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
@@ -96,33 +98,86 @@ def classify_move(
 
 def get_best_move_explanation(
     best_move: str,
-    concepts_on_best: List[ConceptMatch],
+    concepts_on_best: Optional[List[ConceptMatch]] = None,
+    fen_before: Optional[str] = None,
 ) -> str:
-    """Generates a concise one-sentence reason why the recommended best move is good.
+    """Generates an insightful, contextual explanation of why the recommended best move is superior.
 
     Inputs:
         best_move: SAN or UCI of the engine's best move.
-        concepts_on_best: List of ConceptMatch objects found for the best move.
+        concepts_on_best: Optional list of ConceptMatch objects found for the best move.
+        fen_before: Optional FEN string of the position before the move.
 
     Outputs:
-        str: Concise explanatory sentence.
+        str: Contextual and actionable explanatory sentence.
     """
-    if not concepts_on_best:
-        return "This was the engine's recommended move."
+    if concepts_on_best:
+        top_concept = concepts_on_best[0]
+        cid = top_concept.concept_id
 
-    top_concept = concepts_on_best[0]
-    cid = top_concept.concept_id
+        concept_reasons = {
+            "hanging_piece": "It avoids leaving a piece undefended and secures your material.",
+            "fork": "It creates a multi-target fork against two or more enemy pieces simultaneously.",
+            "pin": "It establishes a tactical pin, restricting enemy counterplay along the line.",
+            "discovered_attack": "It creates a dangerous discovered attack with uncovered battery pressure.",
+            "material_gain": "It captures material safely and converts the advantage.",
+            "removal_of_defender": "It eliminates a key enemy defender safeguarding the target square.",
+            "develops_piece": "It activates your piece toward dynamic central squares.",
+            "develops_with_tempo": "It mobilizes a piece with tempo while attacking an exposed opponent piece.",
+            "connecting_rooks": "It completes castling, secures the king, and coordinates the rooks.",
+            "premature_queen_movement": "It develops minor pieces first before committing heavy pieces.",
+            "repeated_piece_movement": "It mobilizes fresh pieces instead of making redundant moves.",
+        }
 
-    concept_reasons = {
-        "hanging_piece": "It prevents leaving a piece hanging.",
-        "fork": "It creates a tactical fork against multiple enemy pieces.",
-        "pin": "It establishes an effective pin against an enemy piece.",
-        "discovered_attack": "It creates a dangerous discovered attack.",
-        "material_gain": "It captures material safely.",
-        "removal_of_defender": "It eliminates a key enemy defender.",
-        "develops_piece": "It develops a piece toward active squares.",
-        "develops_with_tempo": "It develops with tempo against an exposed enemy piece.",
-        "connecting_rooks": "It secures the king and coordinates the rooks.",
-    }
+        if cid in concept_reasons:
+            return concept_reasons[cid]
 
-    return concept_reasons.get(cid, "This was the engine's recommended move.")
+    if not best_move or best_move == "?":
+        return "Maintains optimal piece coordination and central stability."
+
+    # Dynamic heuristic inspection of the best move SAN/UCI string
+    clean_move = best_move.strip()
+
+    # 1. Castling
+    if clean_move in ("O-O", "O-O-O", "0-0", "0-0-0"):
+        return "Secures the king behind a protective pawn shelter and connects the back-rank rooks."
+
+    # 2. Checks delivered
+    if clean_move.endswith("+") or clean_move.endswith("#"):
+        return "Delivers a forcing check to disrupt the opponent's coordination and seize the initiative."
+
+    # 3. Captures
+    if "x" in clean_move:
+        return f"Captures on {clean_move.split('x')[-1].rstrip('+#')} to maintain or increase material advantage."
+
+    # 4. Central pawn advances
+    if clean_move in ("e4", "e5", "d4", "d5", "c4", "c5"):
+        return f"Plays {clean_move} to stake a direct claim in the center and free diagonal lines for bishop and queen."
+
+    # 5. Knights
+    if clean_move.startswith("N"):
+        dest = clean_move[1:].lstrip("abcdefgh12345678").rstrip("+#")
+        return f"Develops the knight toward {dest or 'the center'}, controlling key outpost squares and challenging the enemy."
+
+    # 6. Bishops
+    if clean_move.startswith("B"):
+        dest = clean_move[1:].lstrip("abcdefgh12345678").rstrip("+#")
+        return f"Positions the bishop actively on {dest or 'an open diagonal'}, controlling long range sightlines."
+
+    # 7. Rooks
+    if clean_move.startswith("R"):
+        return f"Places the rook actively to contest the open file and exert pressure on the enemy camp."
+
+    # 8. Queen
+    if clean_move.startswith("Q"):
+        return f"Relocates the queen to an active yet safe square, coordinating with friendly pieces."
+
+    # 9. King
+    if clean_move.startswith("K"):
+        return "Improves king placement and steps away from potential tactical pins and checks."
+
+    # 10. General pawn push
+    if len(clean_move) == 2 or (len(clean_move) > 2 and clean_move[0].islower()):
+        return f"Advances the pawn to {clean_move} to gain space and strengthen the pawn structure."
+
+    return "Improves piece harmony, maintains material safety, and controls vital squares."

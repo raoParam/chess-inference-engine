@@ -10,6 +10,8 @@ import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.explanation.level_adapter import adapt_lesson
+from backend.inference.classifier import get_best_move_explanation
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
 
 _TEMPLATE_CACHE: Optional[Dict[str, Dict[str, str]]] = None
@@ -95,9 +97,6 @@ def generate_explanation(
 
     Outputs:
         Tuple of (explanation_text, lesson_text).
-
-    Does NOT:
-        Call external LLM APIs (handled by llm_generator.py).
     """
     templates = load_templates()
     lessons = _load_lessons()
@@ -118,6 +117,11 @@ def generate_explanation(
     )
     attacker_clean = attacker_raw.replace("_", " ") if "_" in attacker_raw else attacker_raw
 
+    # Best move resolution
+    best_move = stockfish_before.best_move if stockfish_before and stockfish_before.best_move else stockfish.best_move
+    best_move_clean = best_move if best_move else "a safer alternative"
+    best_move_why = get_best_move_explanation(best_move_clean)
+
     # Build substitution mapping
     variables: Dict[str, Any] = {
         "piece": delta.piece_moved,
@@ -126,8 +130,8 @@ def generate_explanation(
         "attacker": attacker_clean,
         "attacker_square": attacker_raw.split("_")[-1] if "_" in attacker_raw else "?",
         "defender_count": str(delta.moved_piece_defender_count_after),
-        "best_move": stockfish.best_move if stockfish else "",
-        "best_move_explanation": "This was the engine's recommended move.",
+        "best_move": best_move_clean,
+        "best_move_explanation": best_move_why,
         "eval_delta": format_eval_delta(eval_diff),
     }
 
@@ -145,6 +149,7 @@ def generate_explanation(
         template_str = "Move executed: {piece} to {square}."
 
     explanation = template_str.format_map(safe_vars)
-    lesson = lessons.get(concept_id, FALLBACK_LESSON)
+    raw_lesson = lessons.get(concept_id, FALLBACK_LESSON)
+    lesson = adapt_lesson(raw_lesson, level)
 
     return explanation, lesson

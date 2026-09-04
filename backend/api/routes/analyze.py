@@ -16,8 +16,11 @@ from fastapi import APIRouter, HTTPException, status
 from backend.config import (
     DEEP_ANALYSIS_DEPTH,
     DEEP_ANALYSIS_MULTIPV,
+    DEEP_ANALYSIS_TIME_LIMIT,
+    DEFAULT_MOVE_TIME_LIMIT,
     SCREENING_DEPTH,
     SCREENING_MULTIPV,
+    SCREENING_TIME_LIMIT,
     STOCKFISH_DEPTH,
     STOCKFISH_MULTIPV,
 )
@@ -53,6 +56,7 @@ def execute_move_analysis_pipeline(
     api_key: Optional[str] = None,
     depth: int = STOCKFISH_DEPTH,
     multipv: int = STOCKFISH_MULTIPV,
+    time_limit: float = DEFAULT_MOVE_TIME_LIMIT,
     session: Optional[StockfishSession] = None,
     sf_before: Optional[StockfishResult] = None,
     sf_after: Optional[StockfishResult] = None,
@@ -98,18 +102,37 @@ def execute_move_analysis_pipeline(
     # 3. Layer 1 — Facts (PositionDelta)
     delta = compute_position_delta(fen_before, move_uci)
 
-    # 4. Engine Analysis (Stockfish) — only if not supplied by opening book or session
+    # 4. Engine Analysis (Stockfish) — only if not supplied by opening book or caller
     try:
         if sf_before is None:
             try:
-                sf_before = analyze(fen_before, depth=depth, multipv=multipv, session=session)
+                sf_before = analyze(
+                    fen_before,
+                    depth=depth,
+                    multipv=multipv,
+                    time_limit=time_limit,
+                    session=session,
+                )
             except TypeError:
-                sf_before = analyze(fen_before, depth=depth)
+                try:
+                    sf_before = analyze(fen_before, depth=depth, session=session)
+                except TypeError:
+                    sf_before = analyze(fen_before, depth=depth)
+
         if sf_after is None:
             try:
-                sf_after = analyze(fen_after, depth=depth, multipv=multipv, session=session)
+                sf_after = analyze(
+                    fen_after,
+                    depth=depth,
+                    multipv=multipv,
+                    time_limit=time_limit,
+                    session=session,
+                )
             except TypeError:
-                sf_after = analyze(fen_after, depth=depth)
+                try:
+                    sf_after = analyze(fen_after, depth=depth, session=session)
+                except TypeError:
+                    sf_after = analyze(fen_after, depth=depth)
     except FileNotFoundError as fnfe:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -127,15 +150,19 @@ def execute_move_analysis_pipeline(
         classification = "BOOK"
         reasoning_chain = [
             f"Move matches standard chess opening theory in the {opening_name}." if opening_name else "Move matches known opening theory.",
-            "Development and central control are preserved according to book principles.",
+            "Development and central control are preserved according to classical principles.",
         ]
-        best_move_explanation = "This is a standard book continuation."
+        best_move_explanation = "This is a recognized theoretical opening move."
     else:
         classification, _ = classify_move(delta, concepts, sf_before, sf_after)
         reasoning_chain = build_reasoning_chain(
             delta, concepts, classification, sf_before, sf_after
         )
-        best_move_explanation = get_best_move_explanation(sf_before.best_move, [])
+        best_move_explanation = get_best_move_explanation(
+            sf_before.best_move,
+            concepts_on_best=concepts if sf_before.best_move == move_san else None,
+            fen_before=fen_before,
+        )
 
     # 7. Layer 4 — Explanation (Book / LLM / Template)
     explanation: Optional[str] = None
@@ -144,7 +171,7 @@ def execute_move_analysis_pipeline(
 
     if opening_book_hit:
         op_title = opening_name or "standard opening"
-        explanation = f"Theoretical book move in the {op_title}. Follows established grandmaster opening preparation."
+        explanation = f"Theoretical book move in the {op_title}. Follows established opening preparation and central piece mobilization."
         lesson = "Playing recognized opening moves ensures efficient piece development and solid king safety."
         source = "book"
     else:
@@ -235,6 +262,7 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
         api_key=request.api_key,
         depth=STOCKFISH_DEPTH,
         multipv=STOCKFISH_MULTIPV,
+        time_limit=DEFAULT_MOVE_TIME_LIMIT,
         analysis_stage=2,
         opening_name=op_name,
         opening_book_hit=is_book,
@@ -242,7 +270,11 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
     )
 
 
-def generate_game_summary(moves: List[MoveAnalysisSchema], opening_name: Optional[str] = None, opening_eco: Optional[str] = None) -> GameAnalysisSummarySchema:
+def generate_game_summary(
+    moves: List[MoveAnalysisSchema],
+    opening_name: Optional[str] = None,
+    opening_eco: Optional[str] = None,
+) -> GameAnalysisSummarySchema:
     """Generates an aggregated game review summary with recurring tactical weaknesses."""
     total_blunders = sum(1 for m in moves if m.classification == "BLUNDER")
     total_mistakes = sum(1 for m in moves if m.classification == "MISTAKE")
@@ -337,6 +369,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                             fen,
                             depth=SCREENING_DEPTH,
                             multipv=SCREENING_MULTIPV,
+                            time_limit=SCREENING_TIME_LIMIT,
                             session=session,
                         )
                     except TypeError:
@@ -373,6 +406,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                     api_key=request.api_key,
                     depth=SCREENING_DEPTH,
                     multipv=SCREENING_MULTIPV,
+                    time_limit=SCREENING_TIME_LIMIT,
                     session=session,
                     sf_before=before_result,
                     sf_after=after_result,
@@ -402,6 +436,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                             move_info["fen_before"],
                             depth=DEEP_ANALYSIS_DEPTH,
                             multipv=DEEP_ANALYSIS_MULTIPV,
+                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
                             session=session,
                         )
                     except TypeError:
@@ -415,6 +450,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                             move_info["fen_after"],
                             depth=DEEP_ANALYSIS_DEPTH,
                             multipv=DEEP_ANALYSIS_MULTIPV,
+                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
                             session=session,
                         )
                     except TypeError:
@@ -432,6 +468,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         api_key=request.api_key,
                         depth=DEEP_ANALYSIS_DEPTH,
                         multipv=DEEP_ANALYSIS_MULTIPV,
+                        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
                         session=session,
                         sf_before=deep_before,
                         sf_after=deep_after,
@@ -457,6 +494,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                             api_key=request.api_key,
                             depth=SCREENING_DEPTH,
                             multipv=SCREENING_MULTIPV,
+                            time_limit=SCREENING_TIME_LIMIT,
                             session=session,
                             sf_before=stage1_position_results[i],
                             sf_after=stage1_position_results[i + 1],
