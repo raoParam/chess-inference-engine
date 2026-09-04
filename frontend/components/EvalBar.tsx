@@ -38,16 +38,16 @@ export default function EvalBar({
 
   return (
     <div
-      className={`w-7 h-[520px] bg-slate-950 rounded-lg overflow-hidden flex flex-col justify-between border relative transition-all duration-300 shadow-xl ${
+      className={`w-7 h-[520px] bg-[#1b1a17] rounded-lg overflow-hidden flex flex-col justify-between border relative transition-all duration-300 shadow-xl ${
         isBlunderFlash
-          ? "border-red-500 ring-2 ring-red-500/50"
-          : "border-slate-800"
+          ? "border-[#fa412d] ring-2 ring-[#fa412d]/50"
+          : "border-[#363430]"
       }`}
     >
       {/* Top Black Side Score Label (if black leads) */}
       <div className="w-full text-center pt-1.5 z-10">
         {displayEval < 0 && (
-          <span className="text-[10px] font-mono font-extrabold text-slate-300 bg-slate-900/90 px-1 py-0.5 rounded">
+          <span className="text-[10px] font-mono font-extrabold text-white bg-[#161512]/95 border border-[#363430] px-1 py-0.5 rounded shadow">
             {formattedEval}
           </span>
         )}
@@ -57,7 +57,7 @@ export default function EvalBar({
       <div className="w-full h-full flex flex-col justify-end">
         {/* White portion from bottom */}
         <div
-          className="w-full bg-slate-100 transition-all duration-500 ease-out shadow-inner"
+          className="w-full bg-white transition-all duration-500 ease-out shadow-inner"
           style={{ height: `${whitePercentage}%` }}
         />
       </div>
@@ -65,7 +65,7 @@ export default function EvalBar({
       {/* Bottom White Side Score Label (if white leads or equal) */}
       <div className="w-full text-center pb-1.5 z-10">
         {displayEval >= 0 && (
-          <span className="text-[10px] font-mono font-extrabold text-slate-900 bg-slate-200/90 px-1 py-0.5 rounded">
+          <span className="text-[10px] font-mono font-extrabold text-[#161512] bg-white/95 px-1 py-0.5 rounded shadow">
             {formattedEval}
           </span>
         )}

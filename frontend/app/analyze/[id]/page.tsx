@@ -302,38 +302,39 @@ export default function AnalyzeGamePage(): React.JSX.Element {
   }, [handleKeyDown]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 flex flex-col items-center">
+    <div className="min-h-screen bg-[#161512] text-[#e0deda] p-6 flex flex-col items-center">
       {/* Header */}
-      <header className="w-full max-w-7xl mb-5 flex items-center justify-between border-b border-slate-800/80 pb-4">
+      <header className="w-full max-w-7xl mb-5 flex items-center justify-between border-b border-[#363430] pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xl">♟️</span>
             <h1 className="text-xl font-bold tracking-tight text-white">
               Game Review &amp; Inference
             </h1>
-            <span className="text-xs bg-slate-800 text-slate-400 font-mono px-2 py-0.5 rounded">
+            <span className="text-xs bg-[#262522] text-[#a8a6a2] font-mono px-2 py-0.5 rounded border border-[#363430]">
               ID: {gameData.game_id}
             </span>
           </div>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Use <kbd className="bg-slate-800 px-1 py-0.5 rounded border border-slate-700 font-mono">&larr;</kbd> and <kbd className="bg-slate-800 px-1 py-0.5 rounded border border-slate-700 font-mono">&rarr;</kbd> arrow keys to navigate moves
+          <p className="text-xs text-[#a8a6a2] mt-1">
+            Use <kbd className="bg-[#1b1a17] px-1.5 py-0.5 rounded border border-[#363430] font-mono text-[#e0deda]">&larr;</kbd> and <kbd className="bg-[#1b1a17] px-1.5 py-0.5 rounded border border-[#363430] font-mono text-[#e0deda]">&rarr;</kbd> arrow keys to navigate moves
           </p>
         </div>
 
         {/* Quick summary badges */}
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-3 text-xs font-semibold">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 text-xs font-bold">
             {gameData.summary.total_blunders > 0 && (
-              <span className="bg-red-500/20 text-red-300 border border-red-500/30 px-2.5 py-1 rounded-full">
+              <span className="bg-[#fa412d]/15 text-[#fa412d] border border-[#fa412d]/30 px-2.5 py-1 rounded-full">
                 {gameData.summary.total_blunders} Blunder{gameData.summary.total_blunders > 1 ? "s" : ""}
               </span>
             )}
             {gameData.summary.total_mistakes > 0 && (
-              <span className="bg-orange-500/20 text-orange-300 border border-orange-500/30 px-2.5 py-1 rounded-full">
+              <span className="bg-[#e6912c]/15 text-[#e6912c] border border-[#e6912c]/30 px-2.5 py-1 rounded-full">
                 {gameData.summary.total_mistakes} Mistake{gameData.summary.total_mistakes > 1 ? "s" : ""}
               </span>
             )}
             {gameData.summary.total_inaccuracies > 0 && (
-              <span className="bg-yellow-500/20 text-yellow-300 border border-yellow-500/30 px-2.5 py-1 rounded-full">
+              <span className="bg-[#f5ba31]/15 text-[#f5ba31] border border-[#f5ba31]/30 px-2.5 py-1 rounded-full">
                 {gameData.summary.total_inaccuracies} Inaccurac{gameData.summary.total_inaccuracies > 1 ? "ies" : "y"}
               </span>
             )}
@@ -341,7 +342,7 @@ export default function AnalyzeGamePage(): React.JSX.Element {
 
           <Link
             href="/"
-            className="text-xs bg-slate-900 text-slate-300 hover:text-white px-3 py-1.5 rounded-lg border border-slate-800 hover:border-slate-700 transition"
+            className="text-xs bg-[#262522] hover:bg-[#312f2b] text-[#c3c1be] hover:text-white px-3.5 py-1.5 rounded-lg border border-[#363430] transition font-semibold"
           >
             &larr; New Analysis
           </Link>
@@ -351,7 +352,7 @@ export default function AnalyzeGamePage(): React.JSX.Element {
       {/* Main Grid: Left (EvalBar + Board) | Right (Explanation + MoveList) */}
       <main className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Eval Bar + Chessboard */}
-        <div className="lg:col-span-7 flex gap-4 items-center justify-center bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 shadow-2xl">
+        <div className="lg:col-span-7 flex gap-4 items-center justify-center bg-[#262522] border border-[#363430] rounded-2xl p-6 shadow-2xl">
           <EvalBar
             evalBefore={currentAnalysis?.eval_before}
             evalAfter={currentAnalysis?.eval_after}

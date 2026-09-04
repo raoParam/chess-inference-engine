@@ -12,7 +12,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "Chess Inference Engine",
+  title: "Chess Inference Engine | Game Review & Coaching",
   description: "AI Chess Coach providing human-readable explanations",
 };
 
@@ -24,9 +24,11 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased dark`}
     >
-      <body className="min-h-full flex flex-col bg-slate-950 text-slate-100">{children}</body>
+      <body className="min-h-full flex flex-col bg-[#161512] text-[#e0deda] selection:bg-[#81b64c] selection:text-white">
+        {children}
+      </body>
     </html>
   );
 }

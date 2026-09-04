@@ -8,10 +8,10 @@ import { Chess, Square } from "chess.js";
 export const BOARD_THEME = {
   lightSquare: "#eeeed2", // Warm cream / light tan
   darkSquare: "#779952", // Natural muted olive green
-  lastMoveFrom: "rgba(205, 210, 106, 0.38)", // Subtle translucent yellow-green for move origin
-  lastMoveTo: "rgba(205, 210, 106, 0.62)", // Prominent translucent yellow-green for destination
-  selectedSquare: "rgba(247, 214, 76, 0.65)", // Vibrant warm gold for active selection
-  selectedSquareBorder: "inset 0 0 0 3px rgba(234, 179, 8, 0.85)", // Distinct inset border for selected square
+  lastMoveFrom: "rgba(205, 210, 106, 0.45)", // Translucent yellow-green for move origin
+  lastMoveTo: "rgba(205, 210, 106, 0.7)", // Prominent translucent yellow-green for destination
+  selectedSquare: "rgba(247, 214, 76, 0.75)", // Vibrant warm gold for active selection
+  selectedSquareBorder: "inset 0 0 0 3px rgba(234, 179, 8, 0.9)", // Distinct inset border for selected square
   checkHighlight: "radial-gradient(ellipse at center, rgba(239, 68, 68, 0.85) 0%, rgba(220, 38, 38, 0.45) 50%, rgba(220, 38, 38, 0) 80%)",
   checkShadow: "inset 0 0 8px 2px rgba(220, 38, 38, 0.5)", // Subtle red glow for checked king
   legalMoveDot: "radial-gradient(circle, rgba(0, 0, 0, 0.25) 22%, transparent 23%)",
@@ -226,7 +226,7 @@ export default function ChessBoard({
   };
 
   return (
-    <div className="w-full max-w-[520px] aspect-square rounded-xl overflow-hidden shadow-2xl border border-slate-800 bg-slate-950 flex items-center justify-center">
+    <div className="w-full max-w-[520px] aspect-square rounded-xl overflow-hidden shadow-2xl border border-[#363430] bg-[#161512] flex items-center justify-center">
       <Chessboard
         position={position}
         onPieceDrop={handlePieceDrop}
@@ -244,6 +244,3 @@ export default function ChessBoard({
     </div>
   );
 }
-
-
-
