@@ -26,7 +26,7 @@
   },
   "develops_piece": {
     "beginner": "Good move! You brought your {piece} to {square}, helping control the center and activating your army.",
-    "intermediate": "Solid piece development — activating your {piece} on {square} and expanding central control and mobility.",
+    "intermediate": "Solid piece development: activating your {piece} on {square} and expanding central control and mobility.",
     "advanced": "Harmonious piece mobilization to {square} enhances board control, accelerates king safety, and maximizes piece activity."
   },
   "develops_with_tempo": {

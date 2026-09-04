@@ -31,12 +31,30 @@ def classify_move(
     Outputs:
         Tuple of (classification_label, short_reason).
     """
+    is_best_move = (
+        stockfish_before.best_move == delta.move_san
+        or stockfish_before.best_move == delta.move_uci
+    )
+
     # 1. Mate checks
     if stockfish_after.mate_in == 0:
         return "BEST", "Checkmate delivered."
 
-    if stockfish_after.mate_in is not None and stockfish_after.mate_in > 0:
+    mover_has_mate = (
+        (delta.color == "white" and stockfish_after.mate_in is not None and stockfish_after.mate_in > 0)
+        or (delta.color == "black" and stockfish_after.mate_in is not None and stockfish_after.mate_in < 0)
+    )
+    mover_blundered_mate = (
+        (delta.color == "white" and stockfish_after.mate_in is not None and stockfish_after.mate_in < 0)
+        or (delta.color == "black" and stockfish_after.mate_in is not None and stockfish_after.mate_in > 0)
+    )
+
+    if mover_has_mate:
         return "BEST", "Forced checkmate sequence found."
+    if mover_blundered_mate and not is_best_move:
+        return "BLUNDER", "Blunders into a forced checkmate sequence."
+    if is_best_move and mover_blundered_mate:
+        return "BEST", "Best defensive try in a critical position."
 
     # 2. Evaluation delta from the mover's perspective
     raw_delta = stockfish_after.eval - stockfish_before.eval
@@ -50,33 +68,7 @@ def classify_move(
     ):
         return "BRILLIANT", "Extraordinary piece sacrifice creating a decisive tactical advantage."
 
-    # 4. Compensated Sacrifice Check
-    is_compensated_sacrifice = (
-        delta.material_delta < 0
-        and stockfish_after.eval > -SACRIFICE_COMPENSATION_THRESHOLD
-    )
-
-    # 5. Negative thresholds: BLUNDER, MISTAKE, INACCURACY
-    if eval_delta <= -EVAL_THRESHOLDS["blunder"]:
-        if is_compensated_sacrifice:
-            return "GOOD", "Sound sacrifice with adequate compensation."
-        return "BLUNDER", f"Severe evaluation drop of {eval_delta:.1f} pawns."
-
-    if eval_delta <= -EVAL_THRESHOLDS["mistake"]:
-        if is_compensated_sacrifice:
-            return "GOOD", "Tactical piece play with compensation."
-        return "MISTAKE", f"Noticeable evaluation drop of {eval_delta:.1f} pawns."
-
-    if eval_delta <= -EVAL_THRESHOLDS["inaccuracy"]:
-        return "INACCURACY", f"Inaccuracy leading to {eval_delta:.1f} pawns loss."
-
-    # 6. Top Engine Choice: BEST
-    is_best_move = (
-        stockfish_before.best_move == delta.move_san
-        or stockfish_before.best_move == delta.move_uci
-    )
-
-    # 7. GREAT Move Check: Significant positional improvement without simple material capture
+    # 4. Top Engine Choice / Tactical Excellence
     has_strong_concept = any(
         c.concept_id in ("fork", "pin", "discovered_attack", "develops_with_tempo")
         and c.confidence in ("high", "medium")
@@ -92,6 +84,26 @@ def classify_move(
 
     if is_best_move:
         return "BEST", "Matches the engine's top choice."
+
+    # 5. Compensated Sacrifice Check
+    is_compensated_sacrifice = (
+        delta.material_delta < 0
+        and stockfish_after.eval > -SACRIFICE_COMPENSATION_THRESHOLD
+    )
+
+    # 6. Negative thresholds for non-best moves: BLUNDER, MISTAKE, INACCURACY
+    if eval_delta <= -EVAL_THRESHOLDS["blunder"]:
+        if is_compensated_sacrifice:
+            return "GOOD", "Sound sacrifice with adequate compensation."
+        return "BLUNDER", f"Severe evaluation drop of {eval_delta:.1f} pawns."
+
+    if eval_delta <= -EVAL_THRESHOLDS["mistake"]:
+        if is_compensated_sacrifice:
+            return "GOOD", "Tactical piece play with compensation."
+        return "MISTAKE", f"Noticeable evaluation drop of {eval_delta:.1f} pawns."
+
+    if eval_delta <= -EVAL_THRESHOLDS["inaccuracy"]:
+        return "INACCURACY", f"Inaccuracy leading to {eval_delta:.1f} pawns loss."
 
     return "GOOD", "Solid move maintaining evaluation."
 

@@ -137,32 +137,51 @@ def generate_explanation(
 
     safe_vars = _SafeDict(str, variables)
 
-    # Select concept and lesson
-    top_concept = concepts[0] if concepts else None
-    concept_id = top_concept.concept_id if top_concept else "fallback"
+    NEGATIVE_CONCEPTS = {
+        "hanging_piece",
+        "removal_of_defender",
+        "premature_queen_movement",
+        "repeated_piece_movement",
+        "failure_to_develop",
+    }
 
-    if concept_id in templates and level in templates[concept_id]:
-        template_str = templates[concept_id][level]
-    elif "fallback" in templates and level in templates["fallback"]:
-        template_str = templates["fallback"][level]
+    # Select concept and lesson aligned with classification
+    is_suboptimal = classification.upper() in ("BLUNDER", "MISTAKE", "INACCURACY")
+    
+    if is_suboptimal:
+        # Prioritize negative diagnostic concepts
+        neg_candidates = [c for c in concepts if c.concept_id in NEGATIVE_CONCEPTS]
+        top_concept = neg_candidates[0] if neg_candidates else (concepts[0] if concepts else None)
     else:
-        template_str = "Move executed: {piece} to {square}."
+        # For positive moves (BEST, GREAT, GOOD, BRILLIANT), exclude negative concepts
+        pos_candidates = [c for c in concepts if c.concept_id not in NEGATIVE_CONCEPTS]
+        top_concept = pos_candidates[0] if pos_candidates else None
 
-    explanation = template_str.format_map(safe_vars)
+    concept_id = top_concept.concept_id if top_concept else None
+
+    if concept_id and concept_id in templates and level in templates[concept_id]:
+        template_str = templates[concept_id][level]
+        explanation = template_str.format_map(safe_vars)
+        raw_lesson = lessons.get(concept_id, FALLBACK_LESSON)
+    else:
+        template_str = templates.get("fallback", {}).get(level, "Evaluation shifted by {eval_delta}.")
+        explanation = template_str.format_map(safe_vars)
+        raw_lesson = FALLBACK_LESSON
+
+    import re
+    explanation = re.sub(r"\s*(?:Better was|Preferred was|Safer was|The engine recommends)\s+[^\.\n]+\.?", "", explanation, flags=re.IGNORECASE).strip()
 
     # For inaccurate, mistaken, or blundering moves, append the concrete alternative without contradiction
     played_san = delta.move_san.strip().lower() if delta.move_san else ""
     played_uci = delta.move_uci.strip().lower() if delta.move_uci else ""
     best_clean_lower = best_move_clean.strip().lower()
 
-    is_suboptimal = classification.upper() in ("BLUNDER", "MISTAKE", "INACCURACY")
     is_distinct_alternative = (
         best_clean_lower
         and best_clean_lower not in (played_san, played_uci, "a safer alternative", "?")
     )
 
     if is_suboptimal and is_distinct_alternative and "instead," not in explanation.lower():
-        # Lowercase first letter for grammatical continuity
         why_sentence = best_move_why.strip()
         if why_sentence:
             why_clean = why_sentence[0].lower() + why_sentence[1:] if len(why_sentence) > 1 else why_sentence
@@ -170,7 +189,5 @@ def generate_explanation(
                 why_clean += "."
             explanation = f"{explanation.rstrip('.')} Instead, {best_move_clean} was stronger because {why_clean}"
 
-    raw_lesson = lessons.get(concept_id, FALLBACK_LESSON)
     lesson = adapt_lesson(raw_lesson, level)
-
     return explanation, lesson
