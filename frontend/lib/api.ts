@@ -81,7 +81,77 @@ export interface GameAnalysisResponse {
   summary: GameAnalysisSummary;
 }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+export function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    const custom = localStorage.getItem("chess_api_url");
+    if (custom && custom.trim()) return custom.trim().replace(/\/$/, "");
+
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
+    }
+
+    const isLocalhost =
+      window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+    if (isLocalhost) {
+      return "http://localhost:8000";
+    }
+
+    // Default cloud production backend (Render)
+    return "https://chess-inferential-engine-api.onrender.com";
+  }
+
+  return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+}
+
+async function requestWithRetry(
+  endpoint: string,
+  options: RequestInit,
+  retries: number = 2
+): Promise<Response> {
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
+
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const controller = new AbortController();
+      const timeoutMs = attempt === 0 ? 30000 : 45000;
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+      const res = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      // If response is valid or client error (400, 422), don't retry, return immediately
+      if (res.ok || res.status === 400 || res.status === 422) {
+        return res;
+      }
+
+      // If 502/503/504 (e.g. Render server waking up), retry with backoff
+      if (attempt < retries && (res.status >= 500 || res.status === 404)) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
+      }
+      return res;
+    } catch (err: unknown) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
+    }
+  }
+
+  // Friendly error message if backend is spinning up
+  const errStr = lastError instanceof Error ? lastError.message : String(lastError);
+  if (errStr.includes("abort") || errStr.includes("Failed to fetch") || errStr.includes("NetworkError")) {
+    throw new Error(
+      "Cannot connect to analysis backend server. If using cloud backend, it may be waking up (please retry in a few seconds), or ensure the local backend server is running on http://localhost:8000."
+    );
+  }
+  throw lastError || new Error("Failed to communicate with analysis server");
+}
 
 export async function analyzeMove(
   fenBefore: string,
@@ -90,7 +160,7 @@ export async function analyzeMove(
   useLlm: boolean = false,
   apiKey?: string
 ): Promise<MoveAnalysis> {
-  const res = await fetch(`${API_BASE_URL}/analyze/move`, {
+  const res = await requestWithRetry("/analyze/move", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -115,7 +185,7 @@ export async function analyzeFast(
   playerLevel: string = "intermediate",
   playerColor?: string
 ): Promise<GameAnalysisResponse> {
-  const res = await fetch(`${API_BASE_URL}/analyze/fast`, {
+  const res = await requestWithRetry("/analyze/fast", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -140,7 +210,7 @@ export async function analyzeGame(
   useLlm: boolean = false,
   apiKey?: string
 ): Promise<GameAnalysisResponse> {
-  const res = await fetch(`${API_BASE_URL}/analyze/game`, {
+  const res = await requestWithRetry("/analyze/game", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

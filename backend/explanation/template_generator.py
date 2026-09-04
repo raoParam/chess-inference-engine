@@ -149,6 +149,27 @@ def generate_explanation(
         template_str = "Move executed: {piece} to {square}."
 
     explanation = template_str.format_map(safe_vars)
+
+    # For inaccurate, mistaken, or blundering moves, append the concrete alternative without contradiction
+    played_san = delta.move_san.strip().lower() if delta.move_san else ""
+    played_uci = delta.move_uci.strip().lower() if delta.move_uci else ""
+    best_clean_lower = best_move_clean.strip().lower()
+
+    is_suboptimal = classification.upper() in ("BLUNDER", "MISTAKE", "INACCURACY")
+    is_distinct_alternative = (
+        best_clean_lower
+        and best_clean_lower not in (played_san, played_uci, "a safer alternative", "?")
+    )
+
+    if is_suboptimal and is_distinct_alternative and "instead," not in explanation.lower():
+        # Lowercase first letter for grammatical continuity
+        why_sentence = best_move_why.strip()
+        if why_sentence:
+            why_clean = why_sentence[0].lower() + why_sentence[1:] if len(why_sentence) > 1 else why_sentence
+            if not why_clean.endswith("."):
+                why_clean += "."
+            explanation = f"{explanation.rstrip('.')} Instead, {best_move_clean} was stronger because {why_clean}"
+
     raw_lesson = lessons.get(concept_id, FALLBACK_LESSON)
     lesson = adapt_lesson(raw_lesson, level)
 

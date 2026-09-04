@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { MoveAnalysis } from "../lib/api";
 
 interface MoveListProps {
@@ -18,13 +18,15 @@ export const getBadgeColor = (classification?: string): { bg: string; text: stri
     case "BEST":
       return { bg: "bg-[#81b64c] text-white", text: "text-[#81b64c]", label: "★" };
     case "GOOD":
-      return { bg: "bg-[#81b64c]/80 text-white font-medium", text: "text-[#81b64c]", label: "✓" };
+      return { bg: "bg-[#81b64c]/70 text-white font-medium", text: "text-[#81b64c]", label: "✓" };
     case "INACCURACY":
       return { bg: "bg-[#f5ba31] text-[#161512] font-bold", text: "text-[#f5ba31]", label: "?!" };
     case "MISTAKE":
       return { bg: "bg-[#e6912c] text-white", text: "text-[#e6912c]", label: "?" };
     case "BLUNDER":
       return { bg: "bg-[#fa412d] text-white", text: "text-[#fa412d]", label: "??" };
+    case "BOOK":
+      return { bg: "bg-[#a88b58] text-white font-bold", text: "text-[#a88b58]", label: "📖" };
     default:
       return { bg: "bg-[#363430] text-[#a8a6a2]", text: "text-[#797774]", label: "-" };
   }
@@ -35,7 +37,19 @@ export default function MoveList({
   selectedMoveIndex,
   onSelectMove,
 }: MoveListProps): React.JSX.Element {
-  // Group moves into pairs (White, Black) for standard chess score sheet display
+  const activeMoveRef = useRef<HTMLButtonElement | null>(null);
+
+  // Auto-scroll active move into view
+  useEffect(() => {
+    if (activeMoveRef.current) {
+      activeMoveRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [selectedMoveIndex]);
+
+  // Group moves into pairs (White, Black)
   const rows: Array<{
     moveNumber: number;
     whiteIndex?: number;
@@ -56,17 +70,19 @@ export default function MoveList({
   }
 
   return (
-    <div className="w-full bg-[#262522] border border-[#363430] rounded-xl p-4 h-[520px] flex flex-col shadow-lg">
-      <div className="flex items-center justify-between pb-3 mb-2 border-b border-[#363430]">
-        <h3 className="text-sm font-bold text-white uppercase tracking-wider">Move List</h3>
-        <span className="text-xs text-[#797774] font-mono font-semibold">
-          {moves.length} {moves.length === 1 ? "half-move" : "moves"}
+    <div className="w-full bg-[#262522] border border-[#363430] rounded-xl p-3 flex-1 flex flex-col min-h-[220px] max-h-[300px] shadow-md">
+      <div className="flex items-center justify-between pb-2 mb-1.5 border-b border-[#363430] px-1">
+        <h3 className="text-xs font-bold text-[#a8a6a2] uppercase tracking-wider">
+          Moves &amp; Quality
+        </h3>
+        <span className="text-[11px] text-[#797774] font-mono font-semibold">
+          {moves.length} {moves.length === 1 ? "half-move" : "half-moves"}
         </span>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-1 pr-1 font-mono text-sm">
+      <div className="flex-1 overflow-y-auto space-y-0.5 pr-1 font-mono text-xs">
         {rows.length === 0 ? (
-          <div className="text-[#797774] text-center py-12 text-sm italic">
+          <div className="text-[#797774] text-center py-8 text-xs italic">
             No moves loaded.
           </div>
         ) : (
@@ -80,10 +96,10 @@ export default function MoveList({
             return (
               <div
                 key={row.moveNumber}
-                className="grid grid-cols-12 items-center px-1.5 py-1 rounded hover:bg-[#1b1a17]/50 transition text-[#e0deda]"
+                className="grid grid-cols-12 items-center px-1 py-0.5 rounded hover:bg-[#1b1a17]/40 transition text-[#e0deda]"
               >
                 {/* Move Number */}
-                <span className="col-span-2 text-[#797774] font-bold text-xs">
+                <span className="col-span-2 text-[#797774] font-bold text-[11px] pl-1">
                   {row.moveNumber}.
                 </span>
 
@@ -91,17 +107,18 @@ export default function MoveList({
                 <div className="col-span-5 pr-1">
                   {row.whiteMove && row.whiteIndex !== undefined && (
                     <button
+                      ref={isWhiteSelected ? activeMoveRef : null}
                       onClick={() => onSelectMove(row.whiteIndex!)}
                       className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition ${
                         isWhiteSelected
-                          ? "bg-[#383531] text-white font-bold border border-[#4d4a45] shadow-sm"
+                          ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm"
                           : "hover:bg-[#312f2b] text-[#c3c1be] hover:text-white"
                       }`}
                     >
-                      <span>{row.whiteMove.move_san}</span>
+                      <span className="font-semibold">{row.whiteMove.move_san}</span>
                       {whiteBadge && (
                         <span
-                          className={`text-[10px] px-1.5 py-0.2 rounded font-bold tracking-wider ${whiteBadge.bg}`}
+                          className={`text-[9px] px-1 py-0.2 rounded font-bold tracking-tight ${whiteBadge.bg}`}
                           title={row.whiteMove.classification}
                         >
                           {whiteBadge.label}
@@ -115,17 +132,18 @@ export default function MoveList({
                 <div className="col-span-5 pl-1">
                   {row.blackMove && row.blackIndex !== undefined && (
                     <button
+                      ref={isBlackSelected ? activeMoveRef : null}
                       onClick={() => onSelectMove(row.blackIndex!)}
                       className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition ${
                         isBlackSelected
-                          ? "bg-[#383531] text-white font-bold border border-[#4d4a45] shadow-sm"
+                          ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm"
                           : "hover:bg-[#312f2b] text-[#c3c1be] hover:text-white"
                       }`}
                     >
-                      <span>{row.blackMove.move_san}</span>
+                      <span className="font-semibold">{row.blackMove.move_san}</span>
                       {blackBadge && (
                         <span
-                          className={`text-[10px] px-1.5 py-0.2 rounded font-bold tracking-wider ${blackBadge.bg}`}
+                          className={`text-[9px] px-1 py-0.2 rounded font-bold tracking-tight ${blackBadge.bg}`}
                           title={row.blackMove.classification}
                         >
                           {blackBadge.label}

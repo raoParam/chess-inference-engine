@@ -142,11 +142,12 @@ def execute_move_analysis_pipeline(
                         sf_after = analyze(fen_after, depth=depth, session=session)
                     except TypeError:
                         sf_after = analyze(fen_after, depth=depth)
-        except FileNotFoundError as fnfe:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Stockfish chess engine binary is not configured or unavailable on the server.",
-            ) from fnfe
+        except Exception:
+            # Graceful automatic fallback to built-in lightweight engine (~2000 Elo)
+            if sf_before is None:
+                sf_before = analyze_lightweight(fen_before, depth=5, time_limit=0.04)
+            if sf_after is None:
+                sf_after = analyze_lightweight(fen_after, depth=5, time_limit=0.04)
 
     raw_eval_delta = sf_after.eval - sf_before.eval
     eval_delta = raw_eval_delta if delta.color == "white" else -raw_eval_delta
