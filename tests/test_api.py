@@ -5,6 +5,7 @@ Responsibility: Validates POST /analyze/move and POST /analyze/game endpoints,
 pipeline integration across Layers 1-4, FEN deduplication, and HTTP error responses.
 """
 
+import json
 import os
 import sys
 import unittest
@@ -337,7 +338,50 @@ class TestAPIEndpoints(unittest.TestCase):
         # Move 3 (Qh5): Stage 2 (blunder triggered deep analysis)
         self.assertEqual(moves[2]["classification"], "BLUNDER")
         self.assertEqual(moves[2]["analysis_stage"], 2)
-        self.assertEqual(moves[2]["analysis_depth"], 20)
+        self.assertEqual(moves[2]["analysis_depth"], 30)
+
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    def test_post_analyze_game_stream(
+        self, mock_popen: MagicMock, mock_get_exe: MagicMock
+    ) -> None:
+        """Tests POST /analyze/game/stream streams move events and finishes with a 'done' event."""
+        mock_score = MagicMock()
+        mock_score.is_mate.return_value = False
+        mock_score.score.return_value = 20
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.return_value = [{
+            "score": MagicMock(white=MagicMock(return_value=mock_score)),
+            "pv": [chess.Move.from_uci("g1f3")],
+            "depth": 15,
+        }]
+        mock_popen.return_value = mock_engine
+
+        pgn_text = "1. e4 e5 2. Nf3 Nc6 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/game/stream", json=payload)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/event-stream", response.headers.get("content-type", ""))
+
+        raw_events = [line.strip() for line in response.text.split("\n") if line.strip().startswith("data:")]
+        parsed_events = [json.loads(line[len("data:"):].strip()) for line in raw_events]
+
+        move_events = [e for e in parsed_events if e.get("event") != "done"]
+        done_events = [e for e in parsed_events if e.get("event") == "done"]
+
+        # 4 moves in the PGN (e4, e5, Nf3, Nc6)
+        self.assertEqual(len(move_events), 4)
+        for me in move_events:
+            self.assertIn("move_san", me)
+            self.assertIn("classification", me)
+            self.assertIn("explanation", me)
+
+        self.assertEqual(len(done_events), 1)
+        self.assertEqual(done_events[0]["event"], "done")
+        self.assertIn("summary", done_events[0])
+        self.assertIn("total_blunders", done_events[0]["summary"])
 
 
 if __name__ == "__main__":

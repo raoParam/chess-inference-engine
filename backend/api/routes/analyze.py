@@ -8,11 +8,13 @@ and returns structured MoveAnalysis / GameAnalysis responses.
 
 from collections import Counter
 from dataclasses import asdict
+import json
 import uuid
 from typing import Dict, List, Optional
 
 import chess
 from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import StreamingResponse
 
 from backend.config import (
     DEEP_ANALYSIS_DEPTH,
@@ -107,10 +109,12 @@ def execute_move_analysis_pipeline(
 
     # 4. Engine Analysis (Stockfish or Lightweight fallback)
     if use_lightweight_engine:
+        lw_depth = 20 if analysis_stage == 2 else 5
+        lw_time_limit = 5.0 if analysis_stage == 2 else 0.03
         if sf_before is None:
-            sf_before = analyze_lightweight(fen_before, depth=5, time_limit=0.03)
+            sf_before = analyze_lightweight(fen_before, depth=lw_depth, time_limit=lw_time_limit)
         if sf_after is None:
-            sf_after = analyze_lightweight(fen_after, depth=5, time_limit=0.03)
+            sf_after = analyze_lightweight(fen_after, depth=lw_depth, time_limit=lw_time_limit)
     else:
         try:
             if sf_before is None:
@@ -144,10 +148,12 @@ def execute_move_analysis_pipeline(
                         sf_after = analyze(fen_after, depth=depth)
         except Exception:
             # Graceful automatic fallback to built-in lightweight engine (~2000 Elo)
+            lw_depth = 20 if analysis_stage == 2 else 5
+            lw_time_limit = 5.0 if analysis_stage == 2 else 0.04
             if sf_before is None:
-                sf_before = analyze_lightweight(fen_before, depth=5, time_limit=0.04)
+                sf_before = analyze_lightweight(fen_before, depth=lw_depth, time_limit=lw_time_limit)
             if sf_after is None:
-                sf_after = analyze_lightweight(fen_after, depth=5, time_limit=0.04)
+                sf_after = analyze_lightweight(fen_after, depth=lw_depth, time_limit=lw_time_limit)
 
     raw_eval_delta = sf_after.eval - sf_before.eval
     eval_delta = raw_eval_delta if delta.color == "white" else -raw_eval_delta
@@ -617,3 +623,205 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
         opening_name=game_opening_name,
         opening_eco=game_opening_eco,
     )
+
+
+@router.post("/game/stream")
+def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
+    """Streams move analysis results in real-time as Server-Sent Events (SSE)."""
+    try:
+        moves_data = parse_pgn(request.pgn)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid PGN text: {ve}",
+        ) from ve
+
+    if not moves_data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The provided PGN contains no valid moves.",
+        )
+
+    def event_generator():
+        llm_calls_made = 0
+        try:
+            with StockfishSession() as session:
+                # 1. Collect all position FENs in chronological order: P0, P1, ..., PN
+                fens: List[str] = [moves_data[0]["fen_before"]] + [m["fen_after"] for m in moves_data]
+
+                # 2. Stage 1 Position Screening with Local Opening Book Fast Path
+                stage1_position_results: List[StockfishResult] = []
+                book_hits: Dict[int, OpeningBookEntry] = {}
+                game_opening_name: Optional[str] = None
+                game_opening_eco: Optional[str] = None
+
+                for idx, fen in enumerate(fens):
+                    entry = lookup_opening(fen)
+                    if entry is not None:
+                        book_hits[idx] = entry
+                        if entry.name != "Starting Position":
+                            game_opening_name = entry.name
+                            game_opening_eco = entry.eco
+
+                        top_move = entry.moves[0] if entry.moves else ""
+                        stage1_position_results.append(
+                            StockfishResult(
+                                eval=0.1,
+                                best_move=top_move,
+                                pv=entry.moves,
+                                depth=0,
+                                mate_in=None,
+                            )
+                        )
+                    else:
+                        try:
+                            res = analyze(
+                                fen,
+                                depth=SCREENING_DEPTH,
+                                multipv=SCREENING_MULTIPV,
+                                time_limit=SCREENING_TIME_LIMIT,
+                                session=session,
+                            )
+                        except TypeError:
+                            try:
+                                res = analyze(fen, depth=SCREENING_DEPTH, session=session)
+                            except TypeError:
+                                res = analyze(fen, depth=SCREENING_DEPTH)
+                        stage1_position_results.append(res)
+
+                # 3. Assemble Preliminary Move Analyses
+                stage1_moves: List[MoveAnalysisSchema] = []
+                for i, move_info in enumerate(moves_data):
+                    before_result = stage1_position_results[i]
+                    after_result = stage1_position_results[i + 1]
+
+                    is_book = False
+                    op_name = None
+                    book_moves = []
+
+                    if i in book_hits:
+                        entry = book_hits[i]
+                        op_name = entry.name
+                        book_moves = entry.moves
+                        if move_info["san"] in entry.moves or move_info["uci"] in entry.moves or (i + 1 in book_hits):
+                            is_book = True
+
+                    move_analysis = execute_move_analysis_pipeline(
+                        fen_before=move_info["fen_before"],
+                        move_input=move_info["san"],
+                        player_level=request.player_level,
+                        use_llm=False,
+                        api_key=request.api_key,
+                        depth=SCREENING_DEPTH,
+                        multipv=SCREENING_MULTIPV,
+                        time_limit=SCREENING_TIME_LIMIT,
+                        session=session,
+                        sf_before=before_result,
+                        sf_after=after_result,
+                        analysis_stage=1,
+                        opening_name=op_name,
+                        opening_book_hit=is_book,
+                        book_moves=book_moves,
+                    )
+                    stage1_moves.append(move_analysis)
+
+                # 4. Candidate Selection for Stage 2
+                candidate_indices = set(select_deep_analysis_candidates(stage1_moves))
+
+                # 5. Stage 2: Selective Deep Analysis ONLY for candidates & yield SSE events
+                final_moves: List[MoveAnalysisSchema] = []
+
+                for i in range(len(moves_data)):
+                    move_info = moves_data[i]
+                    if i in candidate_indices:
+                        try:
+                            deep_before = analyze(
+                                move_info["fen_before"],
+                                depth=DEEP_ANALYSIS_DEPTH,
+                                multipv=DEEP_ANALYSIS_MULTIPV,
+                                time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                                session=session,
+                            )
+                        except TypeError:
+                            try:
+                                deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH, session=session)
+                            except TypeError:
+                                deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH)
+
+                        try:
+                            deep_after = analyze(
+                                move_info["fen_after"],
+                                depth=DEEP_ANALYSIS_DEPTH,
+                                multipv=DEEP_ANALYSIS_MULTIPV,
+                                time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                                session=session,
+                            )
+                        except TypeError:
+                            try:
+                                deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH, session=session)
+                            except TypeError:
+                                deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH)
+
+                        allow_llm = request.use_llm and (llm_calls_made < 3)
+                        deep_analysis = execute_move_analysis_pipeline(
+                            fen_before=move_info["fen_before"],
+                            move_input=move_info["san"],
+                            player_level=request.player_level,
+                            use_llm=allow_llm,
+                            api_key=request.api_key,
+                            depth=DEEP_ANALYSIS_DEPTH,
+                            multipv=DEEP_ANALYSIS_MULTIPV,
+                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                            session=session,
+                            sf_before=deep_before,
+                            sf_after=deep_after,
+                            analysis_stage=2,
+                            opening_name=stage1_moves[i].opening_name,
+                            opening_book_hit=stage1_moves[i].opening_book_hit,
+                            book_moves=stage1_moves[i].book_moves,
+                        )
+
+                        if deep_analysis.explanation_source == "llm":
+                            llm_calls_made += 1
+
+                        final_moves.append(deep_analysis)
+                        move_dict = deep_analysis.model_dump() if hasattr(deep_analysis, "model_dump") else deep_analysis.dict()
+                        yield f"data: {json.dumps(move_dict)}\n\n"
+                    else:
+                        current_move = stage1_moves[i]
+                        if request.use_llm and (llm_calls_made < 3) and current_move.classification in ("BLUNDER", "MISTAKE"):
+                            allow_llm = True
+                            updated_move = execute_move_analysis_pipeline(
+                                fen_before=move_info["fen_before"],
+                                move_input=move_info["san"],
+                                player_level=request.player_level,
+                                use_llm=allow_llm,
+                                api_key=request.api_key,
+                                depth=SCREENING_DEPTH,
+                                multipv=SCREENING_MULTIPV,
+                                time_limit=SCREENING_TIME_LIMIT,
+                                session=session,
+                                sf_before=stage1_position_results[i],
+                                sf_after=stage1_position_results[i + 1],
+                                analysis_stage=1,
+                                opening_name=stage1_moves[i].opening_name,
+                                opening_book_hit=stage1_moves[i].opening_book_hit,
+                                book_moves=stage1_moves[i].book_moves,
+                            )
+                            if updated_move.explanation_source == "llm":
+                                llm_calls_made += 1
+                            current_move = updated_move
+
+                        final_moves.append(current_move)
+                        move_dict = current_move.model_dump() if hasattr(current_move, "model_dump") else current_move.dict()
+                        yield f"data: {json.dumps(move_dict)}\n\n"
+
+                # 6. Final event: game summary
+                summary = generate_game_summary(final_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
+                summary_dict = summary.model_dump() if hasattr(summary, "model_dump") else summary.dict()
+                yield f"data: {json.dumps({'event': 'done', 'summary': summary_dict})}\n\n"
+
+        except Exception as exc:
+            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")

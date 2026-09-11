@@ -225,22 +225,31 @@ class TranspositionTable:
         self.table.clear()
 
 
+MAX_DEPTH: int = 20
+
+
 class LightweightEngine:
     """Lightweight 2000-Elo Tactical Chess Engine in pure Python.
 
     Features:
         - PeSTO Tapered Evaluation (Middlegame / Endgame)
         - Negamax Alpha-Beta with Transposition Table
+        - Principal Variation Search (PVS) with Null-Window verification
+        - Null Move Pruning (NMP)
         - Quiescence Search with Stand-Pat Delta Pruning
         - MVV-LVA Capture Ordering + Killer Moves + History Heuristic
         - Iterative Deepening with strict time caps
     """
 
-    def __init__(self) -> None:
+    NULL_MOVE_R: int = 2
+    MAX_DEPTH: int = 20
+
+    def __init__(self, null_move_r: int = 2) -> None:
         self.tt = TranspositionTable()
         self.killer_moves: Dict[int, List[chess.Move]] = {}
         self.history_table: Dict[Tuple[int, int], int] = {}
         self.nodes_evaluated = 0
+        self.null_move_r = null_move_r
 
     def clear_search_memory(self) -> None:
         """Resets dynamic search heuristics between moves."""
@@ -270,25 +279,22 @@ class LightweightEngine:
             chess.QUEEN: 4,
         }
 
-        # Piece evaluation
-        for square, piece in board.piece_map().items():
-            ptype = piece.piece_type
-            pcolor = piece.color
+        # Piece evaluation via bitboards
+        for ptype in (chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN, chess.KING):
+            weight = phase_weights.get(ptype, 0)
 
-            if ptype in phase_weights:
-                game_phase += phase_weights[ptype]
+            # White pieces
+            for square in board.pieces(ptype, chess.WHITE):
+                game_phase += weight
+                sq_idx = chess.square_mirror(square)
+                mg_white += PIECE_VALUES_MG[ptype] + MG_TABLES[ptype][sq_idx]
+                eg_white += PIECE_VALUES_EG[ptype] + EG_TABLES[ptype][sq_idx]
 
-            sq_idx = chess.square_mirror(square) if pcolor == chess.WHITE else square
-
-            mg_val = PIECE_VALUES_MG[ptype] + MG_TABLES[ptype][sq_idx]
-            eg_val = PIECE_VALUES_EG[ptype] + EG_TABLES[ptype][sq_idx]
-
-            if pcolor == chess.WHITE:
-                mg_white += mg_val
-                eg_white += eg_val
-            else:
-                mg_black += mg_val
-                eg_black += eg_val
+            # Black pieces
+            for square in board.pieces(ptype, chess.BLACK):
+                game_phase += weight
+                mg_black += PIECE_VALUES_MG[ptype] + MG_TABLES[ptype][square]
+                eg_black += PIECE_VALUES_EG[ptype] + EG_TABLES[ptype][square]
 
         # Bishop Pair bonus
         if len(board.pieces(chess.BISHOP, chess.WHITE)) >= 2:
@@ -299,7 +305,7 @@ class LightweightEngine:
             eg_black += 30
 
         # Mobility bonus
-        legal_move_count = len(list(board.legal_moves))
+        legal_move_count = len(list(board.pseudo_legal_moves))
         if board.turn == chess.WHITE:
             mg_white += legal_move_count * 2
             eg_white += legal_move_count * 3
@@ -371,7 +377,7 @@ class LightweightEngine:
         deadline: float,
     ) -> int:
         """Quiescence search resolving tactical captures."""
-        if time.time() >= deadline:
+        if (self.nodes_evaluated % 1024 == 0) and time.time() >= deadline:
             return self.evaluate(board)
 
         stand_pat = self.evaluate(board)
@@ -385,7 +391,7 @@ class LightweightEngine:
         if stand_pat + delta_margin < alpha and not board.is_check():
             return alpha
 
-        capture_moves = [m for m in board.legal_moves if board.is_capture(m) or m.promotion]
+        capture_moves = list(board.generate_legal_captures())
         ordered_captures = self._order_moves(board, capture_moves, None, ply)
 
         for move in ordered_captures:
@@ -409,8 +415,8 @@ class LightweightEngine:
         ply: int,
         deadline: float,
     ) -> int:
-        """Negamax Alpha-Beta search with TT and move ordering."""
-        if time.time() >= deadline:
+        """Negamax Alpha-Beta search with TT, PVS, Null Move Pruning, and move ordering."""
+        if (self.nodes_evaluated % 1024 == 0) and time.time() >= deadline:
             return self.evaluate(board)
 
         zobrist_key = chess.polyglot.zobrist_hash(board)
@@ -437,14 +443,43 @@ class LightweightEngine:
                 return -MATE_SCORE + ply
             return 0
 
+        # Null Move Pruning (NMP)
+        has_major_pieces = bool(
+            board.pieces(chess.KNIGHT, board.turn)
+            | board.pieces(chess.BISHOP, board.turn)
+            | board.pieces(chess.ROOK, board.turn)
+            | board.pieces(chess.QUEEN, board.turn)
+        )
+        if depth >= 3 and not board.is_check() and has_major_pieces:
+            board.push(chess.Move.null())
+            null_score = -self._negamax(
+                board,
+                depth - 1 - self.null_move_r,
+                -beta,
+                -beta + 1,
+                ply + 1,
+                deadline,
+            )
+            board.pop()
+            if null_score >= beta:
+                return beta
+
         ordered_moves = self._order_moves(board, legal_moves, tt_move, ply)
         best_score = -INFINITY
         best_move: Optional[chess.Move] = None
         orig_alpha = alpha
 
-        for move in ordered_moves:
+        for i, move in enumerate(ordered_moves):
             board.push(move)
-            score = -self._negamax(board, depth - 1, -beta, -alpha, ply + 1, deadline)
+            if i == 0:
+                # Principal Variation: full window search on first move
+                score = -self._negamax(board, depth - 1, -beta, -alpha, ply + 1, deadline)
+            else:
+                # Null window search on subsequent moves
+                score = -self._negamax(board, depth - 1, -alpha - 1, -alpha, ply + 1, deadline)
+                if score > alpha:
+                    # Re-search with full window if score could improve alpha
+                    score = -self._negamax(board, depth - 1, -beta, -alpha, ply + 1, deadline)
             board.pop()
 
             if score > best_score:
@@ -508,7 +543,7 @@ class LightweightEngine:
             ordered_moves = self._order_moves(board, legal_moves, best_move, 0)
 
             for move in ordered_moves:
-                if time.time() >= deadline:
+                if (self.nodes_evaluated % 1024 == 0) and time.time() >= deadline:
                     completed = False
                     break
 

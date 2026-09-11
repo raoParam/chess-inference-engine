@@ -7,7 +7,7 @@ import ChessBoard from "@/components/ChessBoard";
 import MoveList from "@/components/MoveList";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
-import { GameAnalysisResponse, MoveAnalysis, analyzeGame } from "@/lib/api";
+import { GameAnalysisResponse, MoveAnalysis, analyzeGame, analyzeMove } from "@/lib/api";
 
 const DEFAULT_SAMPLE_ANALYSIS: GameAnalysisResponse = {
   game_id: "sample-game",
@@ -230,7 +230,12 @@ export default function AnalyzeGamePage(): React.JSX.Element {
   const [playerLevel, setPlayerLevel] = useState<string>("intermediate");
   const [useLlm, setUseLlm] = useState<boolean>(false);
   const [apiKey, setApiKey] = useState<string>("");
-  const [enginePhase, setEnginePhase] = useState<"fast" | "upgrading" | "deep">("deep");
+
+  // Move exploration state
+  const [exploreMode, setExploreMode] = useState<boolean>(false);
+  const [exploreFen, setExploreFen] = useState<string | null>(null);
+  const [exploreResult, setExploreResult] = useState<MoveAnalysis | null>(null);
+  const [exploreLastMove, setExploreLastMove] = useState<{ from: string; to: string } | undefined>(undefined);
 
   // Load from session storage on mount and trigger progressive Stockfish upgrade if applicable
   useEffect(() => {
@@ -249,7 +254,6 @@ export default function AnalyzeGamePage(): React.JSX.Element {
       if (rawMeta) {
         const meta = JSON.parse(rawMeta);
         if (meta && meta.isFast && meta.pgn) {
-          setEnginePhase("upgrading");
           if (meta.playerLevel) setPlayerLevel(meta.playerLevel);
           if (meta.useLlm !== undefined) setUseLlm(meta.useLlm);
           if (meta.apiKey) setApiKey(meta.apiKey);
@@ -265,7 +269,6 @@ export default function AnalyzeGamePage(): React.JSX.Element {
             .then((deepAnalysis) => {
               if (deepAnalysis && deepAnalysis.moves && deepAnalysis.moves.length > 0) {
                 setGameData(deepAnalysis);
-                setEnginePhase("deep");
                 sessionStorage.setItem("current_game_analysis", JSON.stringify(deepAnalysis));
                 sessionStorage.setItem(
                   "analysis_meta",
@@ -275,7 +278,6 @@ export default function AnalyzeGamePage(): React.JSX.Element {
             })
             .catch((err) => {
               console.warn("Background Stockfish upgrade completed with notice:", err);
-              setEnginePhase("fast");
             });
         }
       }
@@ -319,18 +321,74 @@ export default function AnalyzeGamePage(): React.JSX.Element {
     };
   }, [moves, selectedMoveIndex]);
 
+  const exitExploreMode = useCallback(() => {
+    setExploreMode(false);
+    setExploreFen(null);
+    setExploreResult(null);
+    setExploreLastMove(undefined);
+  }, []);
+
+  // Handle interactive piece drop when exploring custom moves
+  const handleExploreMove = useCallback(
+    (sourceSquare: string, targetSquare: string): boolean => {
+      try {
+        const currentFen = exploreFen || boardPosition;
+        const tempGame = new Chess(currentFen === "start" ? undefined : currentFen);
+
+        const pieceOnSource = tempGame.get(sourceSquare as any);
+        const isPromotion =
+          pieceOnSource?.type === "p" &&
+          ((pieceOnSource.color === "w" && targetSquare.endsWith("8")) ||
+           (pieceOnSource.color === "b" && targetSquare.endsWith("1")));
+
+        const move = tempGame.move({
+          from: sourceSquare,
+          to: targetSquare,
+          promotion: isPromotion ? "q" : undefined,
+        });
+
+        if (!move) return false;
+
+        const newFen = tempGame.fen();
+        setExploreFen(newFen);
+        setExploreLastMove({ from: sourceSquare, to: targetSquare });
+
+        analyzeMove(
+          currentFen,
+          move.san,
+          playerLevel,
+          useLlm,
+          apiKey || undefined
+        )
+          .then((res) => {
+            setExploreResult(res);
+          })
+          .catch((err) => {
+            console.warn("Custom move analysis failed:", err);
+          });
+
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [exploreFen, boardPosition, playerLevel, useLlm, apiKey]
+  );
+
   // Keyboard navigation
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
+        exitExploreMode();
         setSelectedMoveIndex((prev) => Math.max(0, prev - 1));
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
+        exitExploreMode();
         setSelectedMoveIndex((prev) => Math.min(moves.length - 1, prev + 1));
       }
     },
-    [moves.length]
+    [moves.length, exitExploreMode]
   );
 
   useEffect(() => {
@@ -338,11 +396,29 @@ export default function AnalyzeGamePage(): React.JSX.Element {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleKeyDown]);
 
-  const goToFirstMove = () => setSelectedMoveIndex(0);
-  const goToPrevMove = () => setSelectedMoveIndex((prev) => Math.max(0, prev - 1));
-  const goToNextMove = () => setSelectedMoveIndex((prev) => Math.min(moves.length - 1, prev + 1));
-  const goToLastMove = () => setSelectedMoveIndex(Math.max(0, moves.length - 1));
+  const goToFirstMove = () => {
+    exitExploreMode();
+    setSelectedMoveIndex(0);
+  };
+  const goToPrevMove = () => {
+    exitExploreMode();
+    setSelectedMoveIndex((prev) => Math.max(0, prev - 1));
+  };
+  const goToNextMove = () => {
+    exitExploreMode();
+    setSelectedMoveIndex((prev) => Math.min(moves.length - 1, prev + 1));
+  };
+  const goToLastMove = () => {
+    exitExploreMode();
+    setSelectedMoveIndex(Math.max(0, moves.length - 1));
+  };
+  const handleSelectMove = (index: number) => {
+    exitExploreMode();
+    setSelectedMoveIndex(index);
+  };
   const toggleOrientation = () => setBoardOrientation((prev) => (prev === "white" ? "black" : "white"));
+
+  const displayedAnalysis = exploreMode && exploreResult ? exploreResult : currentAnalysis;
 
   return (
     <div className="min-h-screen bg-[#161512] text-[#e0deda] p-4 md:p-6 flex flex-col items-center">
@@ -355,19 +431,6 @@ export default function AnalyzeGamePage(): React.JSX.Element {
               <h1 className="text-lg font-bold tracking-tight text-white">
                 Game Review
               </h1>
-              {/* Progressive Engine Status Indicator */}
-              {enginePhase === "upgrading" && (
-                <div className="inline-flex items-center gap-1.5 bg-[#1b1a17] border border-[#e6912c]/40 px-2 py-0.5 rounded-full text-[10px] font-bold text-[#e6912c]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#e6912c] animate-pulse"></span>
-                  <span>Fast Review &bull; Deep Stockfish Computing...</span>
-                </div>
-              )}
-              {enginePhase === "deep" && (
-                <div className="inline-flex items-center gap-1 bg-[#1b1a17] border border-[#81b64c]/40 px-2 py-0.5 rounded-full text-[10px] font-bold text-[#81b64c]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#81b64c]"></span>
-                  <span>Stockfish 16 Deep Review</span>
-                </div>
-              )}
             </div>
             <p className="text-[11px] text-[#797774]">
               Navigate using <kbd className="bg-[#1b1a17] px-1 py-0.2 rounded border border-[#363430] font-mono text-[#a8a6a2]">&larr;</kbd> <kbd className="bg-[#1b1a17] px-1 py-0.2 rounded border border-[#363430] font-mono text-[#a8a6a2]">&rarr;</kbd> keys
@@ -389,15 +452,16 @@ export default function AnalyzeGamePage(): React.JSX.Element {
         <div className="lg:col-span-7 flex flex-col items-center bg-[#262522] border border-[#363430] rounded-2xl p-4 shadow-xl">
           <div className="w-full flex gap-3 items-center justify-center">
             <EvalBar
-              evalBefore={currentAnalysis?.eval_before}
-              evalAfter={currentAnalysis?.eval_after}
-              classification={currentAnalysis?.classification}
+              evalBefore={displayedAnalysis?.eval_before}
+              evalAfter={displayedAnalysis?.eval_after}
+              classification={displayedAnalysis?.classification}
             />
             <ChessBoard
-              position={boardPosition}
-              lastMove={lastMoveSquares}
+              position={exploreMode ? (exploreFen || boardPosition) : boardPosition}
+              lastMove={exploreMode ? exploreLastMove : lastMoveSquares}
               boardOrientation={boardOrientation}
-              mode="review"
+              mode={exploreMode ? "interactive" : "review"}
+              onPieceDrop={exploreMode ? handleExploreMove : undefined}
             />
           </div>
 
@@ -439,7 +503,12 @@ export default function AnalyzeGamePage(): React.JSX.Element {
             </div>
 
             <div className="text-center font-mono text-xs font-semibold text-[#c3c1be]">
-              {moves.length > 0 ? (
+              {exploreMode ? (
+                <span className="text-[#e6912c] flex items-center gap-1.5 font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#e6912c] animate-pulse"></span>
+                  Try a move mode
+                </span>
+              ) : moves.length > 0 ? (
                 <>
                   Move {selectedMoveIndex + 1} of {moves.length}{" "}
                   <span className="text-[#81b64c]">({currentAnalysis?.move_san})</span>
@@ -449,13 +518,38 @@ export default function AnalyzeGamePage(): React.JSX.Element {
               )}
             </div>
 
-            <button
-              onClick={toggleOrientation}
-              className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#a8a6a2] hover:text-white rounded-lg border border-[#363430] transition font-bold"
-              title="Flip Board"
-            >
-              &#8644; Flip
-            </button>
+            <div className="flex items-center gap-1.5">
+              {!exploreMode ? (
+                <button
+                  onClick={() => {
+                    setExploreMode(true);
+                    setExploreFen(boardPosition);
+                    setExploreResult(null);
+                    setExploreLastMove(undefined);
+                  }}
+                  className="px-2.5 py-1 bg-[#81b64c]/20 hover:bg-[#81b64c]/30 text-[#81b64c] hover:text-white rounded-lg border border-[#81b64c]/40 transition font-bold"
+                  title="Try a move from this position"
+                >
+                  💡 Try a move
+                </button>
+              ) : (
+                <button
+                  onClick={exitExploreMode}
+                  className="px-2.5 py-1 bg-[#fa412d]/20 hover:bg-[#fa412d]/30 text-[#fa412d] hover:text-white rounded-lg border border-[#fa412d]/40 transition font-bold"
+                  title="Exit / Back to game"
+                >
+                  &larr; Back to game
+                </button>
+              )}
+
+              <button
+                onClick={toggleOrientation}
+                className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#a8a6a2] hover:text-white rounded-lg border border-[#363430] transition font-bold"
+                title="Flip Board"
+              >
+                &#8644; Flip
+              </button>
+            </div>
           </div>
         </div>
 
@@ -494,7 +588,7 @@ export default function AnalyzeGamePage(): React.JSX.Element {
 
           {/* Unified Explanation Panel */}
           <ExplanationPanel
-            analysis={currentAnalysis}
+            analysis={displayedAnalysis}
             playerLevel={playerLevel}
             onPlayerLevelChange={setPlayerLevel}
             useLlm={useLlm}
@@ -507,7 +601,7 @@ export default function AnalyzeGamePage(): React.JSX.Element {
           <MoveList
             moves={moves}
             selectedMoveIndex={selectedMoveIndex}
-            onSelectMove={setSelectedMoveIndex}
+            onSelectMove={handleSelectMove}
           />
         </div>
       </main>

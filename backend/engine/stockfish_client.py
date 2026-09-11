@@ -84,6 +84,8 @@ class StockfishSession:
                         {
                             "Threads": self.threads,
                             "Hash": self.hash_mb,
+                            "UCI_LimitStrength": True,
+                            "UCI_Elo": 2400,
                         }
                     )
                 except Exception as exc:
