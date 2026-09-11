@@ -26,9 +26,9 @@ SCREENING_MULTIPV: int = int(os.getenv("SCREENING_MULTIPV", "1"))
 SCREENING_TIME_LIMIT: float = float(os.getenv("SCREENING_TIME_LIMIT", "0.10"))
 
 # Selective Deep Analysis Engine Parameters (Stage 2 Critical Positions)
-DEEP_ANALYSIS_DEPTH: int = int(os.getenv("DEEP_ANALYSIS_DEPTH", "30"))
+DEEP_ANALYSIS_DEPTH: int = int(os.getenv("DEEP_ANALYSIS_DEPTH", "22"))
 DEEP_ANALYSIS_MULTIPV: int = int(os.getenv("DEEP_ANALYSIS_MULTIPV", "3"))
-DEEP_ANALYSIS_TIME_LIMIT: float = float(os.getenv("DEEP_ANALYSIS_TIME_LIMIT", "15.0"))
+DEEP_ANALYSIS_TIME_LIMIT: float = float(os.getenv("DEEP_ANALYSIS_TIME_LIMIT", "10.0"))
 
 # Move Evaluation Loss Thresholds (in Pawns)
 EVAL_THRESHOLDS: Dict[str, float] = {

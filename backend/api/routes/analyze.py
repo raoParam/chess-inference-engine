@@ -110,7 +110,7 @@ def execute_move_analysis_pipeline(
     # 4. Engine Analysis (Stockfish or Lightweight fallback)
     if use_lightweight_engine:
         lw_depth = 20 if analysis_stage == 2 else 5
-        lw_time_limit = 5.0 if analysis_stage == 2 else 0.03
+        lw_time_limit = 3.0 if analysis_stage == 2 else 0.03
         if sf_before is None:
             sf_before = analyze_lightweight(fen_before, depth=lw_depth, time_limit=lw_time_limit)
         if sf_after is None:
@@ -149,7 +149,7 @@ def execute_move_analysis_pipeline(
         except Exception:
             # Graceful automatic fallback to built-in lightweight engine (~2000 Elo)
             lw_depth = 20 if analysis_stage == 2 else 5
-            lw_time_limit = 5.0 if analysis_stage == 2 else 0.04
+            lw_time_limit = 3.0 if analysis_stage == 2 else 0.04
             if sf_before is None:
                 sf_before = analyze_lightweight(fen_before, depth=lw_depth, time_limit=lw_time_limit)
             if sf_after is None:

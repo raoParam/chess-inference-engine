@@ -338,7 +338,7 @@ class TestAPIEndpoints(unittest.TestCase):
         # Move 3 (Qh5): Stage 2 (blunder triggered deep analysis)
         self.assertEqual(moves[2]["classification"], "BLUNDER")
         self.assertEqual(moves[2]["analysis_stage"], 2)
-        self.assertEqual(moves[2]["analysis_depth"], 30)
+        self.assertEqual(moves[2]["analysis_depth"], 22)
 
     @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
     @patch("chess.engine.SimpleEngine.popen_uci")

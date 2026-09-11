@@ -166,6 +166,26 @@ export default function ExplanationPanel({
         </p>
       </div>
 
+      {/* Engine Line (Continuation) */}
+      {analysis.continuation && analysis.continuation.length > 0 && (
+        <div className="bg-[#1b1a17] p-3 rounded-lg border border-[#363430] flex flex-col gap-1.5">
+          <span className="text-[10px] uppercase font-bold tracking-wider text-[#a8a6a2]">
+            Engine Line
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {analysis.continuation.map((move, idx) => (
+              <span
+                key={idx}
+                className="font-mono text-xs bg-[#262522] text-[#e0deda] border border-[#363430] px-2 py-0.5 rounded shadow-sm flex items-center gap-1"
+              >
+                <span className="text-[#797774] text-[10px]">{idx + 1}.</span>
+                <span className="font-semibold text-white">{move}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Recommended Alternative Move Chip (if distinct and move was suboptimal) */}
       {isSuboptimal && isDistinctAlternative && !analysis.explanation.toLowerCase().includes("instead,") && (
         <div className="bg-[#1b2518] border border-[#3a5227] rounded-lg px-3 py-2 flex items-center justify-between gap-3 text-xs">

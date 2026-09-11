@@ -231,6 +231,8 @@ export default function AnalyzeGamePage(): React.JSX.Element {
   const [useLlm, setUseLlm] = useState<boolean>(false);
   const [apiKey, setApiKey] = useState<string>("");
 
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
   // Move exploration state
   const [exploreMode, setExploreMode] = useState<boolean>(false);
   const [exploreFen, setExploreFen] = useState<string | null>(null);
@@ -259,6 +261,11 @@ export default function AnalyzeGamePage(): React.JSX.Element {
           if (meta.apiKey) setApiKey(meta.apiKey);
 
           // Asynchronously trigger Stockfish deep analysis in background
+          setToastMsg("Refining with deeper analysis...");
+          setTimeout(() => {
+            setToastMsg((prev) => (prev === "Refining with deeper analysis..." ? null : prev));
+          }, 3000);
+
           analyzeGame(
             meta.pgn,
             meta.playerLevel || "intermediate",
@@ -274,6 +281,10 @@ export default function AnalyzeGamePage(): React.JSX.Element {
                   "analysis_meta",
                   JSON.stringify({ ...meta, isFast: false })
                 );
+                setToastMsg("Analysis updated");
+                setTimeout(() => {
+                  setToastMsg((prev) => (prev === "Analysis updated" ? null : prev));
+                }, 3000);
               }
             })
             .catch((err) => {
@@ -605,6 +616,14 @@ export default function AnalyzeGamePage(): React.JSX.Element {
           />
         </div>
       </main>
+
+      {/* Non-blocking Transient Notification Toast */}
+      {toastMsg && (
+        <div className="fixed bottom-5 right-5 z-50 pointer-events-none flex items-center gap-2 bg-[#262522] border border-[#363430] text-[#e0deda] px-3.5 py-2 rounded-xl shadow-2xl text-xs font-semibold">
+          <span className="w-2 h-2 rounded-full bg-[#81b64c] animate-pulse"></span>
+          <span>{toastMsg}</span>
+        </div>
+      )}
     </div>
   );
 }
