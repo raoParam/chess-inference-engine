@@ -137,7 +137,7 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
         print("[LLM:Gemini] Skipped: empty prompt or api_key")
         return None
 
-    endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"
     payload = {
         "contents": [
             {
