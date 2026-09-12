@@ -244,6 +244,7 @@ class AnalyzeMoveRequest(BaseModel):
     player_level: str = "intermediate"
     use_llm: bool = False
     api_key: Optional[str] = None
+    user_provider: Optional[str] = "gemini"
 
 
 class AnalyzeGameRequest(BaseModel):
@@ -253,6 +254,8 @@ class AnalyzeGameRequest(BaseModel):
     player_color: Optional[str] = None
     use_llm: bool = False
     api_key: Optional[str] = None
+    user_provider: Optional[str] = "gemini"
+
 
 
 class GameAnalysisResponse(BaseModel):

@@ -158,7 +158,8 @@ export async function analyzeMove(
   move: string,
   playerLevel: string = "intermediate",
   useLlm: boolean = false,
-  apiKey?: string
+  apiKey?: string,
+  userProvider: string = "gemini"
 ): Promise<MoveAnalysis> {
   const res = await requestWithRetry("/analyze/move", {
     method: "POST",
@@ -169,6 +170,7 @@ export async function analyzeMove(
       player_level: playerLevel,
       use_llm: useLlm,
       api_key: apiKey,
+      user_provider: userProvider,
     }),
   });
 
@@ -208,7 +210,8 @@ export async function analyzeGame(
   playerLevel: string = "intermediate",
   playerColor?: string,
   useLlm: boolean = false,
-  apiKey?: string
+  apiKey?: string,
+  userProvider: string = "gemini"
 ): Promise<GameAnalysisResponse> {
   const res = await requestWithRetry("/analyze/game", {
     method: "POST",
@@ -219,6 +222,7 @@ export async function analyzeGame(
       player_color: playerColor,
       use_llm: useLlm,
       api_key: apiKey,
+      user_provider: userProvider,
     }),
   });
 
@@ -229,4 +233,5 @@ export async function analyzeGame(
 
   return res.json();
 }
+
 

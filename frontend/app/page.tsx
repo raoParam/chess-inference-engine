@@ -34,6 +34,7 @@ export default function HomePage(): React.JSX.Element {
   const [inputMode, setInputMode] = useState<"pgn" | "single_move">("pgn");
   const [playerLevel, setPlayerLevel] = useState<string>("intermediate");
   const [useLlm, setUseLlm] = useState<boolean>(false);
+  const [userProvider, setUserProvider] = useState<string>("gemini");
   const [apiKey, setApiKey] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -54,7 +55,14 @@ export default function HomePage(): React.JSX.Element {
           fastAnalysis = await analyzeFast(pgnText, playerLevel);
         } catch {
           // Fallback to direct deep analysis if fast fails
-          fastAnalysis = await analyzeGame(pgnText, playerLevel, undefined, useLlm, apiKey || undefined);
+          fastAnalysis = await analyzeGame(
+            pgnText,
+            playerLevel,
+            undefined,
+            useLlm,
+            apiKey || undefined,
+            userProvider
+          );
         }
 
         sessionStorage.setItem("current_game_analysis", JSON.stringify(fastAnalysis));
@@ -65,6 +73,7 @@ export default function HomePage(): React.JSX.Element {
             playerLevel,
             useLlm,
             apiKey: apiKey || undefined,
+            userProvider,
             isFast: true,
           })
         );
@@ -78,7 +87,8 @@ export default function HomePage(): React.JSX.Element {
           moveText,
           playerLevel,
           useLlm,
-          apiKey || undefined
+          apiKey || undefined,
+          userProvider
         );
         const wrappedGame = {
           game_id: "single-move",
@@ -239,16 +249,26 @@ export default function HomePage(): React.JSX.Element {
                   onChange={(e) => setUseLlm(e.target.checked)}
                   className="rounded bg-[#262522] border-[#363430] text-[#81b64c] focus:ring-0 accent-[#81b64c]"
                 />
-                Claude AI Explanations
+                AI Explanations
               </label>
               {useLlm && (
-                <input
-                  type="password"
-                  placeholder="API Key (optional)"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded w-32 text-[11px] focus:outline-none focus:border-[#81b64c]"
-                />
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={userProvider}
+                    onChange={(e) => setUserProvider(e.target.value)}
+                    className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded text-[11px] focus:outline-none focus:border-[#81b64c]"
+                  >
+                    <option value="gemini">Gemini</option>
+                    <option value="anthropic">Claude (Anthropic)</option>
+                  </select>
+                  <input
+                    type="password"
+                    placeholder="API Key (optional)"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded w-32 text-[11px] focus:outline-none focus:border-[#81b64c]"
+                  />
+                </div>
               )}
             </div>
           </div>

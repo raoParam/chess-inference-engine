@@ -8,6 +8,31 @@ and tuning constants optimized for high responsiveness on cloud free tiers.
 import os
 from typing import Dict
 
+
+def _load_env_file() -> None:
+    """Loads environment variables from local .env files if present."""
+    base_dir = os.path.dirname(__file__)
+    for env_path in [
+        os.path.join(base_dir, ".env"),
+        os.path.join(base_dir, "..", ".env"),
+    ]:
+        if os.path.isfile(env_path):
+            try:
+                with open(env_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith("#") and "=" in line:
+                            k, v = line.split("=", 1)
+                            k = k.strip()
+                            v = v.strip().strip("'\"")
+                            if k and k not in os.environ:
+                                os.environ[k] = v
+            except Exception:
+                pass
+
+
+_load_env_file()
+
 # Stockfish Engine Executable Path (supports environment variable overrides)
 STOCKFISH_PATH: str = os.getenv("STOCKFISH_PATH", "stockfish")
 
@@ -46,3 +71,7 @@ SACRIFICE_COMPENSATION_THRESHOLD: float = 0.5
 LLM_API_URL: str = os.getenv("LLM_API_URL", "https://api.anthropic.com/v1/messages")
 LLM_MAX_CALLS_PER_GAME: int = 3
 LLM_ONLY_FOR_BLUNDERS: bool = True
+
+GEMINI_API_KEY_1: str = os.getenv("GEMINI_API_KEY_1", "")
+GEMINI_API_KEY_2: str = os.getenv("GEMINI_API_KEY_2", "")
+

@@ -32,7 +32,7 @@ from backend.engine.opening_book import OpeningBookEntry, lookup_opening
 from backend.engine.position_delta import compute_position_delta
 from backend.engine.position_parser import apply_move, parse_fen, parse_pgn
 from backend.engine.stockfish_client import StockfishSession, analyze
-from backend.explanation.llm_generator import generate_with_llm
+from backend.explanation.llm_generator import build_llm_prompt, get_explanation
 from backend.explanation.template_generator import generate_explanation
 from backend.inference.candidate_selector import select_deep_analysis_candidates
 from backend.inference.causal_chain import build_reasoning_chain
@@ -58,6 +58,7 @@ def execute_move_analysis_pipeline(
     player_level: str = "intermediate",
     use_llm: bool = False,
     api_key: Optional[str] = None,
+    user_provider: Optional[str] = "gemini",
     depth: int = STOCKFISH_DEPTH,
     multipv: int = STOCKFISH_MULTIPV,
     time_limit: float = DEFAULT_MOVE_TIME_LIMIT,
@@ -191,19 +192,30 @@ def execute_move_analysis_pipeline(
         lesson = "Playing recognized opening moves ensures efficient piece development and solid king safety."
         source = "book"
     else:
-        if use_llm and api_key:
-            llm_result = generate_with_llm(
+        if use_llm:
+            prompt = build_llm_prompt(
                 delta=delta,
                 concepts=concepts,
                 stockfish_before=sf_before,
                 stockfish_after=sf_after,
                 classification=classification,
                 player_level=player_level,
-                api_key=api_key,
             )
-            if llm_result:
-                explanation, lesson = llm_result
+            raw_explanation = get_explanation(
+                prompt=prompt,
+                user_api_key=api_key,
+                user_provider=user_provider,
+            )
+            if raw_explanation:
+                if "Lesson:" in raw_explanation:
+                    parts = raw_explanation.split("Lesson:", 1)
+                    explanation = parts[0].strip()
+                    lesson = parts[1].strip()
+                else:
+                    explanation = raw_explanation.strip()
+                    lesson = ""
                 source = "llm"
+
 
         if not explanation or not lesson:
             explanation, lesson = generate_explanation(
@@ -361,6 +373,7 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
         player_level=request.player_level,
         use_llm=request.use_llm,
         api_key=request.api_key,
+        user_provider=request.user_provider,
         depth=STOCKFISH_DEPTH,
         multipv=STOCKFISH_MULTIPV,
         time_limit=DEFAULT_MOVE_TIME_LIMIT,
@@ -505,6 +518,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                     player_level=request.player_level,
                     use_llm=False,
                     api_key=request.api_key,
+                    user_provider=request.user_provider,
                     depth=SCREENING_DEPTH,
                     multipv=SCREENING_MULTIPV,
                     time_limit=SCREENING_TIME_LIMIT,
@@ -567,6 +581,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         player_level=request.player_level,
                         use_llm=allow_llm,
                         api_key=request.api_key,
+                        user_provider=request.user_provider,
                         depth=DEEP_ANALYSIS_DEPTH,
                         multipv=DEEP_ANALYSIS_MULTIPV,
                         time_limit=DEEP_ANALYSIS_TIME_LIMIT,
@@ -593,6 +608,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                             player_level=request.player_level,
                             use_llm=allow_llm,
                             api_key=request.api_key,
+                            user_provider=request.user_provider,
                             depth=SCREENING_DEPTH,
                             multipv=SCREENING_MULTIPV,
                             time_limit=SCREENING_TIME_LIMIT,
@@ -712,6 +728,7 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                         player_level=request.player_level,
                         use_llm=False,
                         api_key=request.api_key,
+                        user_provider=request.user_provider,
                         depth=SCREENING_DEPTH,
                         multipv=SCREENING_MULTIPV,
                         time_limit=SCREENING_TIME_LIMIT,
@@ -769,6 +786,7 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                             player_level=request.player_level,
                             use_llm=allow_llm,
                             api_key=request.api_key,
+                            user_provider=request.user_provider,
                             depth=DEEP_ANALYSIS_DEPTH,
                             multipv=DEEP_ANALYSIS_MULTIPV,
                             time_limit=DEEP_ANALYSIS_TIME_LIMIT,
@@ -797,6 +815,7 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                                 player_level=request.player_level,
                                 use_llm=allow_llm,
                                 api_key=request.api_key,
+                                user_provider=request.user_provider,
                                 depth=SCREENING_DEPTH,
                                 multipv=SCREENING_MULTIPV,
                                 time_limit=SCREENING_TIME_LIMIT,
