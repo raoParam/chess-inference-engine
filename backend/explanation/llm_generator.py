@@ -70,16 +70,9 @@ Do not mention centipawns. Do not invent facts not listed above."""
 
 
 def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
-    """Calls Anthropic Claude REST endpoint directly via urllib with silent fallback to None.
-
-    Inputs:
-        prompt: Structured prompt text.
-        api_key: Anthropic API key.
-
-    Outputs:
-        Optional[str]: Extracted text response from Claude; None on ANY failure.
-    """
+    """Calls Anthropic Claude REST endpoint directly via urllib with error logging."""
     if not api_key or not prompt:
+        print("[LLM:Anthropic] Skipped: empty prompt or api_key")
         return None
 
     payload = {
@@ -114,27 +107,34 @@ def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
 
             content_blocks = res_json.get("content", [])
             if not content_blocks:
+                print(f"[LLM:Anthropic] Empty content blocks in response: {res_json}")
                 return None
 
             text = content_blocks[0].get("text", "")
-            return text if text else None
+            if not text:
+                print(f"[LLM:Anthropic] Empty text field in response: {res_json}")
+                return None
+            print(f"[LLM:Anthropic] Success! Output: {text[:60]}...")
+            return text
 
-    except Exception:
-        # Never raise exceptions during LLM calls — fallback gracefully
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        if hasattr(e, "read"):
+            try:
+                err_body = e.read().decode("utf-8", errors="ignore")
+            except Exception:
+                err_body = ""
+        print(f"[LLM:Anthropic] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
+        return None
+    except Exception as e:
+        print(f"[LLM:Anthropic] Exception ({type(e).__name__}): {e}")
         return None
 
 
 def call_gemini(prompt: str, api_key: str) -> Optional[str]:
-    """Calls Google Gemini REST endpoint directly via urllib with silent fallback to None.
-
-    Inputs:
-        prompt: Structured prompt text.
-        api_key: Google Gemini API key.
-
-    Outputs:
-        Optional[str]: Extracted text response from Gemini; None on ANY failure.
-    """
+    """Calls Google Gemini REST endpoint directly via urllib with error logging."""
     if not api_key or not prompt:
+        print("[LLM:Gemini] Skipped: empty prompt or api_key")
         return None
 
     endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
@@ -167,18 +167,33 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
 
             candidates = res_json.get("candidates", [])
             if not candidates:
+                print(f"[LLM:Gemini] Empty candidates in response: {res_json}")
                 return None
 
             content = candidates[0].get("content", {})
             parts = content.get("parts", [])
             if not parts:
+                print(f"[LLM:Gemini] Empty parts in candidate: {content}")
                 return None
 
             text = parts[0].get("text", "")
-            return text if text else None
+            if not text:
+                print(f"[LLM:Gemini] Empty text in parts: {parts}")
+                return None
+            print(f"[LLM:Gemini] Success! Output: {text[:60]}...")
+            return text
 
-    except Exception:
-        # Never raise exceptions during LLM calls — fallback gracefully
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        if hasattr(e, "read"):
+            try:
+                err_body = e.read().decode("utf-8", errors="ignore")
+            except Exception:
+                err_body = ""
+        print(f"[LLM:Gemini] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
+        return None
+    except Exception as e:
+        print(f"[LLM:Gemini] Exception ({type(e).__name__}): {e}")
         return None
 
 
@@ -195,36 +210,51 @@ def get_explanation(
     2. Else try call_gemini(prompt, GEMINI_API_KEY_1). Return result if not None.
     3. Else try call_gemini(prompt, GEMINI_API_KEY_2). Return result if not None.
     4. Else return None (caller falls back to deterministic templates).
-
-    Each step only proceeds to the next if the previous returned None (already-failed or empty).
     """
     if not prompt:
+        print("[LLM:Router] Skipped: empty prompt")
         return None
 
     # Step 1: User-supplied API key
     if user_api_key:
         provider = (user_provider or "anthropic").lower().strip()
+        print(f"[LLM:Router] Step 1: Attempting user-supplied API key with provider '{provider}'...")
         if provider == "gemini":
             result = call_gemini(prompt, user_api_key)
         else:
             result = call_anthropic(prompt, user_api_key)
 
         if result is not None:
+            print("[LLM:Router] Step 1 (User Key) Succeeded!")
             return result
+        print("[LLM:Router] Step 1 (User Key) Failed. Proceeding to Step 2...")
 
     # Step 2: Primary Gemini API key from environment
     if GEMINI_API_KEY_1:
+        mask_k1 = f"{GEMINI_API_KEY_1[:4]}...{GEMINI_API_KEY_1[-4:]}" if len(GEMINI_API_KEY_1) > 8 else "***"
+        print(f"[LLM:Router] Step 2: Attempting server GEMINI_API_KEY_1 ({mask_k1})...")
         result = call_gemini(prompt, GEMINI_API_KEY_1)
         if result is not None:
+            print("[LLM:Router] Step 2 (Server Key 1) Succeeded!")
             return result
+        print("[LLM:Router] Step 2 (Server Key 1) Failed. Proceeding to Step 3...")
+    else:
+        print("[LLM:Router] Step 2: Skipped (GEMINI_API_KEY_1 is not set in environment).")
 
     # Step 3: Secondary Gemini API key from environment
     if GEMINI_API_KEY_2:
+        mask_k2 = f"{GEMINI_API_KEY_2[:4]}...{GEMINI_API_KEY_2[-4:]}" if len(GEMINI_API_KEY_2) > 8 else "***"
+        print(f"[LLM:Router] Step 3: Attempting server GEMINI_API_KEY_2 ({mask_k2})...")
         result = call_gemini(prompt, GEMINI_API_KEY_2)
         if result is not None:
+            print("[LLM:Router] Step 3 (Server Key 2) Succeeded!")
             return result
+        print("[LLM:Router] Step 3 (Server Key 2) Failed. Proceeding to Step 4...")
+    else:
+        print("[LLM:Router] Step 3: Skipped (GEMINI_API_KEY_2 is not set in environment).")
 
     # Step 4: Fallback to None
+    print("[LLM:Router] Step 4: All LLM options failed or unset. Falling back to deterministic templates.")
     return None
 
 
