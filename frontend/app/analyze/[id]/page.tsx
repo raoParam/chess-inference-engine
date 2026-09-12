@@ -255,7 +255,18 @@ export default function AnalyzeGamePage(): React.JSX.Element {
       const rawMeta = sessionStorage.getItem("analysis_meta");
       if (rawMeta) {
         const meta = JSON.parse(rawMeta);
-        if (meta && meta.isFast && meta.pgn) {
+        const willEnter = Boolean(meta && meta.isFast && meta.pgn);
+        console.log(
+          `[UPGRADE_DECISION] meta.isFast: ${meta?.isFast} | Condition entered: ${willEnter} | Full meta:`,
+          meta
+        );
+
+        if (willEnter) {
+          const fetchStartTime = Date.now();
+          console.log(
+            `[FETCH_START] Calling /analyze/game in background at ${new Date(fetchStartTime).toISOString()}...`
+          );
+
           if (meta.playerLevel) setPlayerLevel(meta.playerLevel);
           if (meta.useLlm !== undefined) setUseLlm(meta.useLlm);
           if (meta.apiKey) setApiKey(meta.apiKey);
@@ -271,9 +282,14 @@ export default function AnalyzeGamePage(): React.JSX.Element {
             meta.playerLevel || "intermediate",
             undefined,
             meta.useLlm || false,
-            meta.apiKey
+            meta.apiKey,
+            meta.userProvider || "gemini"
           )
             .then((deepAnalysis) => {
+              const elapsedMs = Date.now() - fetchStartTime;
+              console.log(
+                `[FETCH_RESOLVED] /analyze/game resolved successfully! Elapsed time: ${elapsedMs}ms (${(elapsedMs / 1000).toFixed(2)}s). Total moves: ${deepAnalysis?.moves?.length}`
+              );
               if (deepAnalysis && deepAnalysis.moves && deepAnalysis.moves.length > 0) {
                 setGameData(deepAnalysis);
                 sessionStorage.setItem("current_game_analysis", JSON.stringify(deepAnalysis));
@@ -288,9 +304,20 @@ export default function AnalyzeGamePage(): React.JSX.Element {
               }
             })
             .catch((err) => {
+              const elapsedMs = Date.now() - fetchStartTime;
+              console.error(
+                `[FETCH_ERROR] /analyze/game failed after ${elapsedMs}ms (${(elapsedMs / 1000).toFixed(2)}s):`,
+                err
+              );
               console.warn("Background Stockfish upgrade completed with notice:", err);
             });
+        } else {
+          console.log(
+            `[UPGRADE_DECISION] Skipped background /analyze/game call (isFast is false or pgn missing).`
+          );
         }
+      } else {
+        console.log("[UPGRADE_DECISION] No analysis_meta found in sessionStorage.");
       }
     } catch {
       // Fallback to sample
