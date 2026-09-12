@@ -6,6 +6,7 @@ to retrieve position evaluations, best moves, and principal variations, supporti
 evaluation caching, and fast time-limited evaluation limits.
 """
 
+import gc
 import os
 import shutil
 import threading
@@ -107,6 +108,7 @@ class StockfishSession:
                         pass
                 finally:
                     self.engine = None
+        gc.collect()
 
     def __enter__(self) -> "StockfishSession":
         return self

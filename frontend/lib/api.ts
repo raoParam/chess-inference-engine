@@ -115,7 +115,7 @@ async function requestWithRetry(
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const controller = new AbortController();
-      const timeoutMs = attempt === 0 ? 30000 : 45000;
+      const timeoutMs = attempt === 0 ? 60000 : 90000;
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       const res = await fetch(url, {

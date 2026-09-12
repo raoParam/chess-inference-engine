@@ -8,6 +8,7 @@ and returns structured MoveAnalysis / GameAnalysis responses.
 
 from collections import Counter
 from dataclasses import asdict
+import gc
 import json
 import uuid
 from typing import Dict, List, Optional
@@ -629,6 +630,8 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Stockfish chess engine binary is not configured or unavailable on the server.",
         ) from fnfe
+    finally:
+        gc.collect()
 
     summary = generate_game_summary(final_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
 
@@ -842,5 +845,7 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
 
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+        finally:
+            gc.collect()
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")

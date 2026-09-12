@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import chess
 from backend.api.main import app
+from backend.config import DEEP_ANALYSIS_DEPTH, SCREENING_DEPTH
 from backend.models import StockfishResult
 
 
@@ -227,7 +228,7 @@ class TestAPIEndpoints(unittest.TestCase):
     def test_post_analyze_game_uses_screening_multipv_1_and_depth_15(
         self, mock_popen: MagicMock, mock_get_exe: MagicMock, mock_lookup: MagicMock
     ) -> None:
-        """Verifies POST /analyze/game explicitly requests multipv=1 and depth=15 for position screening."""
+        """Verifies POST /analyze/game explicitly requests multipv=1 and SCREENING_DEPTH for position screening."""
         mock_score = MagicMock()
         mock_score.is_mate.return_value = False
         mock_score.score.return_value = 10
@@ -236,7 +237,7 @@ class TestAPIEndpoints(unittest.TestCase):
         mock_info = {
             "score": MagicMock(white=MagicMock(return_value=mock_score)),
             "pv": [chess.Move.from_uci("g1f3")],
-            "depth": 15,
+            "depth": SCREENING_DEPTH,
         }
 
         mock_engine = MagicMock()
@@ -253,11 +254,11 @@ class TestAPIEndpoints(unittest.TestCase):
         response = self.client.post("/analyze/game", json=payload)
         self.assertEqual(response.status_code, 200)
 
-        # Verify all initial screening analyse calls used multipv=1 and depth=15
+        # Verify all initial screening analyse calls used multipv=1 and SCREENING_DEPTH
         first_call_args = mock_engine.analyse.call_args_list[0]
         _, first_kwargs = first_call_args
         self.assertEqual(first_kwargs.get("multipv"), 1)
-        self.assertEqual(first_kwargs["limit"].depth, 15)
+        self.assertEqual(first_kwargs["limit"].depth, SCREENING_DEPTH)
 
     @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
     @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
@@ -273,7 +274,7 @@ class TestAPIEndpoints(unittest.TestCase):
         mock_info = {
             "score": MagicMock(white=MagicMock(return_value=mock_score)),
             "pv": [chess.Move.from_uci("g1f3")],
-            "depth": 15,
+            "depth": SCREENING_DEPTH,
         }
 
         mock_engine = MagicMock()
@@ -289,7 +290,7 @@ class TestAPIEndpoints(unittest.TestCase):
         data = response.json()
         for move in data["moves"]:
             self.assertEqual(move["analysis_stage"], 1)
-            self.assertEqual(move["analysis_depth"], 15)
+            self.assertEqual(move["analysis_depth"], SCREENING_DEPTH)
 
         # 2 plies = 3 positions screened at Stage 1, 0 Stage 2 calls
         self.assertEqual(mock_engine.analyse.call_count, 3)
@@ -299,9 +300,9 @@ class TestAPIEndpoints(unittest.TestCase):
     def test_two_stage_blunder_triggers_stage_2_override(
         self, mock_popen: MagicMock, mock_get_exe: MagicMock
     ) -> None:
-        """Verifies a detected blunder triggers Stage 2 deep analysis (depth=20, multipv=3)."""
+        """Verifies a detected blunder triggers Stage 2 deep analysis."""
         def mock_analyse(board, limit=None, multipv=1):
-            depth = limit.depth if limit else 15
+            depth = limit.depth if limit else SCREENING_DEPTH
             mock_score = MagicMock()
             mock_score.is_mate.return_value = False
 
@@ -338,7 +339,7 @@ class TestAPIEndpoints(unittest.TestCase):
         # Move 3 (Qh5): Stage 2 (blunder triggered deep analysis)
         self.assertEqual(moves[2]["classification"], "BLUNDER")
         self.assertEqual(moves[2]["analysis_stage"], 2)
-        self.assertEqual(moves[2]["analysis_depth"], 22)
+        self.assertEqual(moves[2]["analysis_depth"], DEEP_ANALYSIS_DEPTH)
 
     @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
     @patch("chess.engine.SimpleEngine.popen_uci")
