@@ -8,10 +8,13 @@ and annotates them with historical and tactical coaching context.
 """
 
 import json
+import logging
 import os
 from typing import Dict, List, Optional, Tuple
 
 import chess
+
+logger = logging.getLogger(__name__)
 
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
 
@@ -49,7 +52,8 @@ def detect_checkmate_pattern(
         board = chess.Board(fen_before)
         move_obj = chess.Move.from_uci(move_uci)
         board.push(move_obj)
-    except Exception:
+    except Exception as exc:
+        logger.debug("Failed to push move '%s' on FEN '%s': %s", move_uci, fen_before, exc)
         return None
 
     is_mate = board.is_checkmate()

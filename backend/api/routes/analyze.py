@@ -10,6 +10,8 @@ from collections import Counter
 from dataclasses import asdict
 import gc
 import json
+import logging
+import time
 import uuid
 from typing import Dict, List, Optional
 
@@ -17,11 +19,15 @@ import chess
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
 
+logger = logging.getLogger(__name__)
+
 from backend.config import (
     DEEP_ANALYSIS_DEPTH,
     DEEP_ANALYSIS_MULTIPV,
     DEEP_ANALYSIS_TIME_LIMIT,
     DEFAULT_MOVE_TIME_LIMIT,
+    LLM_MAX_CALLS_PER_GAME,
+    LLM_ONLY_FOR_BLUNDERS,
     SCREENING_DEPTH,
     SCREENING_MULTIPV,
     SCREENING_TIME_LIMIT,
@@ -110,48 +116,52 @@ def execute_move_analysis_pipeline(
     delta = compute_position_delta(fen_before, move_uci)
 
     # 4. Engine Analysis (Stockfish or Lightweight fallback)
+    analysis_degraded = False if opening_book_hit else use_lightweight_engine
+    actual_depth = 0 if opening_book_hit else depth
     if use_lightweight_engine:
         lw_depth = 20 if analysis_stage == 2 else 5
         lw_time_limit = 3.0 if analysis_stage == 2 else 0.03
-        if sf_before is None:
-            sf_before = analyze_lightweight(fen_before, depth=lw_depth, time_limit=lw_time_limit)
-        if sf_after is None:
-            sf_after = analyze_lightweight(fen_after, depth=lw_depth, time_limit=lw_time_limit)
+        if sf_before is None or sf_after is None:
+            analysis_degraded = True
+            actual_depth = lw_depth
+            if sf_before is None:
+                sf_before = analyze_lightweight(fen_before, depth=lw_depth, time_limit=lw_time_limit)
+            if sf_after is None:
+                sf_after = analyze_lightweight(fen_after, depth=lw_depth, time_limit=lw_time_limit)
     else:
         try:
             if sf_before is None:
-                try:
-                    sf_before = analyze(
-                        fen_before,
-                        depth=depth,
-                        multipv=multipv,
-                        time_limit=time_limit,
-                        session=session,
-                    )
-                except TypeError:
-                    try:
-                        sf_before = analyze(fen_before, depth=depth, session=session)
-                    except TypeError:
-                        sf_before = analyze(fen_before, depth=depth)
+                sf_before = analyze(
+                    fen_before,
+                    depth=depth,
+                    multipv=multipv,
+                    time_limit=time_limit,
+                    session=session,
+                )
 
             if sf_after is None:
-                try:
-                    sf_after = analyze(
-                        fen_after,
-                        depth=depth,
-                        multipv=multipv,
-                        time_limit=time_limit,
-                        session=session,
-                    )
-                except TypeError:
-                    try:
-                        sf_after = analyze(fen_after, depth=depth, session=session)
-                    except TypeError:
-                        sf_after = analyze(fen_after, depth=depth)
-        except Exception:
+                sf_after = analyze(
+                    fen_after,
+                    depth=depth,
+                    multipv=multipv,
+                    time_limit=time_limit,
+                    session=session,
+                )
+        except Exception as exc:
             # Graceful automatic fallback to built-in lightweight engine (~2000 Elo)
+            logger.warning(
+                "Stockfish analysis failed for move '%s' (FEN before='%s', FEN after='%s'); "
+                "using lightweight fallback: %s",
+                move_input,
+                fen_before,
+                fen_after,
+                exc,
+                exc_info=True,
+            )
+            analysis_degraded = True
             lw_depth = 20 if analysis_stage == 2 else 5
             lw_time_limit = 3.0 if analysis_stage == 2 else 0.04
+            actual_depth = lw_depth
             if sf_before is None:
                 sf_before = analyze_lightweight(fen_before, depth=lw_depth, time_limit=lw_time_limit)
             if sf_after is None:
@@ -174,7 +184,7 @@ def execute_move_analysis_pipeline(
     else:
         classification, _ = classify_move(delta, concepts, sf_before, sf_after)
         reasoning_chain = build_reasoning_chain(
-            delta, concepts, classification, sf_before, sf_after
+            delta, concepts, classification, sf_before, sf_after, eval_delta
         )
         best_move_explanation = get_best_move_explanation(
             sf_before.best_move,
@@ -225,6 +235,7 @@ def execute_move_analysis_pipeline(
                 stockfish=sf_after,
                 player_level=player_level,
                 classification=classification,
+                eval_delta=eval_delta,
                 stockfish_before=sf_before,
             )
             source = "template"
@@ -261,7 +272,8 @@ def execute_move_analysis_pipeline(
         explanation_source=source,
         player_level=player_level,
         analysis_stage=analysis_stage,
-        analysis_depth=depth,
+        analysis_depth=actual_depth,
+        analysis_degraded=analysis_degraded,
         opening_name=opening_name,
         opening_book_hit=opening_book_hit,
         book_moves=book_moves or [],
@@ -330,7 +342,7 @@ def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
             move_input=move_info["san"],
             player_level=request.player_level,
             use_llm=False,
-            depth=5,
+            depth=0 if is_book else 5,
             multipv=1,
             time_limit=0.02,
             sf_before=stage0_results[i],
@@ -339,7 +351,7 @@ def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
             opening_name=op_name,
             opening_book_hit=is_book,
             book_moves=book_moves,
-            use_lightweight_engine=True,
+            use_lightweight_engine=not is_book,
         )
         fast_moves.append(move_analysis)
 
@@ -375,9 +387,9 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
         use_llm=request.use_llm,
         api_key=request.api_key,
         user_provider=request.user_provider,
-        depth=STOCKFISH_DEPTH,
-        multipv=STOCKFISH_MULTIPV,
-        time_limit=DEFAULT_MOVE_TIME_LIMIT,
+        depth=DEEP_ANALYSIS_DEPTH,
+        multipv=DEEP_ANALYSIS_MULTIPV,
+        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
         analysis_stage=2,
         opening_name=op_name,
         opening_book_hit=is_book,
@@ -427,19 +439,29 @@ def generate_game_summary(
 @router.post("/game", response_model=GameAnalysisResponse)
 def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
     """Analyzes a complete chess game from PGN via Opening Book Fast Path + Two-Stage Selective Deep Analysis."""
+    route_start_time = time.perf_counter()
     try:
         moves_data = parse_pgn(request.pgn)
     except ValueError as ve:
+        total_time = time.perf_counter() - route_start_time
+        logger.error(f"/analyze/game failed parsing PGN after {total_time:.3f}s: {ve}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid PGN text: {ve}",
         ) from ve
 
     if not moves_data:
+        total_time = time.perf_counter() - route_start_time
+        logger.error(f"/analyze/game failed after {total_time:.3f}s: PGN contains no valid moves")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The provided PGN contains no valid moves.",
         )
+
+    logger.info(
+        f"Starting /analyze/game route for {len(moves_data)} moves "
+        f"(player_level='{request.player_level}', use_llm={request.use_llm})"
+    )
 
     llm_calls_made = 0
 
@@ -459,6 +481,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
             game_opening_eco: Optional[str] = None
 
             for idx, fen in enumerate(fens):
+                move_label = f"move {idx}" if idx > 0 else "initial position"
                 entry = lookup_opening(fen)
                 if entry is not None:
                     # Opening Book Hit: bypass Stockfish screening!
@@ -468,6 +491,10 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         game_opening_eco = entry.eco
 
                     top_move = entry.moves[0] if entry.moves else ""
+                    logger.info(
+                        f"Stage 1 screening: Position {idx}/{len(fens) - 1} ({move_label}) "
+                        f"matched opening book '{entry.name}'"
+                    )
                     stage1_position_results.append(
                         StockfishResult(
                             eval=0.1,
@@ -478,20 +505,34 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         )
                     )
                 else:
-                    # Book Miss: Run Stage 1 Stockfish screening (depth=15, multipv=1)
+                    # Check cache status prior to analyze call
                     try:
-                        res = analyze(
-                            fen,
-                            depth=SCREENING_DEPTH,
-                            multipv=SCREENING_MULTIPV,
-                            time_limit=SCREENING_TIME_LIMIT,
-                            session=session,
-                        )
-                    except TypeError:
-                        try:
-                            res = analyze(fen, depth=SCREENING_DEPTH, session=session)
-                        except TypeError:
-                            res = analyze(fen, depth=SCREENING_DEPTH)
+                        b = chess.Board(fen)
+                        cache_key = (b.epd(), SCREENING_DEPTH, SCREENING_MULTIPV)
+                    except Exception:
+                        cache_key = (fen, SCREENING_DEPTH, SCREENING_MULTIPV)
+
+                    is_cache_hit = cache_key in session._cache
+                    cache_status = "CACHE HIT" if is_cache_hit else "CACHE MISS"
+
+                    # Book Miss: Run Stage 1 Stockfish screening
+                    logger.info(
+                        f"Stage 1 screening: Starting analysis for position {idx}/{len(fens) - 1} "
+                        f"({move_label}, depth={SCREENING_DEPTH}) | FEN: {fen} | {cache_status} | cache_key: {cache_key}"
+                    )
+                    t0_stage1 = time.perf_counter()
+                    res = analyze(
+                        fen,
+                        depth=SCREENING_DEPTH,
+                        multipv=SCREENING_MULTIPV,
+                        time_limit=SCREENING_TIME_LIMIT,
+                        session=session,
+                    )
+                    elapsed_stage1 = time.perf_counter() - t0_stage1
+                    logger.info(
+                        f"Stage 1 screening: Completed position {idx}/{len(fens) - 1} "
+                        f"({move_label}) in {elapsed_stage1:.3f}s (eval={res.eval}, best_move='{res.best_move}')"
+                    )
                     stage1_position_results.append(res)
 
             # -------------------------------------------------------------------
@@ -520,7 +561,7 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                     use_llm=False,
                     api_key=request.api_key,
                     user_provider=request.user_provider,
-                    depth=SCREENING_DEPTH,
+                    depth=0 if is_book else SCREENING_DEPTH,
                     multipv=SCREENING_MULTIPV,
                     time_limit=SCREENING_TIME_LIMIT,
                     session=session,
@@ -537,6 +578,10 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
             # 4. Candidate Selection for Stage 2
             # -------------------------------------------------------------------
             candidate_indices = set(select_deep_analysis_candidates(stage1_moves))
+            logger.info(
+                f"Stage 2 candidate selection: Selected {len(candidate_indices)} candidate move(s) "
+                f"for deep analysis (indices: {sorted(list(candidate_indices))})"
+            )
 
             # -------------------------------------------------------------------
             # 5. Stage 2: Selective Deep Analysis (depth=20, multipv=3) ONLY for candidates
@@ -547,35 +592,28 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                 move_info = moves_data[i]
                 if i in candidate_indices:
                     # Authoritative deep re-evaluation of candidate move positions
-                    try:
-                        deep_before = analyze(
-                            move_info["fen_before"],
-                            depth=DEEP_ANALYSIS_DEPTH,
-                            multipv=DEEP_ANALYSIS_MULTIPV,
-                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                            session=session,
-                        )
-                    except TypeError:
-                        try:
-                            deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH, session=session)
-                        except TypeError:
-                            deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH)
+                    logger.info(
+                        f"Stage 2 deep analysis: Starting deep analysis for move {i + 1}/{len(moves_data)} "
+                        f"({move_info['san']}, depth={DEEP_ANALYSIS_DEPTH}, limit={DEEP_ANALYSIS_TIME_LIMIT}s)..."
+                    )
+                    t0_deep = time.perf_counter()
+                    deep_before = analyze(
+                        move_info["fen_before"],
+                        depth=DEEP_ANALYSIS_DEPTH,
+                        multipv=DEEP_ANALYSIS_MULTIPV,
+                        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                        session=session,
+                    )
 
-                    try:
-                        deep_after = analyze(
-                            move_info["fen_after"],
-                            depth=DEEP_ANALYSIS_DEPTH,
-                            multipv=DEEP_ANALYSIS_MULTIPV,
-                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                            session=session,
-                        )
-                    except TypeError:
-                        try:
-                            deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH, session=session)
-                        except TypeError:
-                            deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH)
+                    deep_after = analyze(
+                        move_info["fen_after"],
+                        depth=DEEP_ANALYSIS_DEPTH,
+                        multipv=DEEP_ANALYSIS_MULTIPV,
+                        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                        session=session,
+                    )
 
-                    allow_llm = request.use_llm and (llm_calls_made < 3)
+                    allow_llm = request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME)
                     deep_analysis = execute_move_analysis_pipeline(
                         fen_before=move_info["fen_before"],
                         move_input=move_info["san"],
@@ -599,9 +637,16 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         llm_calls_made += 1
 
                     final_moves[i] = deep_analysis
+                    elapsed_deep = time.perf_counter() - t0_deep
+                    logger.info(
+                        f"Stage 2 deep analysis: Completed deep analysis for move {i + 1}/{len(moves_data)} "
+                        f"({move_info['san']}) in {elapsed_deep:.3f}s "
+                        f"(classification={deep_analysis.classification}, eval_delta={deep_analysis.eval_delta})"
+                    )
                 else:
                     # Non-candidate moves retain Stage 1 results, optionally invoking LLM if requested
-                    if request.use_llm and (llm_calls_made < 3) and final_moves[i].classification in ("BLUNDER", "MISTAKE"):
+                    is_eligible_for_llm = (not LLM_ONLY_FOR_BLUNDERS) or (final_moves[i].classification in ("BLUNDER", "MISTAKE"))
+                    if request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME) and is_eligible_for_llm:
                         allow_llm = True
                         updated_move = execute_move_analysis_pipeline(
                             fen_before=move_info["fen_before"],
@@ -626,14 +671,22 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         final_moves[i] = updated_move
 
     except FileNotFoundError as fnfe:
+        total_time = time.perf_counter() - route_start_time
+        logger.error(f"/analyze/game failed after {total_time:.3f}s: Stockfish engine binary not found: {fnfe}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Stockfish chess engine binary is not configured or unavailable on the server.",
         ) from fnfe
+    except Exception as exc:
+        total_time = time.perf_counter() - route_start_time
+        logger.error(f"/analyze/game failed after {total_time:.3f}s: {exc}", exc_info=True)
+        raise
     finally:
         gc.collect()
 
     summary = generate_game_summary(final_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
+    total_time = time.perf_counter() - route_start_time
+    logger.info(f"Finished /analyze/game successfully for {len(moves_data)} moves in {total_time:.3f}s")
 
     return GameAnalysisResponse(
         game_id=uuid.uuid4().hex[:8],
@@ -693,19 +746,13 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                             )
                         )
                     else:
-                        try:
-                            res = analyze(
-                                fen,
-                                depth=SCREENING_DEPTH,
-                                multipv=SCREENING_MULTIPV,
-                                time_limit=SCREENING_TIME_LIMIT,
-                                session=session,
-                            )
-                        except TypeError:
-                            try:
-                                res = analyze(fen, depth=SCREENING_DEPTH, session=session)
-                            except TypeError:
-                                res = analyze(fen, depth=SCREENING_DEPTH)
+                        res = analyze(
+                            fen,
+                            depth=SCREENING_DEPTH,
+                            multipv=SCREENING_MULTIPV,
+                            time_limit=SCREENING_TIME_LIMIT,
+                            session=session,
+                        )
                         stage1_position_results.append(res)
 
                 # 3. Assemble Preliminary Move Analyses
@@ -732,7 +779,7 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                         use_llm=False,
                         api_key=request.api_key,
                         user_provider=request.user_provider,
-                        depth=SCREENING_DEPTH,
+                        depth=0 if is_book else SCREENING_DEPTH,
                         multipv=SCREENING_MULTIPV,
                         time_limit=SCREENING_TIME_LIMIT,
                         session=session,
@@ -754,35 +801,23 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                 for i in range(len(moves_data)):
                     move_info = moves_data[i]
                     if i in candidate_indices:
-                        try:
-                            deep_before = analyze(
-                                move_info["fen_before"],
-                                depth=DEEP_ANALYSIS_DEPTH,
-                                multipv=DEEP_ANALYSIS_MULTIPV,
-                                time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                                session=session,
-                            )
-                        except TypeError:
-                            try:
-                                deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH, session=session)
-                            except TypeError:
-                                deep_before = analyze(move_info["fen_before"], depth=DEEP_ANALYSIS_DEPTH)
+                        deep_before = analyze(
+                            move_info["fen_before"],
+                            depth=DEEP_ANALYSIS_DEPTH,
+                            multipv=DEEP_ANALYSIS_MULTIPV,
+                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                            session=session,
+                        )
 
-                        try:
-                            deep_after = analyze(
-                                move_info["fen_after"],
-                                depth=DEEP_ANALYSIS_DEPTH,
-                                multipv=DEEP_ANALYSIS_MULTIPV,
-                                time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                                session=session,
-                            )
-                        except TypeError:
-                            try:
-                                deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH, session=session)
-                            except TypeError:
-                                deep_after = analyze(move_info["fen_after"], depth=DEEP_ANALYSIS_DEPTH)
+                        deep_after = analyze(
+                            move_info["fen_after"],
+                            depth=DEEP_ANALYSIS_DEPTH,
+                            multipv=DEEP_ANALYSIS_MULTIPV,
+                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                            session=session,
+                        )
 
-                        allow_llm = request.use_llm and (llm_calls_made < 3)
+                        allow_llm = request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME)
                         deep_analysis = execute_move_analysis_pipeline(
                             fen_before=move_info["fen_before"],
                             move_input=move_info["san"],
@@ -810,7 +845,8 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                         yield f"data: {json.dumps(move_dict)}\n\n"
                     else:
                         current_move = stage1_moves[i]
-                        if request.use_llm and (llm_calls_made < 3) and current_move.classification in ("BLUNDER", "MISTAKE"):
+                        is_eligible_for_llm = (not LLM_ONLY_FOR_BLUNDERS) or (current_move.classification in ("BLUNDER", "MISTAKE"))
+                        if request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME) and is_eligible_for_llm:
                             allow_llm = True
                             updated_move = execute_move_analysis_pipeline(
                                 fen_before=move_info["fen_before"],
@@ -844,6 +880,7 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                 yield f"data: {json.dumps({'event': 'done', 'summary': summary_dict})}\n\n"
 
         except Exception as exc:
+            logger.error("Error during streaming game analysis: %s", exc, exc_info=True)
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
         finally:
             gc.collect()

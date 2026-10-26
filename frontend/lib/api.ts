@@ -184,8 +184,7 @@ export async function analyzeMove(
 
 export async function analyzeFast(
   pgn: string,
-  playerLevel: string = "intermediate",
-  playerColor?: string
+  playerLevel: string = "intermediate"
 ): Promise<GameAnalysisResponse> {
   const res = await requestWithRetry("/analyze/fast", {
     method: "POST",
@@ -193,7 +192,6 @@ export async function analyzeFast(
     body: JSON.stringify({
       pgn: pgn,
       player_level: playerLevel,
-      player_color: playerColor,
     }),
   });
 
@@ -208,7 +206,6 @@ export async function analyzeFast(
 export async function analyzeGame(
   pgn: string,
   playerLevel: string = "intermediate",
-  playerColor?: string,
   useLlm: boolean = false,
   apiKey?: string,
   userProvider: string = "gemini"
@@ -219,7 +216,6 @@ export async function analyzeGame(
     body: JSON.stringify({
       pgn: pgn,
       player_level: playerLevel,
-      player_color: playerColor,
       use_llm: useLlm,
       api_key: apiKey,
       user_provider: userProvider,

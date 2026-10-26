@@ -58,7 +58,6 @@ export default function HomePage(): React.JSX.Element {
           fastAnalysis = await analyzeGame(
             pgnText,
             playerLevel,
-            undefined,
             useLlm,
             apiKey || undefined,
             userProvider

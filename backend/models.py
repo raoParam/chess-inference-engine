@@ -96,42 +96,6 @@ class ConceptMatch:
     disqualifiers_present: List[str] = field(default_factory=list)
 
 
-@dataclass
-class MoveAnalysis:
-    """Complete analysis and explanation for a single chess move."""
-    move_san: str
-    move_uci: str
-    classification: str
-    eval_before: float
-    eval_after: float
-    eval_delta: float
-    best_move: str
-    best_move_explanation: str
-    continuation: List[str]
-    position_delta: PositionDelta
-    concepts_matched: List[ConceptMatch]
-    reasoning_chain: List[str]
-    explanation: str
-    lesson: str
-    explanation_source: str
-    player_level: str
-    analysis_stage: int = 1
-    analysis_depth: int = 15
-    opening_name: Optional[str] = None
-    opening_book_hit: bool = False
-    book_moves: List[str] = field(default_factory=list)
-
-
-@dataclass
-class GameAnalysisSummary:
-    """Aggregated summary of a full analyzed game."""
-    total_blunders: int
-    total_mistakes: int
-    total_inaccuracies: int
-    key_moments: List[MoveAnalysis]
-    recurring_weaknesses: List[str]
-
-
 # ==========================================
 # Pydantic Schemas (API Serialization)
 # ==========================================
@@ -184,15 +148,6 @@ class PositionDeltaSchema(BaseModel):
     is_promotion: bool = False
 
 
-class StockfishResultSchema(BaseModel):
-    """Pydantic schema for Stockfish analysis results."""
-    eval: float
-    best_move: str
-    pv: List[str] = Field(default_factory=list)
-    depth: int
-    mate_in: Optional[int] = None
-
-
 class ConceptMatchSchema(BaseModel):
     """Pydantic schema for matched chess concepts."""
     concept_id: str
@@ -219,6 +174,7 @@ class MoveAnalysisSchema(BaseModel):
     lesson: str
     explanation_source: str
     player_level: str
+    analysis_degraded: bool = False
     analysis_stage: int = 1
     analysis_depth: int = 15
     opening_name: Optional[str] = None
@@ -251,7 +207,6 @@ class AnalyzeGameRequest(BaseModel):
     """Request schema for POST /analyze/game."""
     pgn: str
     player_level: str = "intermediate"
-    player_color: Optional[str] = None
     use_llm: bool = False
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"

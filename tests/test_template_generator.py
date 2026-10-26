@@ -47,6 +47,7 @@ class TestTemplateGenerator(unittest.TestCase):
             stockfish=sf_after,
             player_level="beginner",
             classification="BLUNDER",
+            eval_delta=-4.3,
             stockfish_before=sf_before,
         )
 
@@ -74,6 +75,7 @@ class TestTemplateGenerator(unittest.TestCase):
             stockfish=sf_after,
             player_level="intermediate",
             classification="GOOD",
+            eval_delta=0.0,
             stockfish_before=sf_before,
         )
 
@@ -92,10 +94,29 @@ class TestTemplateGenerator(unittest.TestCase):
             stockfish=sf_after,
             player_level="advanced",
             classification="GOOD",
+            eval_delta=0.0,
         )
 
         self.assertIn("Evaluation shifted", explanation)
         self.assertEqual(lesson, FALLBACK_LESSON)
+
+    def test_black_move_eval_delta_perspective(self) -> None:
+        """Tests that Black's move uses mover-perspective eval_delta for explanation formatting."""
+        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        delta = compute_position_delta(fen_before, "a2a3")
+        sf_after = StockfishResult(eval=+1.5, best_move="Nf3", pv=["Nf3"], depth=20)
+
+        # For Black with eval_delta = -1.2 (dropped by 1.2 pawns from Black's view)
+        explanation, _ = generate_explanation(
+            concepts=[],
+            delta=delta,
+            stockfish=sf_after,
+            player_level="advanced",
+            classification="GOOD",
+            eval_delta=-1.2,
+        )
+
+        self.assertIn("dropped by 1.2 pawns", explanation)
 
 
 if __name__ == "__main__":

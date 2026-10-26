@@ -15,10 +15,13 @@ This key is invariant to halfmove clock and fullmove number counters.
 
 from dataclasses import dataclass, field
 import json
+import logging
 import os
 from typing import Dict, List, Optional, Union
 
 import chess
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -44,12 +47,20 @@ def get_canonical_position_key(board_or_fen: Union[chess.Board, str]) -> str:
     try:
         b = chess.Board(board_or_fen)
         return b.epd()
-    except Exception:
+    except Exception as exc:
         # Fallback to normalized FEN split if parsing fails
         parts = board_or_fen.strip().split()
         if len(parts) >= 4:
-            return " ".join(parts[:4])
-        return board_or_fen.strip()
+            fallback_key = " ".join(parts[:4])
+        else:
+            fallback_key = board_or_fen.strip()
+        logger.warning(
+            "Failed to parse FEN '%s' (%s); falling back to naive key '%s'",
+            board_or_fen,
+            exc,
+            fallback_key,
+        )
+        return fallback_key
 
 
 def load_opening_book(json_path: Optional[str] = None, force_reload: bool = False) -> Dict[str, OpeningBookEntry]:
@@ -67,6 +78,7 @@ def load_opening_book(json_path: Optional[str] = None, force_reload: bool = Fals
 
     book: Dict[str, OpeningBookEntry] = {}
     if not os.path.exists(json_path):
+        logger.error("Opening book JSON file not found at: %s", json_path)
         _OPENING_BOOK_CACHE = book
         return book
 
@@ -81,8 +93,9 @@ def load_opening_book(json_path: Optional[str] = None, force_reload: bool = Fals
                             eco=val.get("eco"),
                             moves=val.get("moves", []),
                         )
-    except Exception:
+    except Exception as exc:
         # Fail safely on any JSON or OS error
+        logger.error("Failed to load opening book from '%s': %s", json_path, exc, exc_info=True)
         book = {}
 
     _OPENING_BOOK_CACHE = book

@@ -7,6 +7,7 @@ evaluation caching, and fast time-limited evaluation limits.
 """
 
 import gc
+import logging
 import os
 import shutil
 import threading
@@ -25,8 +26,10 @@ from backend.config import (
 )
 from backend.models import StockfishResult
 
+logger = logging.getLogger(__name__)
+
 MATE_EVAL_MAX: float = 999.0
-DEFAULT_TIMEOUT_SECONDS: float = 10.0
+DEFAULT_TIMEOUT_SECONDS: float = DEFAULT_MOVE_TIME_LIMIT
 
 
 def _get_stockfish_executable() -> str:
@@ -61,7 +64,7 @@ class StockfishSession:
         engine_path: Optional[str] = None,
         threads: int = STOCKFISH_THREADS,
         hash_mb: int = STOCKFISH_HASH_MB,
-        time_limit: float = DEFAULT_TIMEOUT_SECONDS,
+        time_limit: float = DEFAULT_MOVE_TIME_LIMIT,
     ) -> None:
         self.engine_path = engine_path
         self.threads = threads
@@ -76,6 +79,9 @@ class StockfishSession:
         with self._lock:
             if self.engine is None:
                 resolved_path = self.engine_path or _get_stockfish_executable()
+                logger.info(
+                    f"Starting new Stockfish subprocess (path='{resolved_path}', threads={self.threads}, hash_mb={self.hash_mb})"
+                )
                 try:
                     self.engine = chess.engine.SimpleEngine.popen_uci(
                         resolved_path,
@@ -89,7 +95,9 @@ class StockfishSession:
                             "UCI_Elo": 2400,
                         }
                     )
+                    logger.info("Stockfish subprocess started and configured successfully")
                 except Exception as exc:
+                    logger.error(f"Failed to start Stockfish subprocess: {exc}")
                     self.close()
                     raise exc
         return self
@@ -99,15 +107,21 @@ class StockfishSession:
         self._cache.clear()
         with self._lock:
             if self.engine is not None:
+                logger.info("Closing Stockfish subprocess...")
                 try:
                     self.engine.quit()
-                except Exception:
+                except Exception as quit_exc:
                     try:
                         self.engine.close()
-                    except Exception:
-                        pass
+                    except Exception as close_exc:
+                        logger.warning(
+                            "Failed to cleanly terminate Stockfish subprocess (quit failed: %s; close failed: %s)",
+                            quit_exc,
+                            close_exc,
+                        )
                 finally:
                     self.engine = None
+                logger.info("Stockfish subprocess closed successfully")
         gc.collect()
 
     def __enter__(self) -> "StockfishSession":
@@ -260,7 +274,7 @@ def analyze(
     fen: str,
     depth: int = STOCKFISH_DEPTH,
     multipv: int = STOCKFISH_MULTIPV,
-    time_limit: float = DEFAULT_TIMEOUT_SECONDS,
+    time_limit: float = DEFAULT_MOVE_TIME_LIMIT,
     session: Optional[StockfishSession] = None,
 ) -> StockfishResult:
     """Runs Stockfish analysis on a given FEN position.
@@ -283,46 +297,3 @@ def analyze(
             multipv=multipv,
             time_limit=time_limit,
         )
-
-
-def compare(
-    fen_before: str,
-    fen_after: str,
-    depth: int = STOCKFISH_DEPTH,
-    multipv: int = STOCKFISH_MULTIPV,
-    session: Optional[StockfishSession] = None,
-) -> Dict[str, object]:
-    """Compares positions before and after a move via Stockfish."""
-    if session is not None:
-        result_before = session.analyze(
-            fen_before,
-            depth=depth,
-            multipv=multipv,
-        )
-        result_after = session.analyze(
-            fen_after,
-            depth=depth,
-            multipv=multipv,
-        )
-    else:
-        result_before = analyze(
-            fen_before,
-            depth=depth,
-            multipv=multipv,
-        )
-        result_after = analyze(
-            fen_after,
-            depth=depth,
-            multipv=multipv,
-        )
-
-    eval_delta = round(
-        result_after.eval - result_before.eval,
-        2,
-    )
-
-    return {
-        "before": result_before,
-        "after": result_after,
-        "eval_delta": eval_delta,
-    }

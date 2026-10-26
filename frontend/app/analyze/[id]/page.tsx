@@ -280,7 +280,6 @@ export default function AnalyzeGamePage(): React.JSX.Element {
           analyzeGame(
             meta.pgn,
             meta.playerLevel || "intermediate",
-            undefined,
             meta.useLlm || false,
             meta.apiKey,
             meta.userProvider || "gemini"

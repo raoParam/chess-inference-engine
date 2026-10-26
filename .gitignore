@@ -58,6 +58,7 @@ build/
 # Temporary files
 *.tmp
 *.temp
+backend_audit_dump.txt
 
 # Local development
 .local/

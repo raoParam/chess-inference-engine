@@ -1,7 +1,7 @@
 """Unit tests for Stockfish client wrapper and session management.
 
 Layer: Testing
-Responsibility: Verifies Stockfish client analyze(), compare(), and StockfishSession persistent
+Responsibility: Verifies Stockfish client analyze() and StockfishSession persistent
 lifecycle, including process reuse, cleanup on success, cleanup on exception, and error handling.
 """
 
@@ -75,17 +75,6 @@ class TestStockfishClient(unittest.TestCase):
                 self.assertEqual(result.pv, ["g1f3", "b8c6"])
                 self.assertEqual(result.depth, 20)
                 self.assertIsNone(result.mate_in)
-
-    def test_compare_with_mocked_engine(self) -> None:
-        """Verifies compare() computes eval_delta accurately."""
-        mock_res_before = StockfishResult(eval=0.8, best_move="Nf3", pv=["g1f3"], depth=20)
-        mock_res_after = StockfishResult(eval=-3.5, best_move="Nxh5", pv=["f6h5"], depth=20)
-
-        with patch.object(stockfish_client, "analyze", side_effect=[mock_res_before, mock_res_after]):
-            comp = stockfish_client.compare("fen_before_mock", "fen_after_mock")
-            self.assertEqual(comp["before"], mock_res_before)
-            self.assertEqual(comp["after"], mock_res_after)
-            self.assertEqual(comp["eval_delta"], -4.3)
 
     def test_session_reuses_single_engine_process_for_multiple_positions(self) -> None:
         """Verifies StockfishSession reuses exactly one engine process across multiple evaluations."""
@@ -275,6 +264,17 @@ class TestStockfishClient(unittest.TestCase):
                     self.assertEqual(result.mate_in, 2)
                     self.assertEqual(result.best_move, "Qxf7#")
                     self.assertEqual(result.pv, ["f3f7"])
+
+    def test_analyze_default_time_limit_matches_config(self) -> None:
+        """Verifies analyze() and StockfishSession default time_limit matches DEFAULT_MOVE_TIME_LIMIT from config."""
+        import inspect
+        from backend.config import DEFAULT_MOVE_TIME_LIMIT
+
+        sig_analyze = inspect.signature(stockfish_client.analyze)
+        self.assertEqual(sig_analyze.parameters["time_limit"].default, DEFAULT_MOVE_TIME_LIMIT)
+
+        sig_session = inspect.signature(StockfishSession.__init__)
+        self.assertEqual(sig_session.parameters["time_limit"].default, DEFAULT_MOVE_TIME_LIMIT)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ def build_reasoning_chain(
     classification: str,
     stockfish_before: StockfishResult,
     stockfish_after: StockfishResult,
+    eval_delta: float,
 ) -> List[str]:
     """Builds an ordered list of human-readable causal reasoning steps.
 
@@ -84,7 +85,6 @@ def build_reasoning_chain(
         steps.append("The move delivers check")
 
     # 9. Evaluation Shift (always included)
-    eval_delta = stockfish_after.eval - stockfish_before.eval
     steps.append(
         f"Evaluation: {stockfish_before.eval:+.1f} → {stockfish_after.eval:+.1f} ({eval_delta:+.1f} pawns)"
     )

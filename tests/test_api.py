@@ -384,6 +384,36 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertIn("summary", done_events[0])
         self.assertIn("total_blunders", done_events[0]["summary"])
 
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish process crashed"))
+    def test_post_analyze_move_fallback_on_stockfish_error(self, mock_analyze: MagicMock) -> None:
+        """Verifies that Stockfish runtime errors trigger lightweight engine fallback, log warning, and set analysis_degraded."""
+        fen_before = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        payload = {
+            "fen_before": fen_before,
+            "move": "e4",
+            "player_level": "intermediate",
+            "use_llm": False,
+        }
+
+        with self.assertLogs("backend.api.routes.analyze", level="WARNING") as cm:
+            response = self.client.post("/analyze/move", json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+
+        # Check analysis_degraded and actual depth
+        self.assertTrue(data["analysis_degraded"])
+        # For single-move (/move route runs stage 2), fallback depth is 20
+        self.assertEqual(data["analysis_depth"], 20)
+        self.assertEqual(data["move_san"], "e4")
+
+        # Check that warning was logged with exception and move/FEN info
+        log_output = " ".join(cm.output)
+        self.assertIn("Stockfish analysis failed", log_output)
+        self.assertIn("e4", log_output)
+        self.assertIn(fen_before, log_output)
+        self.assertIn("Stockfish process crashed", log_output)
+
 
 if __name__ == "__main__":
     unittest.main()

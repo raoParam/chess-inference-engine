@@ -17,12 +17,9 @@ from backend.models import (
     PositionDelta,
     PositionDeltaSchema,
     StockfishResult,
-    StockfishResultSchema,
     ConceptMatch,
     ConceptMatchSchema,
-    MoveAnalysis,
     MoveAnalysisSchema,
-    GameAnalysisSummary,
     GameAnalysisSummarySchema,
 )
 
@@ -85,8 +82,8 @@ def test_stockfish_result_and_concept_match() -> None:
     """Tests StockfishResult and ConceptMatch models."""
     # Stockfish
     sf_dc = StockfishResult(eval=+0.8, best_move="Nf3", pv=["Nf3", "Nc6"], depth=20, mate_in=None)
-    sf_schema = StockfishResultSchema(eval=+0.8, best_move="Nf3", pv=["Nf3", "Nc6"], depth=20)
-    assert sf_schema.model_dump()["eval"] == 0.8
+    assert sf_dc.eval == 0.8
+    assert sf_dc.best_move == "Nf3"
 
     # Concept Match
     cm_dc = ConceptMatch(
@@ -104,7 +101,7 @@ def test_stockfish_result_and_concept_match() -> None:
 
 
 def test_move_and_game_analysis() -> None:
-    """Tests MoveAnalysis and GameAnalysisSummary models."""
+    """Tests MoveAnalysisSchema and GameAnalysisSummarySchema models."""
     delta_dict = {
         "move_uci": "d1h5",
         "move_san": "Qh5",
@@ -143,14 +140,15 @@ def test_move_and_game_analysis() -> None:
         "is_en_passant": False,
         "is_promotion": False,
     }
-    delta = PositionDelta(**delta_dict)
-    concept = ConceptMatch(
+
+    # Pydantic schemas
+    delta_schema = PositionDeltaSchema(**delta_dict)
+    concept_schema = ConceptMatchSchema(
         concept_id="hanging_piece",
         confidence="high",
         evidence=["piece_attacked == true"],
     )
-
-    move_analysis = MoveAnalysis(
+    move_schema = MoveAnalysisSchema(
         move_san="Qh5",
         move_uci="d1h5",
         classification="BLUNDER",
@@ -160,47 +158,13 @@ def test_move_and_game_analysis() -> None:
         best_move="Nf3",
         best_move_explanation="Develops a piece",
         continuation=["Nxh5"],
-        position_delta=delta,
-        concepts_matched=[concept],
+        position_delta=delta_schema,
+        concepts_matched=[concept_schema],
         reasoning_chain=["Queen moved to h5", "Attacked by knight", "BLUNDER"],
         explanation="Your queen is hanging.",
         lesson="Look before you leap.",
         explanation_source="template",
         player_level="intermediate",
-    )
-
-    # Convert to Pydantic
-    delta_schema = PositionDeltaSchema(**delta_dict)
-    concept_schema = ConceptMatchSchema(
-        concept_id="hanging_piece",
-        confidence="high",
-        evidence=["piece_attacked == true"],
-    )
-    move_schema = MoveAnalysisSchema(
-        move_san=move_analysis.move_san,
-        move_uci=move_analysis.move_uci,
-        classification=move_analysis.classification,
-        eval_before=move_analysis.eval_before,
-        eval_after=move_analysis.eval_after,
-        eval_delta=move_analysis.eval_delta,
-        best_move=move_analysis.best_move,
-        best_move_explanation=move_analysis.best_move_explanation,
-        continuation=move_analysis.continuation,
-        position_delta=delta_schema,
-        concepts_matched=[concept_schema],
-        reasoning_chain=move_analysis.reasoning_chain,
-        explanation=move_analysis.explanation,
-        lesson=move_analysis.lesson,
-        explanation_source=move_analysis.explanation_source,
-        player_level=move_analysis.player_level,
-    )
-
-    game_summary = GameAnalysisSummary(
-        total_blunders=1,
-        total_mistakes=0,
-        total_inaccuracies=0,
-        key_moments=[move_analysis],
-        recurring_weaknesses=["premature_queen_development"],
     )
 
     game_summary_schema = GameAnalysisSummarySchema(

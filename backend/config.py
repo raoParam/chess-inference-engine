@@ -5,8 +5,11 @@ Responsibility: Centralized definitions for engine settings, paths, evaluation t
 and tuning constants optimized for high responsiveness on cloud free tiers.
 """
 
+import logging
 import os
 from typing import Dict
+
+logger = logging.getLogger(__name__)
 
 
 def _load_env_file() -> None:
@@ -27,11 +30,16 @@ def _load_env_file() -> None:
                             v = v.strip().strip("'\"")
                             if k and k not in os.environ:
                                 os.environ[k] = v
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to parse env file '%s': %s", env_path, exc)
 
 
 _load_env_file()
+
+# Initialize structured logging
+from backend.logging_config import setup_logging
+
+setup_logging()
 
 # Stockfish Engine Executable Path (supports environment variable overrides)
 STOCKFISH_PATH: str = os.getenv("STOCKFISH_PATH", "stockfish")
@@ -46,9 +54,9 @@ STOCKFISH_MULTIPV: int = int(os.getenv("STOCKFISH_MULTIPV", "2"))
 DEFAULT_MOVE_TIME_LIMIT: float = float(os.getenv("DEFAULT_MOVE_TIME_LIMIT", "5.0"))
 
 # Full-Game Position Screening Engine Parameters (Stage 1 Screening)
-SCREENING_DEPTH: int = int(os.getenv("SCREENING_DEPTH", "12"))
+SCREENING_DEPTH: int = int(os.getenv("SCREENING_DEPTH", "18"))
 SCREENING_MULTIPV: int = int(os.getenv("SCREENING_MULTIPV", "1"))
-SCREENING_TIME_LIMIT: float = float(os.getenv("SCREENING_TIME_LIMIT", "0.08"))
+SCREENING_TIME_LIMIT: float = float(os.getenv("SCREENING_TIME_LIMIT", "0.5"))
 
 # Selective Deep Analysis Engine Parameters (Stage 2 Critical Positions)
 DEEP_ANALYSIS_DEPTH: int = int(os.getenv("DEEP_ANALYSIS_DEPTH", "16"))

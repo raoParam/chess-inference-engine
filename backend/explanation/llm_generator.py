@@ -7,9 +7,12 @@ Stockfish data, and inferred chess concepts, with silent fallback to determinist
 """
 
 import json
-from typing import List, Optional, Tuple
+import logging
+from typing import List, Optional
 import urllib.request
 import urllib.error
+
+logger = logging.getLogger(__name__)
 
 from backend.config import GEMINI_API_KEY_1, GEMINI_API_KEY_2, LLM_API_URL
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
@@ -72,7 +75,7 @@ Do not mention centipawns. Do not invent facts not listed above."""
 def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
     """Calls Anthropic Claude REST endpoint directly via urllib with error logging."""
     if not api_key or not prompt:
-        print("[LLM:Anthropic] Skipped: empty prompt or api_key")
+        logger.info("[LLM:Anthropic] Skipped: empty prompt or api_key")
         return None
 
     payload = {
@@ -107,14 +110,14 @@ def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
 
             content_blocks = res_json.get("content", [])
             if not content_blocks:
-                print(f"[LLM:Anthropic] Empty content blocks in response: {res_json}")
+                logger.warning(f"[LLM:Anthropic] Empty content blocks in response: {res_json}")
                 return None
 
             text = content_blocks[0].get("text", "")
             if not text:
-                print(f"[LLM:Anthropic] Empty text field in response: {res_json}")
+                logger.warning(f"[LLM:Anthropic] Empty text field in response: {res_json}")
                 return None
-            print(f"[LLM:Anthropic] Success! Output: {text[:60]}...")
+            logger.info(f"[LLM:Anthropic] Success! Output: {text[:60]}...")
             return text
 
     except urllib.error.HTTPError as e:
@@ -124,17 +127,17 @@ def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
                 err_body = e.read().decode("utf-8", errors="ignore")
             except Exception:
                 err_body = ""
-        print(f"[LLM:Anthropic] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
+        logger.error(f"[LLM:Anthropic] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
         return None
     except Exception as e:
-        print(f"[LLM:Anthropic] Exception ({type(e).__name__}): {e}")
+        logger.error(f"[LLM:Anthropic] Exception ({type(e).__name__}): {e}")
         return None
 
 
 def call_gemini(prompt: str, api_key: str) -> Optional[str]:
     """Calls Google Gemini REST endpoint directly via urllib with error logging."""
     if not api_key or not prompt:
-        print("[LLM:Gemini] Skipped: empty prompt or api_key")
+        logger.info("[LLM:Gemini] Skipped: empty prompt or api_key")
         return None
 
     endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"
@@ -167,20 +170,20 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
 
             candidates = res_json.get("candidates", [])
             if not candidates:
-                print(f"[LLM:Gemini] Empty candidates in response: {res_json}")
+                logger.warning(f"[LLM:Gemini] Empty candidates in response: {res_json}")
                 return None
 
             content = candidates[0].get("content", {})
             parts = content.get("parts", [])
             if not parts:
-                print(f"[LLM:Gemini] Empty parts in candidate: {content}")
+                logger.warning(f"[LLM:Gemini] Empty parts in candidate: {content}")
                 return None
 
             text = parts[0].get("text", "")
             if not text:
-                print(f"[LLM:Gemini] Empty text in parts: {parts}")
+                logger.warning(f"[LLM:Gemini] Empty text in parts: {parts}")
                 return None
-            print(f"[LLM:Gemini] Success! Output: {text[:60]}...")
+            logger.info(f"[LLM:Gemini] Success! Output: {text[:60]}...")
             return text
 
     except urllib.error.HTTPError as e:
@@ -190,10 +193,10 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
                 err_body = e.read().decode("utf-8", errors="ignore")
             except Exception:
                 err_body = ""
-        print(f"[LLM:Gemini] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
+        logger.error(f"[LLM:Gemini] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
         return None
     except Exception as e:
-        print(f"[LLM:Gemini] Exception ({type(e).__name__}): {e}")
+        logger.error(f"[LLM:Gemini] Exception ({type(e).__name__}): {e}")
         return None
 
 
@@ -212,99 +215,49 @@ def get_explanation(
     4. Else return None (caller falls back to deterministic templates).
     """
     if not prompt:
-        print("[LLM:Router] Skipped: empty prompt")
+        logger.info("[LLM:Router] Skipped: empty prompt")
         return None
 
     # Step 1: User-supplied API key
     if user_api_key:
         provider = (user_provider or "anthropic").lower().strip()
-        print(f"[LLM:Router] Step 1: Attempting user-supplied API key with provider '{provider}'...")
+        logger.info(f"[LLM:Router] Step 1: Attempting user-supplied API key with provider '{provider}'...")
         if provider == "gemini":
             result = call_gemini(prompt, user_api_key)
         else:
             result = call_anthropic(prompt, user_api_key)
 
         if result is not None:
-            print("[LLM:Router] Step 1 (User Key) Succeeded!")
+            logger.info("[LLM:Router] Step 1 (User Key) Succeeded!")
             return result
-        print("[LLM:Router] Step 1 (User Key) Failed. Proceeding to Step 2...")
+        logger.warning("[LLM:Router] Step 1 (User Key) Failed. Proceeding to Step 2...")
 
     # Step 2: Primary Gemini API key from environment
     if GEMINI_API_KEY_1:
         mask_k1 = f"{GEMINI_API_KEY_1[:4]}...{GEMINI_API_KEY_1[-4:]}" if len(GEMINI_API_KEY_1) > 8 else "***"
-        print(f"[LLM:Router] Step 2: Attempting server GEMINI_API_KEY_1 ({mask_k1})...")
+        logger.info(f"[LLM:Router] Step 2: Attempting server GEMINI_API_KEY_1 ({mask_k1})...")
         result = call_gemini(prompt, GEMINI_API_KEY_1)
         if result is not None:
-            print("[LLM:Router] Step 2 (Server Key 1) Succeeded!")
+            logger.info("[LLM:Router] Step 2 (Server Key 1) Succeeded!")
             return result
-        print("[LLM:Router] Step 2 (Server Key 1) Failed. Proceeding to Step 3...")
+        logger.warning("[LLM:Router] Step 2 (Server Key 1) Failed. Proceeding to Step 3...")
     else:
-        print("[LLM:Router] Step 2: Skipped (GEMINI_API_KEY_1 is not set in environment).")
+        logger.info("[LLM:Router] Step 2: Skipped (GEMINI_API_KEY_1 is not set in environment).")
 
     # Step 3: Secondary Gemini API key from environment
     if GEMINI_API_KEY_2:
         mask_k2 = f"{GEMINI_API_KEY_2[:4]}...{GEMINI_API_KEY_2[-4:]}" if len(GEMINI_API_KEY_2) > 8 else "***"
-        print(f"[LLM:Router] Step 3: Attempting server GEMINI_API_KEY_2 ({mask_k2})...")
+        logger.info(f"[LLM:Router] Step 3: Attempting server GEMINI_API_KEY_2 ({mask_k2})...")
         result = call_gemini(prompt, GEMINI_API_KEY_2)
         if result is not None:
-            print("[LLM:Router] Step 3 (Server Key 2) Succeeded!")
+            logger.info("[LLM:Router] Step 3 (Server Key 2) Succeeded!")
             return result
-        print("[LLM:Router] Step 3 (Server Key 2) Failed. Proceeding to Step 4...")
+        logger.warning("[LLM:Router] Step 3 (Server Key 2) Failed. Proceeding to Step 4...")
     else:
-        print("[LLM:Router] Step 3: Skipped (GEMINI_API_KEY_2 is not set in environment).")
+        logger.info("[LLM:Router] Step 3: Skipped (GEMINI_API_KEY_2 is not set in environment).")
 
     # Step 4: Fallback to None
-    print("[LLM:Router] Step 4: All LLM options failed or unset. Falling back to deterministic templates.")
+    logger.info("[LLM:Router] Step 4: All LLM options failed or unset. Falling back to deterministic templates.")
     return None
-
-
-def generate_with_llm(
-    delta: PositionDelta,
-    concepts: List[ConceptMatch],
-    stockfish_before: StockfishResult,
-    stockfish_after: StockfishResult,
-    classification: str,
-    player_level: str,
-    api_key: str,
-) -> Optional[Tuple[str, str]]:
-    """Calls Anthropic Claude Haiku to generate explanations with silent fallback to None.
-
-    Inputs:
-        delta: PositionDelta factual observations.
-        concepts: List of ConceptMatch objects.
-        stockfish_before: StockfishResult before move.
-        stockfish_after: StockfishResult after move.
-        classification: Move classification label.
-        player_level: Target player level.
-        api_key: Anthropic API key.
-
-    Outputs:
-        Optional Tuple of (explanation, lesson) if call succeeds; None on ANY failure.
-    """
-    if not api_key:
-        return None
-
-    prompt = build_llm_prompt(
-        delta=delta,
-        concepts=concepts,
-        stockfish_before=stockfish_before,
-        stockfish_after=stockfish_after,
-        classification=classification,
-        player_level=player_level,
-    )
-
-    text = call_anthropic(prompt, api_key)
-    if not text:
-        return None
-
-    if "Lesson:" in text:
-        parts = text.split("Lesson:", 1)
-        explanation = parts[0].strip()
-        lesson = parts[1].strip()
-    else:
-        explanation = text.strip()
-        lesson = ""
-
-    return explanation, lesson
 
 

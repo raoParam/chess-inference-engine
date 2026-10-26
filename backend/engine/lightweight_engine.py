@@ -8,6 +8,7 @@ History Heuristic, Quiescence Search with Delta Pruning, and Iterative Deepening
 Provides instant sub-millisecond evaluations and serves as the fast preview engine.
 """
 
+import logging
 import time
 from typing import Dict, List, Optional, Tuple
 
@@ -15,6 +16,8 @@ import chess
 import chess.polyglot
 
 from backend.models import StockfishResult
+
+logger = logging.getLogger(__name__)
 
 # Value Constants (Centipawns)
 MATE_SCORE: int = 30000
@@ -530,7 +533,8 @@ class LightweightEngine:
 
         best_move = legal_moves[0]
 
-        for d in range(1, max_depth + 1):
+        effective_depth = min(max_depth, self.MAX_DEPTH)
+        for d in range(1, effective_depth + 1):
             if time.time() >= deadline:
                 break
 
@@ -623,7 +627,13 @@ def analyze_lightweight(
     if best_move:
         try:
             best_move_san = board.san(best_move)
-        except Exception:
+        except Exception as exc:
+            logger.debug(
+                "SAN conversion failed for move %s on position %s: %s; falling back to UCI",
+                best_move,
+                board.fen(),
+                exc,
+            )
             best_move_san = best_move.uci()
 
     return StockfishResult(

@@ -83,6 +83,7 @@ def generate_explanation(
     stockfish: StockfishResult,
     player_level: str,
     classification: str,
+    eval_delta: float,
     stockfish_before: Optional[StockfishResult] = None,
 ) -> Tuple[str, str]:
     """Generates a deterministic coaching explanation and actionable lesson.
@@ -105,9 +106,6 @@ def generate_explanation(
     level = player_level.lower() if player_level else "intermediate"
     if level not in ("beginner", "intermediate", "advanced"):
         level = "intermediate"
-
-    # Determine evaluation delta
-    eval_diff = (stockfish.eval - stockfish_before.eval) if stockfish_before else 0.0
 
     # Attacker name formatting
     attacker_raw = (
@@ -132,7 +130,7 @@ def generate_explanation(
         "defender_count": str(delta.moved_piece_defender_count_after),
         "best_move": best_move_clean,
         "best_move_explanation": best_move_why,
-        "eval_delta": format_eval_delta(eval_diff),
+        "eval_delta": format_eval_delta(eval_delta),
     }
 
     safe_vars = _SafeDict(str, variables)

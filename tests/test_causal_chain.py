@@ -31,7 +31,7 @@ class TestCausalChain(unittest.TestCase):
 
         concepts = match_concepts(delta, sf_after)
         label, _ = classify_move(delta, concepts, sf_before, sf_after)
-        chain = build_reasoning_chain(delta, concepts, label, sf_before, sf_after)
+        chain = build_reasoning_chain(delta, concepts, label, sf_before, sf_after, -4.3)
 
         # Minimum 6 steps
         self.assertGreaterEqual(len(chain), 6)
@@ -52,6 +52,23 @@ class TestCausalChain(unittest.TestCase):
 
         # Last step is classification
         self.assertEqual(chain[-1], "Classification: BLUNDER")
+
+    def test_build_reasoning_chain_black_mover_perspective(self) -> None:
+        """Tests that Black's move reflects mover-perspective eval_delta in reasoning chain."""
+        fen_before = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        delta = compute_position_delta(fen_before, "f7f5")
+        sf_before = StockfishResult(eval=+0.3, best_move="e7e5", pv=["e7e5"], depth=20)
+        sf_after = StockfishResult(eval=+1.8, best_move="e4f5", pv=["e4f5"], depth=20)
+
+        # For Black, eval going +0.3 -> +1.8 is a drop of 1.5 pawns for Black (eval_delta = -1.5)
+        eval_delta = -1.5
+        concepts = match_concepts(delta, sf_after)
+        chain = build_reasoning_chain(delta, concepts, "INACCURACY", sf_before, sf_after, eval_delta)
+
+        # Step 9 should show the mover-perspective delta (-1.5 pawns)
+        eval_step = [s for s in chain if s.startswith("Evaluation:")][0]
+        self.assertIn("(-1.5 pawns)", eval_step)
+        self.assertIn("+0.3 → +1.8", eval_step)
 
 
 if __name__ == "__main__":
