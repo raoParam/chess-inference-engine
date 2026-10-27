@@ -59,6 +59,7 @@ build/
 *.tmp
 *.temp
 backend_audit_dump.txt
+backend/scripts/
 
 # Local development
 .local/
