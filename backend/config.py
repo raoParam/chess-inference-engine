@@ -7,7 +7,7 @@ and tuning constants optimized for high responsiveness on cloud free tiers.
 
 import logging
 import os
-from typing import Dict
+from typing import Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -82,4 +82,6 @@ LLM_ONLY_FOR_BLUNDERS: bool = True
 
 GEMINI_API_KEY_1: str = os.getenv("GEMINI_API_KEY_1", "").strip().strip('"').strip("'")
 GEMINI_API_KEY_2: str = os.getenv("GEMINI_API_KEY_2", "").strip().strip('"').strip("'")
+GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip().strip('"').strip("'")
+GROQ_MODELS: List[str] = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
 

@@ -17,14 +17,21 @@ import urllib.error
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from backend.explanation.llm_generator import (
+    _GROQ_COOLDOWN_UNTIL,
+    _KEY_COOLDOWN_UNTIL,
     call_anthropic,
     call_gemini,
+    call_groq,
     get_explanation,
 )
 
 
 class TestLLMGenerator(unittest.TestCase):
     """Test suite for LLM Generator layer."""
+
+    def setUp(self) -> None:
+        _KEY_COOLDOWN_UNTIL.clear()
+        _GROQ_COOLDOWN_UNTIL.clear()
 
     @patch("urllib.request.urlopen")
     def test_call_gemini_success(self, mock_urlopen: MagicMock) -> None:
@@ -75,6 +82,83 @@ class TestLLMGenerator(unittest.TestCase):
 
         self.assertIsNone(result)
 
+    @patch("urllib.request.urlopen")
+    def test_call_gemini_cooldown_after_429_per_day(self, mock_urlopen: MagicMock) -> None:
+        """Tests that a 429 response containing 'per day' sets cooldown and blocks second call."""
+        error_body = b'{"error": {"code": 429, "message": "Resource has been exhausted (check quota per day)."}}'
+        mock_fp = io.BytesIO(error_body)
+        mock_urlopen.side_effect = urllib.error.HTTPError(
+            url="https://generativelanguage.googleapis.com",
+            code=429,
+            msg="Quota exceeded",
+            hdrs=MagicMock(),
+            fp=mock_fp,
+        )
+
+        test_key = "test_cooldown_key_429"
+        first_result = call_gemini("Prompt 1", test_key)
+        self.assertIsNone(first_result)
+        self.assertEqual(mock_urlopen.call_count, 1)
+
+        mock_urlopen.reset_mock()
+        second_result = call_gemini("Prompt 2", test_key)
+        self.assertIsNone(second_result)
+        mock_urlopen.assert_not_called()
+
+    @patch("urllib.request.urlopen")
+    def test_call_groq_success(self, mock_urlopen: MagicMock) -> None:
+        """Tests that call_groq correctly parses a valid Groq API response."""
+        mock_response_text = json.dumps({
+            "choices": [
+                {
+                    "message": {
+                        "content": "hi"
+                    }
+                }
+            ]
+        }).encode("utf-8")
+
+        mock_context = MagicMock()
+        mock_context.read.return_value = mock_response_text
+        mock_context.__enter__.return_value = mock_context
+        mock_urlopen.return_value = mock_context
+
+        result = call_groq(
+            prompt="Analyze move",
+            api_key="mock_groq_api_key",
+            model="openai/gpt-oss-120b",
+        )
+
+        self.assertEqual(result, "hi")
+
+    @patch("urllib.request.urlopen")
+    def test_call_groq_cooldown_after_429(self, mock_urlopen: MagicMock) -> None:
+        """Tests that a 429 response with retry-after header sets cooldown and blocks second call."""
+        error_body = b'{"error": {"message": "Rate limit reached"}}'
+        mock_fp = io.BytesIO(error_body)
+        mock_headers = MagicMock()
+        mock_headers.get.side_effect = lambda k, default=None: "3600" if k.lower() == "retry-after" else default
+
+        mock_urlopen.side_effect = urllib.error.HTTPError(
+            url="https://api.groq.com/openai/v1/chat/completions",
+            code=429,
+            msg="Too Many Requests",
+            hdrs=mock_headers,
+            fp=mock_fp,
+        )
+
+        model = "openai/gpt-oss-120b"
+        key = "mock_groq_api_key"
+
+        first_result = call_groq("Prompt 1", key, model)
+        self.assertIsNone(first_result)
+        self.assertEqual(mock_urlopen.call_count, 1)
+
+        mock_urlopen.reset_mock()
+        second_result = call_groq("Prompt 2", key, model)
+        self.assertIsNone(second_result)
+        mock_urlopen.assert_not_called()
+
     def test_call_gemini_empty_inputs_returns_none(self) -> None:
         """Tests that empty prompt or empty api_key immediately returns None."""
         self.assertIsNone(call_gemini("", "mock_key"))
@@ -96,6 +180,24 @@ class TestLLMGenerator(unittest.TestCase):
         mock_gemini.assert_called_once_with("Analyze move", "user_gemini_key")
         mock_anthropic.assert_not_called()
 
+    @patch("backend.explanation.llm_generator.call_groq")
+    @patch("backend.explanation.llm_generator.call_gemini")
+    @patch("backend.explanation.llm_generator.call_anthropic")
+    def test_get_explanation_user_key_groq(
+        self, mock_anthropic: MagicMock, mock_gemini: MagicMock, mock_groq: MagicMock
+    ) -> None:
+        """Tests that user_api_key with user_provider='groq' routes to call_groq."""
+        mock_groq.return_value = "Groq response"
+        result = get_explanation(
+            prompt="Analyze move",
+            user_api_key="user_groq_key",
+            user_provider="groq",
+        )
+        self.assertEqual(result, "Groq response")
+        mock_groq.assert_called_once_with("Analyze move", "user_groq_key", "openai/gpt-oss-120b")
+        mock_gemini.assert_not_called()
+        mock_anthropic.assert_not_called()
+
     @patch("backend.explanation.llm_generator.call_gemini")
     @patch("backend.explanation.llm_generator.call_anthropic")
     def test_get_explanation_user_key_anthropic_default(
@@ -113,6 +215,20 @@ class TestLLMGenerator(unittest.TestCase):
         mock_gemini.assert_not_called()
 
     @patch("backend.explanation.llm_generator.call_gemini")
+    @patch("backend.explanation.llm_generator.call_groq")
+    @patch("backend.explanation.llm_generator.GROQ_API_KEY", "server_groq_key")
+    def test_get_explanation_server_groq_fallback(
+        self, mock_groq: MagicMock, mock_gemini: MagicMock
+    ) -> None:
+        """Tests that server GROQ_API_KEY is used before Gemini."""
+        mock_groq.return_value = "Server Groq response"
+        result = get_explanation(prompt="Analyze move")
+        self.assertEqual(result, "Server Groq response")
+        mock_groq.assert_called_once_with("Analyze move", "server_groq_key", "openai/gpt-oss-120b")
+        mock_gemini.assert_not_called()
+
+    @patch("backend.explanation.llm_generator.GROQ_API_KEY", "")
+    @patch("backend.explanation.llm_generator.call_gemini")
     @patch("backend.explanation.llm_generator.GEMINI_API_KEY_1", "env_gemini_key_1")
     @patch("backend.explanation.llm_generator.GEMINI_API_KEY_2", "env_gemini_key_2")
     def test_get_explanation_fallback_to_gemini_key_1(self, mock_gemini: MagicMock) -> None:
@@ -122,6 +238,7 @@ class TestLLMGenerator(unittest.TestCase):
         self.assertEqual(result, "Gemini key 1 response")
         mock_gemini.assert_called_once_with("Analyze move", "env_gemini_key_1")
 
+    @patch("backend.explanation.llm_generator.GROQ_API_KEY", "")
     @patch("backend.explanation.llm_generator.call_gemini")
     @patch("backend.explanation.llm_generator.GEMINI_API_KEY_1", "env_gemini_key_1")
     @patch("backend.explanation.llm_generator.GEMINI_API_KEY_2", "env_gemini_key_2")
@@ -134,6 +251,7 @@ class TestLLMGenerator(unittest.TestCase):
         self.assertEqual(result, "Gemini key 2 response")
         self.assertEqual(mock_gemini.call_count, 2)
 
+    @patch("backend.explanation.llm_generator.GROQ_API_KEY", "")
     @patch("backend.explanation.llm_generator.call_gemini")
     @patch("backend.explanation.llm_generator.GEMINI_API_KEY_1", "")
     @patch("backend.explanation.llm_generator.GEMINI_API_KEY_2", "")
