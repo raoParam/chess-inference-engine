@@ -364,13 +364,14 @@ def get_explanation(
         logger.warning("[LLM:Router] Step 1 (User Key) Failed. Proceeding...")
 
     # Server Groq models
-    if GROQ_API_KEY:
-        mask_groq = f"{GROQ_API_KEY[:4]}...{GROQ_API_KEY[-4:]}" if len(GROQ_API_KEY) > 8 else "***"
-        logger.info(f"[LLM:Router] Attempting server GROQ_API_KEY ({mask_groq})...")
+    if not GROQ_API_KEY:
+        logger.info("[LLM:Router] Groq skipped: GROQ_API_KEY is not set")
+    else:
         for model in GROQ_MODELS:
+            logger.info(f"[LLM:Router] Attempting Groq model {model}")
             result = call_groq(prompt, GROQ_API_KEY, model)
             if result is not None:
-                logger.info(f"[LLM:Router] Server Groq model '{model}' Succeeded!")
+                logger.info("[LLM:Router] Groq succeeded")
                 return result
 
     # Primary Gemini API key from environment

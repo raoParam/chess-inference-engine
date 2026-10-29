@@ -10,7 +10,7 @@ import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.config import GEMINI_API_KEY_1, GEMINI_API_KEY_2
+from backend.config import GEMINI_API_KEY_1, GEMINI_API_KEY_2, GROQ_API_KEY
 from backend.api.routes.health import router as health_router
 from backend.api.routes.analyze import router as analyze_router
 
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 def _mask(key: str) -> str:
     if not key:
-        return "[NOT SET]"
+        return "NOT SET"
     if len(key) <= 8:
         return "***"
     return f"{key[:4]}...{key[-4:]}"
@@ -30,8 +30,9 @@ async def lifespan(app: FastAPI):
     # Server startup logging
     print("=" * 60)
     print(" Chess Inference Engine Backend Starting Up")
-    print(f" [CONFIG] GEMINI_API_KEY_1 : {_mask(os.getenv('GEMINI_API_KEY_1', GEMINI_API_KEY_1))}")
-    print(f" [CONFIG] GEMINI_API_KEY_2 : {_mask(os.getenv('GEMINI_API_KEY_2', GEMINI_API_KEY_2))}")
+    print(f" [CONFIG] GROQ_API_KEY       : {_mask(os.getenv('GROQ_API_KEY', GROQ_API_KEY))}")
+    print(f" [CONFIG] GEMINI_API_KEY_1   : {_mask(os.getenv('GEMINI_API_KEY_1', GEMINI_API_KEY_1))}")
+    print(f" [CONFIG] GEMINI_API_KEY_2   : {_mask(os.getenv('GEMINI_API_KEY_2', GEMINI_API_KEY_2))}")
     print("=" * 60)
     yield
     print(" Chess Inference Engine Backend Shutting Down")
