@@ -19,6 +19,7 @@ import chess
 from backend.api.main import app
 from backend.config import DEEP_ANALYSIS_DEPTH, SCREENING_DEPTH
 from backend.models import StockfishResult
+from backend.api.routes.analyze import _EXPLAIN_CACHE, _EXPLAIN_RATE_LIMIT
 
 
 class TestAPIEndpoints(unittest.TestCase):
@@ -26,6 +27,8 @@ class TestAPIEndpoints(unittest.TestCase):
 
     def setUp(self) -> None:
         self.client = TestClient(app)
+        _EXPLAIN_CACHE.clear()
+        _EXPLAIN_RATE_LIMIT.clear()
 
     @patch("backend.api.routes.analyze.analyze")
     def test_post_analyze_move_qh5_blunder(self, mock_analyze: MagicMock) -> None:
@@ -346,20 +349,29 @@ class TestAPIEndpoints(unittest.TestCase):
     def test_post_analyze_game_stream(
         self, mock_popen: MagicMock, mock_get_exe: MagicMock
     ) -> None:
-        """Tests POST /analyze/game/stream streams move events and finishes with a 'done' event."""
-        mock_score = MagicMock()
-        mock_score.is_mate.return_value = False
-        mock_score.score.return_value = 20
+        """Tests POST /analyze/game/stream streams stage 1 move events, stage 2 candidate events, and done event."""
+        def mock_analyse(board, limit=None, multipv=1):
+            depth = limit.depth if limit else SCREENING_DEPTH
+            mock_score = MagicMock()
+            mock_score.is_mate.return_value = False
+
+            # If White Queen is on h5, position eval drops to -3.50 pawns (blunder)
+            if board.piece_at(chess.H5) == chess.Piece(chess.QUEEN, chess.WHITE):
+                mock_score.score.return_value = -350
+            else:
+                mock_score.score.return_value = 20
+
+            return [{
+                "score": MagicMock(white=MagicMock(return_value=mock_score)),
+                "pv": [chess.Move.from_uci("g1f3")],
+                "depth": depth,
+            }]
 
         mock_engine = MagicMock()
-        mock_engine.analyse.return_value = [{
-            "score": MagicMock(white=MagicMock(return_value=mock_score)),
-            "pv": [chess.Move.from_uci("g1f3")],
-            "depth": 15,
-        }]
+        mock_engine.analyse.side_effect = mock_analyse
         mock_popen.return_value = mock_engine
 
-        pgn_text = "1. e4 e5 2. Nf3 Nc6 *"
+        pgn_text = "1. e4 e5 2. Qh5 *"
         payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
 
         response = self.client.post("/analyze/game/stream", json=payload)
@@ -369,18 +381,23 @@ class TestAPIEndpoints(unittest.TestCase):
         raw_events = [line.strip() for line in response.text.split("\n") if line.strip().startswith("data:")]
         parsed_events = [json.loads(line[len("data:"):].strip()) for line in raw_events]
 
-        move_events = [e for e in parsed_events if e.get("event") != "done"]
-        done_events = [e for e in parsed_events if e.get("event") == "done"]
+        stage1_events = [e for e in parsed_events if e.get("type") == "move" and e.get("stage") == 1]
+        stage2_events = [e for e in parsed_events if e.get("type") == "move" and e.get("stage") == 2]
+        done_events = [e for e in parsed_events if e.get("type") == "done"]
 
-        # 4 moves in the PGN (e4, e5, Nf3, Nc6)
-        self.assertEqual(len(move_events), 4)
-        for me in move_events:
-            self.assertIn("move_san", me)
-            self.assertIn("classification", me)
-            self.assertIn("explanation", me)
+        # Assert: a "move" event at stage 1 for every index (0, 1, 2)
+        self.assertEqual([e["index"] for e in stage1_events], [0, 1, 2])
+        for me in stage1_events:
+            self.assertIn("move", me)
+            self.assertIn("move_san", me["move"])
 
+        # Assert: at least one stage-2 event for a blunder PGN
+        self.assertGreaterEqual(len(stage2_events), 1)
+        self.assertEqual(stage2_events[0]["index"], 2)
+        self.assertEqual(stage2_events[0]["move"]["classification"], "BLUNDER")
+
+        # Assert: a final "done" event
         self.assertEqual(len(done_events), 1)
-        self.assertEqual(done_events[0]["event"], "done")
         self.assertIn("summary", done_events[0])
         self.assertIn("total_blunders", done_events[0]["summary"])
 
@@ -413,6 +430,88 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertIn("e4", log_output)
         self.assertIn(fen_before, log_output)
         self.assertIn("Stockfish process crashed", log_output)
+
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish analyze should not be called"))
+    @patch("backend.api.routes.analyze.StockfishSession", side_effect=RuntimeError("StockfishSession should not be called"))
+    @patch("backend.api.routes.analyze.get_explanation", return_value="Test text. Lesson: Test lesson.")
+    def test_post_analyze_explain_success_no_stockfish(
+        self, mock_get_explanation: MagicMock, mock_session: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """Verifies 200 with explanation_source == 'llm' and no Stockfish call happens."""
+        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        payload = {
+            "fen_before": fen_before,
+            "move": "Qh5",
+            "eval_before": 0.8,
+            "eval_after": -3.5,
+            "best_move": "d2d4",
+            "pv": ["d2d4"],
+            "analysis_stage": 1,
+            "analysis_depth": 15,
+            "player_level": "intermediate",
+        }
+        response = self.client.post("/analyze/explain", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["explanation_source"], "llm")
+        self.assertEqual(data["explanation"], "Test text.")
+        self.assertEqual(data["lesson"], "Test lesson.")
+        mock_get_explanation.assert_called_once()
+        mock_session.assert_not_called()
+        mock_analyze.assert_not_called()
+
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish analyze should not be called"))
+    @patch("backend.api.routes.analyze.StockfishSession", side_effect=RuntimeError("StockfishSession should not be called"))
+    @patch("backend.api.routes.analyze.get_explanation", return_value="Test text. Lesson: Test lesson.")
+    def test_post_analyze_explain_cached_second_request(
+        self, mock_get_explanation: MagicMock, mock_session: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """Verifies a second identical request does not call get_explanation again."""
+        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        payload = {
+            "fen_before": fen_before,
+            "move": "Qh5",
+            "eval_before": 0.8,
+            "eval_after": -3.5,
+            "best_move": "d2d4",
+            "pv": ["d2d4"],
+            "analysis_stage": 1,
+            "analysis_depth": 15,
+            "player_level": "intermediate",
+        }
+        res1 = self.client.post("/analyze/explain", json=payload)
+        self.assertEqual(res1.status_code, 200)
+        self.assertEqual(mock_get_explanation.call_count, 1)
+
+        res2 = self.client.post("/analyze/explain", json=payload)
+        self.assertEqual(res2.status_code, 200)
+        self.assertEqual(mock_get_explanation.call_count, 1)
+
+    @patch("backend.api.routes.analyze.get_explanation", return_value="Test text. Lesson: Test lesson.")
+    def test_post_analyze_explain_rate_limit(self, mock_get_explanation: MagicMock) -> None:
+        """With EXPLAIN_MAX_PER_HOUR patched to 2 and different moves, the 3rd request from same IP returns 429."""
+        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        moves = ["Qh5", "Qf3", "Qe2"]
+
+        with patch("backend.api.routes.analyze.EXPLAIN_MAX_PER_HOUR", 2):
+            for i, mv in enumerate(moves):
+                payload = {
+                    "fen_before": fen_before,
+                    "move": mv,
+                    "eval_before": 0.8,
+                    "eval_after": -3.5,
+                    "best_move": "d2d4",
+                    "pv": ["d2d4"],
+                    "analysis_stage": 1,
+                    "analysis_depth": 15,
+                    "player_level": "intermediate",
+                }
+                res = self.client.post("/analyze/explain", json=payload)
+                if i < 2:
+                    self.assertEqual(res.status_code, 200)
+                else:
+                    self.assertEqual(res.status_code, 429)
+                    self.assertIn("Explanation limit reached", res.json()["detail"])
 
 
 if __name__ == "__main__":

@@ -77,8 +77,7 @@ SACRIFICE_COMPENSATION_THRESHOLD: float = 0.5
 
 # LLM API Settings
 LLM_API_URL: str = os.getenv("LLM_API_URL", "https://api.anthropic.com/v1/messages")
-LLM_MAX_CALLS_PER_GAME: int = 3
-LLM_ONLY_FOR_BLUNDERS: bool = True
+EXPLAIN_MAX_PER_HOUR: int = int(os.getenv("EXPLAIN_MAX_PER_HOUR", "40"))
 
 GEMINI_API_KEY_1: str = os.getenv("GEMINI_API_KEY_1", "").strip().strip('"').strip("'")
 GEMINI_API_KEY_2: str = os.getenv("GEMINI_API_KEY_2", "").strip().strip('"').strip("'")

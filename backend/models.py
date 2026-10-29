@@ -203,6 +203,20 @@ class AnalyzeMoveRequest(BaseModel):
     user_provider: Optional[str] = "gemini"
 
 
+class ExplainMoveRequest(BaseModel):
+    fen_before: str = Field(max_length=100)
+    move: str = Field(max_length=12)
+    eval_before: float
+    eval_after: float
+    best_move: str = Field(default="", max_length=12)
+    pv: List[str] = Field(default_factory=list, max_length=12)  # UCI moves of the best line from the position before the move
+    analysis_stage: int = 1
+    analysis_depth: int = 0
+    player_level: str = "intermediate"
+    api_key: Optional[str] = None
+    user_provider: Optional[str] = "gemini"
+
+
 class AnalyzeGameRequest(BaseModel):
     """Request schema for POST /analyze/game."""
     pgn: str

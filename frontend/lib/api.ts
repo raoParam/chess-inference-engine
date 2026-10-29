@@ -97,7 +97,7 @@ export function getApiBaseUrl(): string {
     }
 
     // Default cloud production backend (Render)
-    return "https://chess-inferential-engine-api.onrender.com";
+    return "https://chess-inference-engine-1.onrender.com";
   }
 
   return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -106,7 +106,8 @@ export function getApiBaseUrl(): string {
 async function requestWithRetry(
   endpoint: string,
   options: RequestInit,
-  retries: number = 2
+  retries: number = 2,
+  timeoutMs: number = 60000
 ): Promise<Response> {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
@@ -115,7 +116,6 @@ async function requestWithRetry(
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const controller = new AbortController();
-      const timeoutMs = attempt === 0 ? 60000 : 90000;
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       const res = await fetch(url, {
@@ -161,18 +161,23 @@ export async function analyzeMove(
   apiKey?: string,
   userProvider: string = "gemini"
 ): Promise<MoveAnalysis> {
-  const res = await requestWithRetry("/analyze/move", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      fen_before: fenBefore,
-      move: move,
-      player_level: playerLevel,
-      use_llm: useLlm,
-      api_key: apiKey,
-      user_provider: userProvider,
-    }),
-  });
+  const res = await requestWithRetry(
+    "/analyze/move",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fen_before: fenBefore,
+        move: move,
+        player_level: playerLevel,
+        use_llm: useLlm,
+        api_key: apiKey,
+        user_provider: userProvider,
+      }),
+    },
+    0,
+    120000
+  );
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({ detail: res.statusText }));
@@ -186,14 +191,19 @@ export async function analyzeFast(
   pgn: string,
   playerLevel: string = "intermediate"
 ): Promise<GameAnalysisResponse> {
-  const res = await requestWithRetry("/analyze/fast", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      pgn: pgn,
-      player_level: playerLevel,
-    }),
-  });
+  const res = await requestWithRetry(
+    "/analyze/fast",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pgn: pgn,
+        player_level: playerLevel,
+      }),
+    },
+    1,
+    60000
+  );
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({ detail: res.statusText }));
@@ -210,17 +220,22 @@ export async function analyzeGame(
   apiKey?: string,
   userProvider: string = "gemini"
 ): Promise<GameAnalysisResponse> {
-  const res = await requestWithRetry("/analyze/game", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      pgn: pgn,
-      player_level: playerLevel,
-      use_llm: useLlm,
-      api_key: apiKey,
-      user_provider: userProvider,
-    }),
-  });
+  const res = await requestWithRetry(
+    "/analyze/game",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pgn: pgn,
+        player_level: playerLevel,
+        use_llm: useLlm,
+        api_key: apiKey,
+        user_provider: userProvider,
+      }),
+    },
+    0,
+    300000
+  );
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({ detail: res.statusText }));

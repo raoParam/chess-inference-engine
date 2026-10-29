@@ -13,10 +13,10 @@ import json
 import logging
 import time
 import uuid
-from typing import Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 import chess
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 logger = logging.getLogger(__name__)
@@ -26,8 +26,7 @@ from backend.config import (
     DEEP_ANALYSIS_MULTIPV,
     DEEP_ANALYSIS_TIME_LIMIT,
     DEFAULT_MOVE_TIME_LIMIT,
-    LLM_MAX_CALLS_PER_GAME,
-    LLM_ONLY_FOR_BLUNDERS,
+    EXPLAIN_MAX_PER_HOUR,
     SCREENING_DEPTH,
     SCREENING_MULTIPV,
     SCREENING_TIME_LIMIT,
@@ -49,6 +48,7 @@ from backend.models import (
     AnalyzeGameRequest,
     AnalyzeMoveRequest,
     ConceptMatchSchema,
+    ExplainMoveRequest,
     GameAnalysisResponse,
     GameAnalysisSummarySchema,
     MoveAnalysisSchema,
@@ -57,6 +57,9 @@ from backend.models import (
 )
 
 router = APIRouter(prefix="/analyze", tags=["analyze"])
+
+_EXPLAIN_RATE_LIMIT: Dict[str, List[float]] = {}
+_EXPLAIN_CACHE: Dict[tuple, MoveAnalysisSchema] = {}
 
 
 def execute_move_analysis_pipeline(
@@ -397,6 +400,100 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
     )
 
 
+@router.post("/explain", response_model=MoveAnalysisSchema)
+def explain_move(
+    request: ExplainMoveRequest,
+    http_request: Request,
+) -> MoveAnalysisSchema:
+    """Explains a move using pre-calculated engine evaluations and optional LLM coaching."""
+    has_user_key = bool(request.api_key and request.api_key.strip())
+
+    # a. Rate limit: if request.api_key is empty, limit by IP
+    if not has_user_key:
+        client_host = http_request.client.host if http_request.client else "127.0.0.1"
+        forwarded = http_request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        ip = forwarded or client_host
+
+        now = time.time()
+        cutoff = now - 3600.0
+        timestamps = [t for t in _EXPLAIN_RATE_LIMIT.get(ip, []) if t > cutoff]
+        if len(timestamps) >= EXPLAIN_MAX_PER_HOUR:
+            _EXPLAIN_RATE_LIMIT[ip] = timestamps
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Explanation limit reached. Add your own API key or try again later.",
+            )
+        timestamps.append(now)
+        _EXPLAIN_RATE_LIMIT[ip] = timestamps
+
+    # b. Cache check
+    cache_provider = request.user_provider if has_user_key else "server"
+    cache_key = (
+        request.fen_before,
+        request.move,
+        round(request.eval_before, 2),
+        round(request.eval_after, 2),
+        request.player_level,
+        cache_provider,
+    )
+
+    if cache_key in _EXPLAIN_CACHE:
+        return _EXPLAIN_CACHE[cache_key]
+
+    # c. StockfishResult instances
+    sf_before = StockfishResult(
+        eval=request.eval_before,
+        best_move=request.best_move,
+        pv=request.pv,
+        depth=request.analysis_depth,
+        mate_in=None,
+    )
+    sf_after = StockfishResult(
+        eval=request.eval_after,
+        best_move="",
+        pv=[],
+        depth=request.analysis_depth,
+        mate_in=None,
+    )
+
+    # d. Compute opening-book flags
+    book_entry = lookup_opening(request.fen_before)
+    is_book = False
+    op_name = None
+    rec_moves = []
+    if book_entry:
+        op_name = book_entry.name
+        rec_moves = book_entry.moves
+        clean_move = request.move.strip()
+        if clean_move in book_entry.moves:
+            is_book = True
+
+    # e. Execute move analysis pipeline
+    result = execute_move_analysis_pipeline(
+        fen_before=request.fen_before,
+        move_input=request.move,
+        player_level=request.player_level,
+        use_llm=True,
+        api_key=request.api_key,
+        user_provider=request.user_provider,
+        depth=request.analysis_depth,
+        analysis_stage=request.analysis_stage,
+        sf_before=sf_before,
+        sf_after=sf_after,
+        opening_name=op_name,
+        opening_book_hit=is_book,
+        book_moves=rec_moves,
+    )
+
+    # f. Store in cache only if explanation_source == "llm"
+    if result.explanation_source == "llm":
+        if len(_EXPLAIN_CACHE) >= 2000:
+            _EXPLAIN_CACHE.clear()
+        _EXPLAIN_CACHE[cache_key] = result
+
+    return result
+
+
 def generate_game_summary(
     moves: List[MoveAnalysisSchema],
     opening_name: Optional[str] = None,
@@ -436,65 +533,33 @@ def generate_game_summary(
     )
 
 
-@router.post("/game", response_model=GameAnalysisResponse)
-def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
-    """Analyzes a complete chess game from PGN via Opening Book Fast Path + Two-Stage Selective Deep Analysis."""
-    route_start_time = time.perf_counter()
-    try:
-        moves_data = parse_pgn(request.pgn)
-    except ValueError as ve:
-        total_time = time.perf_counter() - route_start_time
-        logger.error(f"/analyze/game failed parsing PGN after {total_time:.3f}s: {ve}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid PGN text: {ve}",
-        ) from ve
-
-    if not moves_data:
-        total_time = time.perf_counter() - route_start_time
-        logger.error(f"/analyze/game failed after {total_time:.3f}s: PGN contains no valid moves")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The provided PGN contains no valid moves.",
-        )
-
-    logger.info(
-        f"Starting /analyze/game route for {len(moves_data)} moves "
-        f"(player_level='{request.player_level}', use_llm={request.use_llm})"
-    )
-
-    llm_calls_made = 0
+def iter_game_analysis(
+    request: AnalyzeGameRequest, moves_data: List[Dict]
+) -> Iterator[Dict[str, Any]]:
+    """Shared generator yielding Stage 1, Stage 2 deep moves, and final summary for full game analysis."""
+    start_time = time.perf_counter()
+    logger.info(f"Game analysis started: {len(moves_data)} moves")
 
     try:
         with StockfishSession() as session:
-            # -------------------------------------------------------------------
             # 1. Collect all position FENs in chronological order: P0, P1, ..., PN
-            # -------------------------------------------------------------------
             fens: List[str] = [moves_data[0]["fen_before"]] + [m["fen_after"] for m in moves_data]
 
-            # -------------------------------------------------------------------
             # 2. Stage 1 Position Screening with Local Opening Book Fast Path
-            # -------------------------------------------------------------------
+            t0_stage1 = time.perf_counter()
             stage1_position_results: List[StockfishResult] = []
             book_hits: Dict[int, OpeningBookEntry] = {}
             game_opening_name: Optional[str] = None
             game_opening_eco: Optional[str] = None
 
             for idx, fen in enumerate(fens):
-                move_label = f"move {idx}" if idx > 0 else "initial position"
                 entry = lookup_opening(fen)
                 if entry is not None:
-                    # Opening Book Hit: bypass Stockfish screening!
                     book_hits[idx] = entry
                     if entry.name != "Starting Position":
                         game_opening_name = entry.name
                         game_opening_eco = entry.eco
-
                     top_move = entry.moves[0] if entry.moves else ""
-                    logger.info(
-                        f"Stage 1 screening: Position {idx}/{len(fens) - 1} ({move_label}) "
-                        f"matched opening book '{entry.name}'"
-                    )
                     stage1_position_results.append(
                         StockfishResult(
                             eval=0.1,
@@ -505,22 +570,6 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         )
                     )
                 else:
-                    # Check cache status prior to analyze call
-                    try:
-                        b = chess.Board(fen)
-                        cache_key = (b.epd(), SCREENING_DEPTH, SCREENING_MULTIPV)
-                    except Exception:
-                        cache_key = (fen, SCREENING_DEPTH, SCREENING_MULTIPV)
-
-                    is_cache_hit = cache_key in session._cache
-                    cache_status = "CACHE HIT" if is_cache_hit else "CACHE MISS"
-
-                    # Book Miss: Run Stage 1 Stockfish screening
-                    logger.info(
-                        f"Stage 1 screening: Starting analysis for position {idx}/{len(fens) - 1} "
-                        f"({move_label}, depth={SCREENING_DEPTH}) | FEN: {fen} | {cache_status} | cache_key: {cache_key}"
-                    )
-                    t0_stage1 = time.perf_counter()
                     res = analyze(
                         fen,
                         depth=SCREENING_DEPTH,
@@ -528,16 +577,14 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                         time_limit=SCREENING_TIME_LIMIT,
                         session=session,
                     )
-                    elapsed_stage1 = time.perf_counter() - t0_stage1
-                    logger.info(
-                        f"Stage 1 screening: Completed position {idx}/{len(fens) - 1} "
-                        f"({move_label}) in {elapsed_stage1:.3f}s (eval={res.eval}, best_move='{res.best_move}')"
-                    )
                     stage1_position_results.append(res)
 
-            # -------------------------------------------------------------------
+            stage1_secs = time.perf_counter() - t0_stage1
+            logger.info(
+                f"Stage 1 done: {len(fens)} positions, {len(book_hits)} book hits, {stage1_secs:.1f}s"
+            )
+
             # 3. Assemble Preliminary Move Analyses
-            # -------------------------------------------------------------------
             stage1_moves: List[MoveAnalysisSchema] = []
             for i, move_info in enumerate(moves_data):
                 before_result = stage1_position_results[i]
@@ -559,8 +606,6 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                     move_input=move_info["san"],
                     player_level=request.player_level,
                     use_llm=False,
-                    api_key=request.api_key,
-                    user_provider=request.user_provider,
                     depth=0 if is_book else SCREENING_DEPTH,
                     multipv=SCREENING_MULTIPV,
                     time_limit=SCREENING_TIME_LIMIT,
@@ -574,127 +619,128 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
                 )
                 stage1_moves.append(move_analysis)
 
-            # -------------------------------------------------------------------
-            # 4. Candidate Selection for Stage 2
-            # -------------------------------------------------------------------
-            candidate_indices = set(select_deep_analysis_candidates(stage1_moves))
-            logger.info(
-                f"Stage 2 candidate selection: Selected {len(candidate_indices)} candidate move(s) "
-                f"for deep analysis (indices: {sorted(list(candidate_indices))})"
+            # Emission: Stage 1 moves in order
+            for i in range(len(stage1_moves)):
+                yield {"type": "move", "index": i, "stage": 1, "move": stage1_moves[i]}
+
+            # 4. Candidate Selection for Stage 2 (sorted by absolute eval_delta descending)
+            candidate_raw = select_deep_analysis_candidates(stage1_moves)
+            candidate_indices = sorted(
+                set(candidate_raw),
+                key=lambda idx: abs(stage1_moves[idx].eval_delta),
+                reverse=True,
             )
 
-            # -------------------------------------------------------------------
-            # 5. Stage 2: Selective Deep Analysis (depth=20, multipv=3) ONLY for candidates
-            # -------------------------------------------------------------------
+            # 5. Stage 2: Selective Deep Analysis for candidates
+            t0_stage2 = time.perf_counter()
             final_moves: List[MoveAnalysisSchema] = list(stage1_moves)
 
-            for i in range(len(moves_data)):
+            for i in candidate_indices:
                 move_info = moves_data[i]
-                if i in candidate_indices:
-                    # Authoritative deep re-evaluation of candidate move positions
-                    logger.info(
-                        f"Stage 2 deep analysis: Starting deep analysis for move {i + 1}/{len(moves_data)} "
-                        f"({move_info['san']}, depth={DEEP_ANALYSIS_DEPTH}, limit={DEEP_ANALYSIS_TIME_LIMIT}s)..."
-                    )
-                    t0_deep = time.perf_counter()
-                    deep_before = analyze(
-                        move_info["fen_before"],
-                        depth=DEEP_ANALYSIS_DEPTH,
-                        multipv=DEEP_ANALYSIS_MULTIPV,
-                        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                        session=session,
-                    )
+                deep_before = analyze(
+                    move_info["fen_before"],
+                    depth=DEEP_ANALYSIS_DEPTH,
+                    multipv=DEEP_ANALYSIS_MULTIPV,
+                    time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                    session=session,
+                )
+                deep_after = analyze(
+                    move_info["fen_after"],
+                    depth=DEEP_ANALYSIS_DEPTH,
+                    multipv=DEEP_ANALYSIS_MULTIPV,
+                    time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                    session=session,
+                )
+                deep_analysis = execute_move_analysis_pipeline(
+                    fen_before=move_info["fen_before"],
+                    move_input=move_info["san"],
+                    player_level=request.player_level,
+                    use_llm=False,
+                    depth=DEEP_ANALYSIS_DEPTH,
+                    multipv=DEEP_ANALYSIS_MULTIPV,
+                    time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                    session=session,
+                    sf_before=deep_before,
+                    sf_after=deep_after,
+                    analysis_stage=2,
+                    opening_name=stage1_moves[i].opening_name,
+                    opening_book_hit=stage1_moves[i].opening_book_hit,
+                    book_moves=stage1_moves[i].book_moves,
+                )
+                final_moves[i] = deep_analysis
+                yield {"type": "move", "index": i, "stage": 2, "move": deep_analysis}
 
-                    deep_after = analyze(
-                        move_info["fen_after"],
-                        depth=DEEP_ANALYSIS_DEPTH,
-                        multipv=DEEP_ANALYSIS_MULTIPV,
-                        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                        session=session,
-                    )
+            stage2_secs = time.perf_counter() - t0_stage2
+            logger.info(
+                f"Stage 2 done: {len(candidate_indices)} deep moves, {stage2_secs:.1f}s"
+            )
 
-                    allow_llm = request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME)
-                    deep_analysis = execute_move_analysis_pipeline(
-                        fen_before=move_info["fen_before"],
-                        move_input=move_info["san"],
-                        player_level=request.player_level,
-                        use_llm=allow_llm,
-                        api_key=request.api_key,
-                        user_provider=request.user_provider,
-                        depth=DEEP_ANALYSIS_DEPTH,
-                        multipv=DEEP_ANALYSIS_MULTIPV,
-                        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                        session=session,
-                        sf_before=deep_before,
-                        sf_after=deep_after,
-                        analysis_stage=2,
-                        opening_name=stage1_moves[i].opening_name,
-                        opening_book_hit=stage1_moves[i].opening_book_hit,
-                        book_moves=stage1_moves[i].book_moves,
-                    )
+            # 6. Final Summary and Done Event
+            summary = generate_game_summary(
+                final_moves,
+                opening_name=game_opening_name,
+                opening_eco=game_opening_eco,
+            )
+            total_time = time.perf_counter() - start_time
+            logger.info(f"Game analysis finished in {total_time:.1f}s")
 
-                    if deep_analysis.explanation_source == "llm":
-                        llm_calls_made += 1
+            yield {
+                "type": "done",
+                "moves": final_moves,
+                "summary": summary,
+                "opening_name": game_opening_name,
+                "opening_eco": game_opening_eco,
+            }
+    finally:
+        gc.collect()
 
-                    final_moves[i] = deep_analysis
-                    elapsed_deep = time.perf_counter() - t0_deep
-                    logger.info(
-                        f"Stage 2 deep analysis: Completed deep analysis for move {i + 1}/{len(moves_data)} "
-                        f"({move_info['san']}) in {elapsed_deep:.3f}s "
-                        f"(classification={deep_analysis.classification}, eval_delta={deep_analysis.eval_delta})"
-                    )
-                else:
-                    # Non-candidate moves retain Stage 1 results, optionally invoking LLM if requested
-                    is_eligible_for_llm = (not LLM_ONLY_FOR_BLUNDERS) or (final_moves[i].classification in ("BLUNDER", "MISTAKE"))
-                    if request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME) and is_eligible_for_llm:
-                        allow_llm = True
-                        updated_move = execute_move_analysis_pipeline(
-                            fen_before=move_info["fen_before"],
-                            move_input=move_info["san"],
-                            player_level=request.player_level,
-                            use_llm=allow_llm,
-                            api_key=request.api_key,
-                            user_provider=request.user_provider,
-                            depth=SCREENING_DEPTH,
-                            multipv=SCREENING_MULTIPV,
-                            time_limit=SCREENING_TIME_LIMIT,
-                            session=session,
-                            sf_before=stage1_position_results[i],
-                            sf_after=stage1_position_results[i + 1],
-                            analysis_stage=1,
-                            opening_name=stage1_moves[i].opening_name,
-                            opening_book_hit=stage1_moves[i].opening_book_hit,
-                            book_moves=stage1_moves[i].book_moves,
-                        )
-                        if updated_move.explanation_source == "llm":
-                            llm_calls_made += 1
-                        final_moves[i] = updated_move
 
+@router.post("/game", response_model=GameAnalysisResponse)
+def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
+    """Analyzes a complete chess game from PGN via Opening Book Fast Path + Two-Stage Selective Deep Analysis."""
+    try:
+        moves_data = parse_pgn(request.pgn)
+    except ValueError as ve:
+        logger.error(f"/analyze/game failed parsing PGN: {ve}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid PGN text: {ve}",
+        ) from ve
+
+    if not moves_data:
+        logger.error("/analyze/game failed: PGN contains no valid moves")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The provided PGN contains no valid moves.",
+        )
+
+    try:
+        final = None
+        for event in iter_game_analysis(request, moves_data):
+            if event["type"] == "done":
+                final = event
+
+        if final is None:
+            raise RuntimeError("Analysis finished without a 'done' event.")
+
+        return GameAnalysisResponse(
+            game_id=uuid.uuid4().hex[:8],
+            moves=final["moves"],
+            summary=final["summary"],
+            opening_name=final.get("opening_name"),
+            opening_eco=final.get("opening_eco"),
+        )
     except FileNotFoundError as fnfe:
-        total_time = time.perf_counter() - route_start_time
-        logger.error(f"/analyze/game failed after {total_time:.3f}s: Stockfish engine binary not found: {fnfe}")
+        logger.error(f"/analyze/game failed: Stockfish engine binary not found: {fnfe}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Stockfish chess engine binary is not configured or unavailable on the server.",
         ) from fnfe
-    except Exception as exc:
-        total_time = time.perf_counter() - route_start_time
-        logger.error(f"/analyze/game failed after {total_time:.3f}s: {exc}", exc_info=True)
+    except HTTPException:
         raise
-    finally:
-        gc.collect()
-
-    summary = generate_game_summary(final_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
-    total_time = time.perf_counter() - route_start_time
-    logger.info(f"Finished /analyze/game successfully for {len(moves_data)} moves in {total_time:.3f}s")
-
-    return GameAnalysisResponse(
-        game_id=uuid.uuid4().hex[:8],
-        moves=final_moves,
-        summary=summary,
-        opening_name=game_opening_name,
-        opening_eco=game_opening_eco,
-    )
+    except Exception as exc:
+        logger.error(f"/analyze/game failed: {exc}", exc_info=True)
+        raise
 
 
 @router.post("/game/stream")
@@ -714,175 +760,31 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
             detail="The provided PGN contains no valid moves.",
         )
 
-    def event_generator():
-        llm_calls_made = 0
+    def gen():
         try:
-            with StockfishSession() as session:
-                # 1. Collect all position FENs in chronological order: P0, P1, ..., PN
-                fens: List[str] = [moves_data[0]["fen_before"]] + [m["fen_after"] for m in moves_data]
-
-                # 2. Stage 1 Position Screening with Local Opening Book Fast Path
-                stage1_position_results: List[StockfishResult] = []
-                book_hits: Dict[int, OpeningBookEntry] = {}
-                game_opening_name: Optional[str] = None
-                game_opening_eco: Optional[str] = None
-
-                for idx, fen in enumerate(fens):
-                    entry = lookup_opening(fen)
-                    if entry is not None:
-                        book_hits[idx] = entry
-                        if entry.name != "Starting Position":
-                            game_opening_name = entry.name
-                            game_opening_eco = entry.eco
-
-                        top_move = entry.moves[0] if entry.moves else ""
-                        stage1_position_results.append(
-                            StockfishResult(
-                                eval=0.1,
-                                best_move=top_move,
-                                pv=entry.moves,
-                                depth=0,
-                                mate_in=None,
-                            )
-                        )
-                    else:
-                        res = analyze(
-                            fen,
-                            depth=SCREENING_DEPTH,
-                            multipv=SCREENING_MULTIPV,
-                            time_limit=SCREENING_TIME_LIMIT,
-                            session=session,
-                        )
-                        stage1_position_results.append(res)
-
-                # 3. Assemble Preliminary Move Analyses
-                stage1_moves: List[MoveAnalysisSchema] = []
-                for i, move_info in enumerate(moves_data):
-                    before_result = stage1_position_results[i]
-                    after_result = stage1_position_results[i + 1]
-
-                    is_book = False
-                    op_name = None
-                    book_moves = []
-
-                    if i in book_hits:
-                        entry = book_hits[i]
-                        op_name = entry.name
-                        book_moves = entry.moves
-                        if move_info["san"] in entry.moves or move_info["uci"] in entry.moves or (i + 1 in book_hits):
-                            is_book = True
-
-                    move_analysis = execute_move_analysis_pipeline(
-                        fen_before=move_info["fen_before"],
-                        move_input=move_info["san"],
-                        player_level=request.player_level,
-                        use_llm=False,
-                        api_key=request.api_key,
-                        user_provider=request.user_provider,
-                        depth=0 if is_book else SCREENING_DEPTH,
-                        multipv=SCREENING_MULTIPV,
-                        time_limit=SCREENING_TIME_LIMIT,
-                        session=session,
-                        sf_before=before_result,
-                        sf_after=after_result,
-                        analysis_stage=1,
-                        opening_name=op_name,
-                        opening_book_hit=is_book,
-                        book_moves=book_moves,
-                    )
-                    stage1_moves.append(move_analysis)
-
-                # 4. Candidate Selection for Stage 2
-                candidate_indices = set(select_deep_analysis_candidates(stage1_moves))
-
-                # 5. Stage 2: Selective Deep Analysis ONLY for candidates & yield SSE events
-                final_moves: List[MoveAnalysisSchema] = []
-
-                for i in range(len(moves_data)):
-                    move_info = moves_data[i]
-                    if i in candidate_indices:
-                        deep_before = analyze(
-                            move_info["fen_before"],
-                            depth=DEEP_ANALYSIS_DEPTH,
-                            multipv=DEEP_ANALYSIS_MULTIPV,
-                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                            session=session,
-                        )
-
-                        deep_after = analyze(
-                            move_info["fen_after"],
-                            depth=DEEP_ANALYSIS_DEPTH,
-                            multipv=DEEP_ANALYSIS_MULTIPV,
-                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                            session=session,
-                        )
-
-                        allow_llm = request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME)
-                        deep_analysis = execute_move_analysis_pipeline(
-                            fen_before=move_info["fen_before"],
-                            move_input=move_info["san"],
-                            player_level=request.player_level,
-                            use_llm=allow_llm,
-                            api_key=request.api_key,
-                            user_provider=request.user_provider,
-                            depth=DEEP_ANALYSIS_DEPTH,
-                            multipv=DEEP_ANALYSIS_MULTIPV,
-                            time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-                            session=session,
-                            sf_before=deep_before,
-                            sf_after=deep_after,
-                            analysis_stage=2,
-                            opening_name=stage1_moves[i].opening_name,
-                            opening_book_hit=stage1_moves[i].opening_book_hit,
-                            book_moves=stage1_moves[i].book_moves,
-                        )
-
-                        if deep_analysis.explanation_source == "llm":
-                            llm_calls_made += 1
-
-                        final_moves.append(deep_analysis)
-                        move_dict = deep_analysis.model_dump() if hasattr(deep_analysis, "model_dump") else deep_analysis.dict()
-                        yield f"data: {json.dumps(move_dict)}\n\n"
-                    else:
-                        current_move = stage1_moves[i]
-                        is_eligible_for_llm = (not LLM_ONLY_FOR_BLUNDERS) or (current_move.classification in ("BLUNDER", "MISTAKE"))
-                        if request.use_llm and (llm_calls_made < LLM_MAX_CALLS_PER_GAME) and is_eligible_for_llm:
-                            allow_llm = True
-                            updated_move = execute_move_analysis_pipeline(
-                                fen_before=move_info["fen_before"],
-                                move_input=move_info["san"],
-                                player_level=request.player_level,
-                                use_llm=allow_llm,
-                                api_key=request.api_key,
-                                user_provider=request.user_provider,
-                                depth=SCREENING_DEPTH,
-                                multipv=SCREENING_MULTIPV,
-                                time_limit=SCREENING_TIME_LIMIT,
-                                session=session,
-                                sf_before=stage1_position_results[i],
-                                sf_after=stage1_position_results[i + 1],
-                                analysis_stage=1,
-                                opening_name=stage1_moves[i].opening_name,
-                                opening_book_hit=stage1_moves[i].opening_book_hit,
-                                book_moves=stage1_moves[i].book_moves,
-                            )
-                            if updated_move.explanation_source == "llm":
-                                llm_calls_made += 1
-                            current_move = updated_move
-
-                        final_moves.append(current_move)
-                        move_dict = current_move.model_dump() if hasattr(current_move, "model_dump") else current_move.dict()
-                        yield f"data: {json.dumps(move_dict)}\n\n"
-
-                # 6. Final event: game summary
-                summary = generate_game_summary(final_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
-                summary_dict = summary.model_dump() if hasattr(summary, "model_dump") else summary.dict()
-                yield f"data: {json.dumps({'event': 'done', 'summary': summary_dict})}\n\n"
-
+            for event in iter_game_analysis(request, moves_data):
+                if event["type"] == "move":
+                    data = {
+                        "type": "move",
+                        "index": event["index"],
+                        "stage": event["stage"],
+                        "move": event["move"].model_dump(),
+                    }
+                    yield "data: " + json.dumps(data) + "\n\n"
+                elif event["type"] == "done":
+                    data = {
+                        "type": "done",
+                        "summary": event["summary"].model_dump(),
+                        "opening_name": event.get("opening_name"),
+                        "opening_eco": event.get("opening_eco"),
+                    }
+                    yield "data: " + json.dumps(data) + "\n\n"
         except Exception as exc:
             logger.error("Error during streaming game analysis: %s", exc, exc_info=True)
-            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
-        finally:
-            gc.collect()
+            yield "data: " + json.dumps({"type": "error", "message": "Analysis failed"}) + "\n\n"
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
