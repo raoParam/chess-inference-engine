@@ -2,6 +2,9 @@
  * API Client for Chess Inferential Engine
  */
 
+import type { EngineEval } from "@/lib/engine/stockfishEngine";
+import type { PositionEval } from "@/lib/engine/gameAnalysis";
+
 export interface PositionDelta {
   move_uci: string;
   move_san: string;
@@ -175,6 +178,42 @@ async function requestWithRetry(
   throw lastError || new Error("Failed to communicate with analysis server");
 }
 
+export function toClientPosition(e: EngineEval, stage: 1 | 2) {
+  return {
+    fen: e.fen, depth: e.depth, cp: e.cp, mate: e.mate, best_move: e.bestMove, pv: e.pv.slice(0, 20),
+    lines: e.lines.slice(0, 5).map((l) => ({ multipv: l.multipv, depth: l.depth, cp: l.cp, mate: l.mate, pv: l.pv.slice(0, 20) })),
+    stage,
+  };
+}
+
+export async function analyzeGameWithEvals(pgn: string, playerLevel: string, positions: PositionEval[]): Promise<GameAnalysisResponse> {
+  const res = await requestWithRetry(
+    "/analyze/game/evals",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pgn,
+        player_level: playerLevel,
+        positions: positions.map((p) => toClientPosition(p, p.stage)),
+      }),
+    },
+    1,
+    30000
+  );
+
+  if (!res.ok) {
+    let detail = "Failed to analyze game with evals";
+    try {
+      const data = await res.json();
+      detail = data.detail || detail;
+    } catch {}
+    throw new Error(detail);
+  }
+
+  return res.json();
+}
+
 export async function analyzeMove(
   fenBefore: string,
   move: string,
@@ -183,7 +222,8 @@ export async function analyzeMove(
   apiKey?: string,
   userProvider?: string,
   tier?: "quick" | "deep",
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  clientEvals?: { before: ReturnType<typeof toClientPosition>; after: ReturnType<typeof toClientPosition> }
 ): Promise<MoveAnalysis>;
 export async function analyzeMove(
   fenBefore: string,
@@ -209,7 +249,8 @@ export async function analyzeMove(
   apiKeyOrSignal?: string | AbortSignal,
   userProvider: string = "gemini",
   tierOrSignal: "quick" | "deep" | AbortSignal = "deep",
-  maybeSignal?: AbortSignal
+  maybeSignal?: AbortSignal,
+  clientEvals?: { before: ReturnType<typeof toClientPosition>; after: ReturnType<typeof toClientPosition> }
 ): Promise<MoveAnalysis> {
   let apiKey: string | undefined = undefined;
   let signal: AbortSignal | undefined = undefined;
@@ -231,21 +272,28 @@ export async function analyzeMove(
     signal = maybeSignal;
   }
 
+  const payload: Record<string, unknown> = {
+    fen_before: fenBefore,
+    move: move,
+    player_level: playerLevel,
+    use_llm: useLlm,
+    api_key: apiKey,
+    user_provider: userProvider,
+    tier: tier,
+  };
+
+  if (clientEvals) {
+    payload.eval_before = clientEvals.before;
+    payload.eval_after = clientEvals.after;
+  }
+
   const res = await requestWithRetry(
     "/analyze/move",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal,
-      body: JSON.stringify({
-        fen_before: fenBefore,
-        move: move,
-        player_level: playerLevel,
-        use_llm: useLlm,
-        api_key: apiKey,
-        user_provider: userProvider,
-        tier: tier,
-      }),
+      body: JSON.stringify(payload),
     },
     0,
     120000

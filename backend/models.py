@@ -8,7 +8,7 @@ Layer 3 (Classification), Layer 4 (Explanation), and the API layer.
 
 from dataclasses import dataclass, field
 from typing import Dict, List, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ==========================================
@@ -195,6 +195,39 @@ class GameAnalysisSummarySchema(BaseModel):
     opening_eco: Optional[str] = None
 
 
+class ClientLine(BaseModel):
+    multipv: int = 1
+    depth: int = 0
+    cp: Optional[int] = None        # centipawns, White's point of view
+    mate: Optional[int] = None      # positive = White mates
+    pv: List[str] = Field(default_factory=list, max_length=20)   # UCI moves
+
+    @field_validator("cp")
+    @classmethod
+    def clamp_cp(cls, v: Optional[int]) -> Optional[int]:
+        if v is not None:
+            return max(-10000, min(10000, v))
+        return v
+
+
+class ClientPositionEval(BaseModel):
+    fen: str
+    depth: int = 0
+    cp: Optional[int] = None
+    mate: Optional[int] = None
+    best_move: str = ""             # UCI
+    pv: List[str] = Field(default_factory=list, max_length=20)
+    lines: List[ClientLine] = Field(default_factory=list, max_length=5)
+    stage: int = 1
+
+    @field_validator("cp")
+    @classmethod
+    def clamp_cp(cls, v: Optional[int]) -> Optional[int]:
+        if v is not None:
+            return max(-10000, min(10000, v))
+        return v
+
+
 class AnalyzeMoveRequest(BaseModel):
     """Request schema for POST /analyze/move."""
     fen_before: str
@@ -204,6 +237,8 @@ class AnalyzeMoveRequest(BaseModel):
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
     tier: Literal["quick", "deep"] = "deep"
+    eval_before: Optional[ClientPositionEval] = None
+    eval_after: Optional[ClientPositionEval] = None
 
 
 class ExplainMoveRequest(BaseModel):
@@ -227,6 +262,12 @@ class AnalyzeGameRequest(BaseModel):
     use_llm: bool = False
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
+
+
+class AnalyzeGameEvalsRequest(BaseModel):
+    pgn: str
+    player_level: str = "intermediate"
+    positions: List[ClientPositionEval] = Field(..., max_length=700)
 
 
 

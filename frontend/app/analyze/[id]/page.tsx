@@ -8,7 +8,8 @@ import MoveList from "@/components/MoveList";
 import MoveStrip from "@/components/MoveStrip";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
-import { GameAnalysisResponse, MoveAnalysis, analyzeMove } from "@/lib/api";
+import { GameAnalysisResponse, MoveAnalysis, analyzeMove, toClientPosition } from "@/lib/api";
+import { getSharedEngine } from "@/lib/engine/shared";
 import { useGameAnalysis } from "@/lib/useGameAnalysis";
 
 const DEFAULT_SAMPLE_ANALYSIS: GameAnalysisResponse = {
@@ -253,13 +254,14 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const userProvider: string = meta?.userProvider || "gemini";
   const streamPgn: string | null = meta?.isFast && meta?.pgn ? meta.pgn : null;
 
-  const { moves, summary, status, explainState, requestExplanation } = useGameAnalysis({
+  const { moves, summary, status, scan, explainState, requestExplanation } = useGameAnalysis({
     initial,
     pgn: streamPgn,
     playerLevel,
     useLlm,
     apiKey: apiKey || undefined,
     userProvider,
+    engineMode: "browser",
   });
 
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number>(() => {
@@ -379,6 +381,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   useEffect(() => () => { exploreAbortRef.current?.abort(); }, []);
 
   const exitExploreMode = useCallback(() => {
+    getSharedEngine().stop();
     exploreReqRef.current++;
     exploreAbortRef.current?.abort();
     setExploreLoading(null);
@@ -418,20 +421,36 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         const ctrl = new AbortController();
         exploreAbortRef.current = ctrl;
         setExploreLoading("quick");
-        analyzeMove(currentFen, move.san, playerLevel, false, undefined, userProvider, "quick", ctrl.signal)
-          .then((quick) => {
+        const engine = getSharedEngine();
+        engine.stop();
+        const run = async (ms: number, stage: 1 | 2) => {
+          const before = await engine.analyze(currentFen, { movetimeMs: ms });
+          if (id !== exploreReqRef.current) return;
+          const after = await engine.analyze(newFen, { movetimeMs: ms });
+          if (id !== exploreReqRef.current) return;
+          const res = await analyzeMove(currentFen, move.san, playerLevel, stage === 2 ? useLlm : false, apiKey || undefined, userProvider, "deep", ctrl.signal,
+            { before: toClientPosition(before, stage), after: toClientPosition(after, stage) });
+          if (id !== exploreReqRef.current) return;
+          setExploreResult(res);
+        };
+        run(400, 1)
+          .then(() => { if (id === exploreReqRef.current) setExploreLoading("deep"); return run(1500, 2); })
+          .catch(() => {
             if (id !== exploreReqRef.current) return;
-            setExploreResult(quick);
-            setExploreLoading("deep");
-            return analyzeMove(currentFen, move.san, playerLevel, useLlm, apiKey || undefined, userProvider, "deep", ctrl.signal).then((deep) => {
-              if (id !== exploreReqRef.current) return;
-              setExploreResult(deep);
-            });
+            setExploreLoading("quick");
+            return analyzeMove(currentFen, move.san, playerLevel, false, undefined, userProvider, "quick", ctrl.signal)
+              .then((quick) => {
+                if (id !== exploreReqRef.current) return;
+                setExploreResult(quick);
+                setExploreLoading("deep");
+                return analyzeMove(currentFen, move.san, playerLevel, useLlm, apiKey || undefined, userProvider, "deep", ctrl.signal).then((deep) => {
+                  if (id !== exploreReqRef.current) return;
+                  setExploreResult(deep);
+                });
+              })
+              .catch(() => {});
           })
-          .catch(() => {})
-          .finally(() => {
-            if (id === exploreReqRef.current) setExploreLoading(null);
-          });
+          .finally(() => { if (id === exploreReqRef.current) setExploreLoading(null); });
 
         return true;
       } catch {
@@ -507,7 +526,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               {status === "streaming" && (
                 <span className="flex items-center gap-1.5 text-[11px] text-[#a8a6a2]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#81b64c] animate-pulse" />
-                  Deepening analysis {moves.filter((m) => (m.analysis_stage ?? 0) >= 2 || m.eval_source === "book").length}/{moves.length}
+                  {scan
+                    ? `Scanning ${scan.done}/${scan.total} (pass ${scan.phase})`
+                    : `Deepening analysis ${moves.filter((m) => (m.analysis_stage ?? 0) >= 2 || m.eval_source === "book").length}/${moves.length}`}
                 </span>
               )}
             </div>

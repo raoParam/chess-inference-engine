@@ -6,9 +6,18 @@ import {
   GameAnalysisResponse,
   GameAnalysisSummary,
   MoveAnalysis,
+  analyzeGameWithEvals,
   explainMove,
   streamGame,
 } from "@/lib/api";
+import { StockfishEngine } from "@/lib/engine/stockfishEngine";
+import {
+  parsePgn,
+  scanGame,
+  FAST_PRESET,
+  PositionEval,
+  ScanProgress,
+} from "@/lib/engine/gameAnalysis";
 
 export type StreamStatus = "idle" | "streaming" | "done" | "error";
 export type ExplainState = "loading" | "done" | "failed";
@@ -26,6 +35,7 @@ interface Options {
   useLlm: boolean;
   apiKey?: string;
   userProvider?: string;
+  engineMode?: "browser" | "server";
 }
 
 const AUTO_EXPLAIN_MAX = 80;
@@ -52,11 +62,12 @@ function fenBefore(moves: MoveAnalysis[], index: number): string | null {
 }
 
 export function useGameAnalysis(opts: Options) {
-  const { initial, pgn, playerLevel, useLlm, apiKey, userProvider } = opts;
+  const { initial, pgn, playerLevel, useLlm, apiKey, userProvider, engineMode = "browser" } = opts;
 
   const [rawMoves, setRawMoves] = useState<MoveAnalysis[]>(initial.moves);
   const [summary, setSummary] = useState<GameAnalysisSummary>(initial.summary);
   const [status, setStatus] = useState<StreamStatus>("idle");
+  const [scan, setScan] = useState<ScanProgress | null>(null);
   const [explanations, setExplanations] = useState<Record<number, Explanation>>({});
   const [explainState, setExplainState] = useState<Record<number, ExplainState>>({});
 
@@ -70,6 +81,7 @@ export function useGameAnalysis(opts: Options) {
   const statusRef = useRef<StreamStatus>("idle");
   statusRef.current = status;
   const runIdRef = useRef(0);
+  const postSeqRef = useRef<number>(0);
 
   // Merge LLM explanations on top of engine data. Keeps them safe from stream updates.
   const moves = useMemo(
@@ -93,7 +105,7 @@ export function useGameAnalysis(opts: Options) {
     if (!move) return true;
     if (explanationsRef.current[index]) return true;
     if (inFlightRef.current.has(index)) return true;
-    const isFinal = !!move.eval_source && move.eval_source !== "local";
+    const isFinal = !!move.eval_source && move.eval_source !== "local" && (move.eval_source !== "client" || statusRef.current === "done");
     if (!isFinal && statusRef.current !== "done") return true; // not ready yet, not a failure
     const fen = fenBefore(list, index);
     if (!fen) return false;
@@ -153,15 +165,9 @@ export function useGameAnalysis(opts: Options) {
     [requestExplanation]
   );
 
-  // Stream the game. Runs once per pgn.
-  useEffect(() => {
-    if (!pgn) return;
-    const runId = ++runIdRef.current;
-    const controller = new AbortController();
-    setStatus("streaming");
-
+  const runServer = (runId: number, controller: AbortController) => {
     streamGame(
-      pgn,
+      pgn as string,
       optsRef.current.playerLevel,
       (e) => {
         if (runId !== runIdRef.current) return;
@@ -185,17 +191,66 @@ export function useGameAnalysis(opts: Options) {
     ).catch(() => {
       if (runId === runIdRef.current) setStatus((s) => (s === "done" ? s : "error"));
     });
+  };
+
+  const runBrowser = async (runId: number, cancel: { cancelled: boolean }, controller: AbortController) => {
+    const engine = new StockfishEngine("lite", 16);
+    try {
+      const parsed = parsePgn(pgn as string);
+      const post = async (evals: PositionEval[]) => {
+        const seq = ++postSeqRef.current;
+        const res = await analyzeGameWithEvals(pgn as string, optsRef.current.playerLevel, evals);
+        if (runId !== runIdRef.current || seq < postSeqRef.current) return null;
+        setRawMoves(res.moves);
+        setSummary(res.summary);
+        return res;
+      };
+      const finalEvals = await scanGame(
+        engine, parsed.fens, FAST_PRESET,
+        (p) => { if (runId === runIdRef.current) setScan(p); },
+        cancel,
+        (e1) => { void post(e1).catch(() => undefined); }
+      );
+      const res = await post(finalEvals);
+      if (res && runId === runIdRef.current) {
+        setScan(null);
+        setStatus("done");
+        void autoExplain(res.moves, runId);
+      }
+    } catch {
+      if (cancel.cancelled || runId !== runIdRef.current) return;
+      setScan(null);
+      runServer(runId, controller); // fallback: old server-side stream
+    } finally {
+      engine.terminate();
+    }
+  };
+
+  // Analyze the game. Runs once per pgn or engineMode.
+  useEffect(() => {
+    if (!pgn) return;
+    const runId = ++runIdRef.current;
+    const controller = new AbortController();
+    const cancel = { cancelled: false };
+    setStatus("streaming");
+
+    if (engineMode === "server") {
+      runServer(runId, controller);
+    } else {
+      void runBrowser(runId, cancel, controller);
+    }
 
     return () => {
+      cancel.cancelled = true;
       controller.abort();
       runIdRef.current++;
     };
-  }, [pgn, autoExplain]);
+  }, [pgn, engineMode, autoExplain]);
 
   useEffect(() => {
     if (pgn || !optsRef.current.useLlm || initial.game_id === "sample-game") return;
     void autoExplain(rawMovesRef.current, runIdRef.current);
   }, []);
 
-  return { moves, summary, status, explainState, requestExplanation };
+  return { moves, summary, status, scan, explainState, requestExplanation };
 }

@@ -798,6 +798,174 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertTrue(first_move["opening_book_hit"])
         self.assertEqual(first_move["explanation_source"], "book")
 
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish analyze should not be called"))
+    @patch("backend.api.routes.analyze.get_cloud_eval", side_effect=RuntimeError("get_cloud_eval should not be called"))
+    def test_post_analyze_game_evals_opera_game_success(
+        self, mock_cloud: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """Opera Game with client-provided evaluations returns 200, 33 moves, every eval_source 'client', no LLM."""
+        import io
+        import chess.pgn
+
+        opera_pgn = (
+            "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 "
+            "7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 "
+            "12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 "
+            "16. Qb8+ Nxb8 17. Rd8#"
+        )
+
+        game = chess.pgn.read_game(io.StringIO(opera_pgn))
+        assert game is not None
+        board = game.board()
+        fens = [board.fen()]
+        for move in game.mainline_moves():
+            board.push(move)
+            fens.append(board.fen())
+
+        self.assertEqual(len(fens), 34)
+
+        positions = []
+        for i, fen in enumerate(fens):
+            cp_val = 10000 if i == len(fens) - 1 else 30
+            positions.append({
+                "fen": fen,
+                "depth": 15,
+                "cp": cp_val,
+                "mate": None,
+                "best_move": "",
+                "pv": [],
+                "stage": 1,
+            })
+
+        payload = {
+            "pgn": opera_pgn,
+            "player_level": "intermediate",
+            "positions": positions,
+        }
+
+        response = self.client.post("/analyze/game/evals", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+
+        self.assertEqual(len(data["moves"]), 33)
+        for m in data["moves"]:
+            self.assertEqual(m["eval_source"], "client")
+            self.assertNotEqual(m["explanation_source"], "llm")
+
+    def test_post_analyze_game_evals_wrong_positions_count(self) -> None:
+        """Positions length mismatch returns 422."""
+        opera_pgn = (
+            "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 "
+            "7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 "
+            "12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 "
+            "16. Qb8+ Nxb8 17. Rd8#"
+        )
+        payload = {
+            "pgn": opera_pgn,
+            "player_level": "intermediate",
+            "positions": [{"fen": chess.STARTING_FEN, "depth": 10, "cp": 0}],
+        }
+        response = self.client.post("/analyze/game/evals", json=payload)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("positions length mismatch", response.json()["detail"])
+
+    def test_post_analyze_game_evals_wrong_fen(self) -> None:
+        """One wrong position EPD returns 422 with 'position mismatch at {i}'."""
+        import io
+        import chess.pgn
+
+        opera_pgn = (
+            "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 "
+            "7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 "
+            "12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 "
+            "16. Qb8+ Nxb8 17. Rd8#"
+        )
+        game = chess.pgn.read_game(io.StringIO(opera_pgn))
+        assert game is not None
+        board = game.board()
+        fens = [board.fen()]
+        for move in game.mainline_moves():
+            board.push(move)
+            fens.append(board.fen())
+
+        positions = []
+        for i, fen in enumerate(fens):
+            positions.append({
+                "fen": fen if i != 5 else chess.STARTING_FEN,
+                "depth": 15,
+                "cp": 30,
+            })
+
+        payload = {
+            "pgn": opera_pgn,
+            "player_level": "intermediate",
+            "positions": positions,
+        }
+        response = self.client.post("/analyze/game/evals", json=payload)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("position mismatch at 5", response.json()["detail"])
+
+    def test_post_analyze_game_evals_800_positions_limit(self) -> None:
+        """800 positions exceeds maximum allowed length (700) and returns 422."""
+        payload = {
+            "pgn": "1. e4 e5 *",
+            "player_level": "intermediate",
+            "positions": [{"fen": chess.STARTING_FEN, "depth": 10, "cp": 0}] * 800,
+        }
+        response = self.client.post("/analyze/game/evals", json=payload)
+        self.assertEqual(response.status_code, 422)
+
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Engine should not be called"))
+    @patch("backend.api.routes.analyze.get_cloud_eval", side_effect=RuntimeError("get_cloud_eval should not be called"))
+    def test_post_analyze_move_with_client_evals_success(
+        self, mock_cloud: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """Valid client evals on /analyze/move return 200, eval_source 'client', without calling engine."""
+        fen_before = chess.STARTING_FEN
+        board = chess.Board(fen_before)
+        board.push_san("e4")
+        fen_after = board.fen()
+
+        payload = {
+            "fen_before": fen_before,
+            "move": "e4",
+            "player_level": "intermediate",
+            "eval_before": {"fen": fen_before, "depth": 15, "cp": 30, "stage": 1},
+            "eval_after": {"fen": fen_after, "depth": 15, "cp": 30, "stage": 1},
+        }
+        response = self.client.post("/analyze/move", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["eval_source"], "client")
+        self.assertEqual(data["move_san"], "e4")
+
+    def test_post_analyze_move_client_evals_fen_mismatch(self) -> None:
+        """FEN mismatch on /analyze/move returns 422 'position mismatch'."""
+        fen_before = chess.STARTING_FEN
+        payload = {
+            "fen_before": fen_before,
+            "move": "e4",
+            "player_level": "intermediate",
+            "eval_before": {"fen": fen_before, "depth": 15, "cp": 30, "stage": 1},
+            "eval_after": {"fen": fen_before, "depth": 15, "cp": 30, "stage": 1},  # mismatch with fen after e4
+        }
+        response = self.client.post("/analyze/move", json=payload)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("position mismatch", response.json()["detail"])
+
+    def test_post_analyze_move_client_evals_only_one_eval(self) -> None:
+        """Only eval_before provided on /analyze/move returns 422 'both evals required'."""
+        fen_before = chess.STARTING_FEN
+        payload = {
+            "fen_before": fen_before,
+            "move": "e4",
+            "player_level": "intermediate",
+            "eval_before": {"fen": fen_before, "depth": 15, "cp": 30, "stage": 1},
+        }
+        response = self.client.post("/analyze/move", json=payload)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("both evals required", response.json()["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

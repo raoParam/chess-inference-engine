@@ -65,3 +65,5 @@ backend/scripts/
 
 # Local development
 .local/
+frontend/AGENTS.md
+frontend/CLAUDE.md
