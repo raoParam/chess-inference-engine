@@ -7,7 +7,7 @@ Layer 3 (Classification), Layer 4 (Explanation), and the API layer.
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -167,6 +167,7 @@ class MoveAnalysisSchema(BaseModel):
     best_move: str
     best_move_explanation: str
     continuation: List[str] = Field(default_factory=list)
+    continuation_san: str = ""
     position_delta: PositionDeltaSchema
     concepts_matched: List[ConceptMatchSchema] = Field(default_factory=list)
     reasoning_chain: List[str] = Field(default_factory=list)
@@ -180,6 +181,7 @@ class MoveAnalysisSchema(BaseModel):
     opening_name: Optional[str] = None
     opening_book_hit: bool = False
     book_moves: List[str] = Field(default_factory=list)
+    eval_source: str = "stockfish"
 
 
 class GameAnalysisSummarySchema(BaseModel):
@@ -201,6 +203,7 @@ class AnalyzeMoveRequest(BaseModel):
     use_llm: bool = False
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
+    tier: Literal["quick", "deep"] = "deep"
 
 
 class ExplainMoveRequest(BaseModel):

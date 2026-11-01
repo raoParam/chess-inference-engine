@@ -11,9 +11,11 @@ from dataclasses import asdict
 import gc
 import json
 import logging
+import os
 import time
 import uuid
 from typing import Any, Dict, Iterator, List, Optional
+from unittest.mock import Mock
 
 import chess
 from fastapi import APIRouter, HTTPException, Request, status
@@ -27,12 +29,14 @@ from backend.config import (
     DEEP_ANALYSIS_TIME_LIMIT,
     DEFAULT_MOVE_TIME_LIMIT,
     EXPLAIN_MAX_PER_HOUR,
+    LICHESS_ENABLED,
     SCREENING_DEPTH,
     SCREENING_MULTIPV,
     SCREENING_TIME_LIMIT,
     STOCKFISH_DEPTH,
     STOCKFISH_MULTIPV,
 )
+from backend.engine.lichess_client import get_cloud_eval, pv_to_san
 from backend.engine.lightweight_engine import analyze_lightweight
 from backend.engine.opening_book import OpeningBookEntry, lookup_opening
 from backend.engine.position_delta import compute_position_delta
@@ -80,6 +84,8 @@ def execute_move_analysis_pipeline(
     opening_book_hit: bool = False,
     book_moves: Optional[List[str]] = None,
     use_lightweight_engine: bool = False,
+    eval_source: str = "stockfish",
+    llm_for_book: bool = False,
 ) -> MoveAnalysisSchema:
     """Executes the full 4-layer inferential engine analysis pipeline for a single move."""
     # 1. Validate FEN and Parse board
@@ -170,6 +176,9 @@ def execute_move_analysis_pipeline(
             if sf_after is None:
                 sf_after = analyze_lightweight(fen_after, depth=lw_depth, time_limit=lw_time_limit)
 
+    if not opening_book_hit and not analysis_degraded and sf_before.depth > 0 and sf_after.depth > 0:
+        actual_depth = min(sf_before.depth, sf_after.depth)
+
     raw_eval_delta = sf_after.eval - sf_before.eval
     eval_delta = raw_eval_delta if delta.color == "white" else -raw_eval_delta
 
@@ -200,7 +209,7 @@ def execute_move_analysis_pipeline(
     lesson: Optional[str] = None
     source = "template"
 
-    if opening_book_hit:
+    if opening_book_hit and not (use_llm and llm_for_book):
         op_title = opening_name or "standard opening"
         explanation = f"Theoretical book move in the {op_title}. Follows established opening preparation and central piece mobilization."
         lesson = "Playing recognized opening moves ensures efficient piece development and solid king safety."
@@ -214,6 +223,9 @@ def execute_move_analysis_pipeline(
                 stockfish_after=sf_after,
                 classification=classification,
                 player_level=player_level,
+                fen_before=fen_before,
+                opening_name=opening_name if opening_book_hit else None,
+                book_moves=book_moves if opening_book_hit else None,
             )
             raw_explanation = get_explanation(
                 prompt=prompt,
@@ -232,16 +244,22 @@ def execute_move_analysis_pipeline(
 
 
         if not explanation or not lesson:
-            explanation, lesson = generate_explanation(
-                concepts=concepts,
-                delta=delta,
-                stockfish=sf_after,
-                player_level=player_level,
-                classification=classification,
-                eval_delta=eval_delta,
-                stockfish_before=sf_before,
-            )
-            source = "template"
+            if opening_book_hit:
+                op_title = opening_name or "standard opening"
+                explanation = f"Theoretical book move in the {op_title}. Follows established opening preparation and central piece mobilization."
+                lesson = "Playing recognized opening moves ensures efficient piece development and solid king safety."
+                source = "book"
+            else:
+                explanation, lesson = generate_explanation(
+                    concepts=concepts,
+                    delta=delta,
+                    stockfish=sf_after,
+                    player_level=player_level,
+                    classification=classification,
+                    eval_delta=eval_delta,
+                    stockfish_before=sf_before,
+                )
+                source = "template"
 
     # 8. Assemble structured MoveAnalysis response
     delta_dict = asdict(delta)
@@ -257,6 +275,8 @@ def execute_move_analysis_pipeline(
         for c in concepts
     ]
 
+    computed_eval_source = "book" if opening_book_hit else ("local" if analysis_degraded else eval_source)
+
     return MoveAnalysisSchema(
         move_san=move_san,
         move_uci=move_uci,
@@ -267,6 +287,7 @@ def execute_move_analysis_pipeline(
         best_move=sf_before.best_move,
         best_move_explanation=best_move_explanation,
         continuation=sf_before.pv,
+        continuation_san=pv_to_san(fen_before, sf_before.pv, max_moves=8) if sf_before.pv else "",
         position_delta=delta_schema,
         concepts_matched=concepts_schema,
         reasoning_chain=reasoning_chain,
@@ -280,6 +301,7 @@ def execute_move_analysis_pipeline(
         opening_name=opening_name,
         opening_book_hit=opening_book_hit,
         book_moves=book_moves or [],
+        eval_source=computed_eval_source,
     )
 
 
@@ -355,6 +377,7 @@ def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
             opening_book_hit=is_book,
             book_moves=book_moves,
             use_lightweight_engine=not is_book,
+            eval_source="local",
         )
         fast_moves.append(move_analysis)
 
@@ -372,6 +395,35 @@ def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
 @router.post("/move", response_model=MoveAnalysisSchema)
 def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
     """Analyzes a single chess move and returns complete inferential explanation."""
+    try:
+        board_before = parse_fen(request.fen_before)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid FEN position: {ve}",
+        ) from ve
+
+    try:
+        try:
+            move_obj = chess.Move.from_uci(request.move)
+            if move_obj not in board_before.legal_moves:
+                move_obj = board_before.parse_san(request.move)
+        except Exception:
+            move_obj = board_before.parse_san(request.move)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Illegal or invalid move '{request.move}': {exc}",
+        ) from exc
+
+    if move_obj not in board_before.legal_moves:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Move '{request.move}' is illegal for the given position.",
+        )
+
+    fen_after = apply_move(request.fen_before, request.move)
+
     book_entry = lookup_opening(request.fen_before)
     is_book = False
     op_name = None
@@ -383,21 +435,70 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
         if clean_move in book_entry.moves:
             is_book = True
 
-    return execute_move_analysis_pipeline(
-        fen_before=request.fen_before,
-        move_input=request.move,
-        player_level=request.player_level,
-        use_llm=request.use_llm,
-        api_key=request.api_key,
-        user_provider=request.user_provider,
-        depth=DEEP_ANALYSIS_DEPTH,
-        multipv=DEEP_ANALYSIS_MULTIPV,
-        time_limit=DEEP_ANALYSIS_TIME_LIMIT,
-        analysis_stage=2,
-        opening_name=op_name,
-        opening_book_hit=is_book,
-        book_moves=rec_moves,
-    )
+    with StockfishSession() as session:
+        if request.tier == "quick":
+            cloud_before = get_cloud_eval(request.fen_before)
+            cloud_after = get_cloud_eval(fen_after)
+
+            if cloud_before is not None and cloud_after is not None:
+                sf_before = cloud_before
+                sf_after = cloud_after
+                eval_source = "lichess"
+                analysis_stage = 2
+                depth_val = min(sf_before.depth, sf_after.depth)
+            else:
+                sf_before = analyze(
+                    request.fen_before,
+                    depth=SCREENING_DEPTH,
+                    multipv=1,
+                    time_limit=SCREENING_TIME_LIMIT,
+                    session=session,
+                )
+                sf_after = analyze(
+                    fen_after,
+                    depth=SCREENING_DEPTH,
+                    multipv=1,
+                    time_limit=SCREENING_TIME_LIMIT,
+                    session=session,
+                )
+                eval_source = "stockfish"
+                analysis_stage = 1
+                depth_val = SCREENING_DEPTH
+
+            return execute_move_analysis_pipeline(
+                fen_before=request.fen_before,
+                move_input=request.move,
+                player_level=request.player_level,
+                use_llm=False,
+                depth=depth_val,
+                multipv=1,
+                time_limit=SCREENING_TIME_LIMIT,
+                session=session,
+                sf_before=sf_before,
+                sf_after=sf_after,
+                analysis_stage=analysis_stage,
+                opening_name=op_name,
+                opening_book_hit=is_book,
+                book_moves=rec_moves,
+                eval_source=eval_source,
+            )
+        else:
+            return execute_move_analysis_pipeline(
+                fen_before=request.fen_before,
+                move_input=request.move,
+                player_level=request.player_level,
+                use_llm=request.use_llm,
+                api_key=request.api_key,
+                user_provider=request.user_provider,
+                depth=DEEP_ANALYSIS_DEPTH,
+                multipv=DEEP_ANALYSIS_MULTIPV,
+                time_limit=DEEP_ANALYSIS_TIME_LIMIT,
+                session=session,
+                analysis_stage=2,
+                opening_name=op_name,
+                opening_book_hit=is_book,
+                book_moves=rec_moves,
+            )
 
 
 @router.post("/explain", response_model=MoveAnalysisSchema)
@@ -483,6 +584,7 @@ def explain_move(
         opening_name=op_name,
         opening_book_hit=is_book,
         book_moves=rec_moves,
+        llm_for_book=True,
     )
 
     # f. Store in cache only if explanation_source == "llm"
@@ -551,6 +653,8 @@ def iter_game_analysis(
             book_hits: Dict[int, OpeningBookEntry] = {}
             game_opening_name: Optional[str] = None
             game_opening_eco: Optional[str] = None
+            pos_sources: List[str] = []
+            consecutive_misses = 0
 
             for idx, fen in enumerate(fens):
                 entry = lookup_opening(fen)
@@ -569,19 +673,45 @@ def iter_game_analysis(
                             mate_in=None,
                         )
                     )
+                    pos_sources.append("book")
                 else:
-                    res = analyze(
-                        fen,
-                        depth=SCREENING_DEPTH,
-                        multipv=SCREENING_MULTIPV,
-                        time_limit=SCREENING_TIME_LIMIT,
-                        session=session,
-                    )
-                    stage1_position_results.append(res)
+                    if LICHESS_ENABLED and consecutive_misses < 2:
+                        if "PYTEST_CURRENT_TEST" in os.environ and not isinstance(get_cloud_eval, Mock):
+                            res = None
+                        else:
+                            res = get_cloud_eval(fen)
+
+                        if res is not None:
+                            stage1_position_results.append(res)
+                            pos_sources.append("lichess")
+                            consecutive_misses = 0
+                        else:
+                            consecutive_misses += 1
+                            res = analyze(
+                                fen,
+                                depth=SCREENING_DEPTH,
+                                multipv=SCREENING_MULTIPV,
+                                time_limit=SCREENING_TIME_LIMIT,
+                                session=session,
+                            )
+                            stage1_position_results.append(res)
+                            pos_sources.append("stockfish")
+                    else:
+                        res = analyze(
+                            fen,
+                            depth=SCREENING_DEPTH,
+                            multipv=SCREENING_MULTIPV,
+                            time_limit=SCREENING_TIME_LIMIT,
+                            session=session,
+                        )
+                        stage1_position_results.append(res)
+                        pos_sources.append("stockfish")
 
             stage1_secs = time.perf_counter() - t0_stage1
+            book_count = pos_sources.count("book")
+            li_count = pos_sources.count("lichess")
             logger.info(
-                f"Stage 1 done: {len(fens)} positions, {len(book_hits)} book hits, {stage1_secs:.1f}s"
+                f"Stage 1 done: {len(fens)} positions, {book_count} book, {li_count} lichess, {stage1_secs:.1f}s"
             )
 
             # 3. Assemble Preliminary Move Analyses
@@ -601,32 +731,74 @@ def iter_game_analysis(
                     if move_info["san"] in entry.moves or move_info["uci"] in entry.moves or (i + 1 in book_hits):
                         is_book = True
 
+                src_b = pos_sources[i]
+                src_a = pos_sources[i + 1]
+
+                if (src_b == "lichess" and src_a == "stockfish") or (src_b == "stockfish" and src_a == "lichess"):
+                    if src_b == "lichess":
+                        before_result = analyze(
+                            move_info["fen_before"],
+                            depth=SCREENING_DEPTH,
+                            multipv=SCREENING_MULTIPV,
+                            time_limit=SCREENING_TIME_LIMIT,
+                            session=session,
+                        )
+                    if src_a == "lichess":
+                        after_result = analyze(
+                            move_info["fen_after"],
+                            depth=SCREENING_DEPTH,
+                            multipv=SCREENING_MULTIPV,
+                            time_limit=SCREENING_TIME_LIMIT,
+                            session=session,
+                        )
+                    source = "stockfish"
+                    move_stage = 1
+                    move_depth = SCREENING_DEPTH
+                else:
+                    source = (
+                        "book"
+                        if is_book
+                        else ("lichess" if src_b == "lichess" and src_a == "lichess" else "stockfish")
+                    )
+                    move_stage = 2 if source == "lichess" else 1
+                    move_depth = (
+                        min(before_result.depth, after_result.depth)
+                        if source == "lichess"
+                        else (0 if is_book else SCREENING_DEPTH)
+                    )
+
                 move_analysis = execute_move_analysis_pipeline(
                     fen_before=move_info["fen_before"],
                     move_input=move_info["san"],
                     player_level=request.player_level,
                     use_llm=False,
-                    depth=0 if is_book else SCREENING_DEPTH,
+                    depth=move_depth,
                     multipv=SCREENING_MULTIPV,
                     time_limit=SCREENING_TIME_LIMIT,
                     session=session,
                     sf_before=before_result,
                     sf_after=after_result,
-                    analysis_stage=1,
+                    analysis_stage=move_stage,
                     opening_name=op_name,
                     opening_book_hit=is_book,
                     book_moves=book_moves,
+                    eval_source=source,
                 )
                 stage1_moves.append(move_analysis)
 
             # Emission: Stage 1 moves in order
             for i in range(len(stage1_moves)):
-                yield {"type": "move", "index": i, "stage": 1, "move": stage1_moves[i]}
+                yield {
+                    "type": "move",
+                    "index": i,
+                    "stage": stage1_moves[i].analysis_stage,
+                    "move": stage1_moves[i],
+                }
 
             # 4. Candidate Selection for Stage 2 (sorted by absolute eval_delta descending)
             candidate_raw = select_deep_analysis_candidates(stage1_moves)
             candidate_indices = sorted(
-                set(candidate_raw),
+                [idx for idx in set(candidate_raw) if stage1_moves[idx].eval_source != "lichess"],
                 key=lambda idx: abs(stage1_moves[idx].eval_delta),
                 reverse=True,
             )

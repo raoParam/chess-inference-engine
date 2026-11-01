@@ -22,6 +22,15 @@ const SAMPLE_PGNS = {
 [Result "*"]
 
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 *`,
+
+  englund_trap: `[Event "Englund Gambit Trap"]
+[Site "Local"]
+[Date "2026.01.01"]
+[White "White Player"]
+[Black "Black Player"]
+[Result "0-1"]
+
+1. d4 e5 2. dxe5 Nc6 3. Nf3 Qe7 4. Bf4 Qb4+ 5. Bd2 Qxb2 6. Bc3 Bb4 7. Qd2 Bxc3 8. Qxc3 Qc1# 0-1`,
 };
 
 export default function HomePage(): React.JSX.Element {
@@ -33,7 +42,7 @@ export default function HomePage(): React.JSX.Element {
   const [moveText, setMoveText] = useState<string>("Qh5");
   const [inputMode, setInputMode] = useState<"pgn" | "single_move">("pgn");
   const [playerLevel, setPlayerLevel] = useState<string>("intermediate");
-  const [useLlm, setUseLlm] = useState<boolean>(false);
+  const [useLlm, setUseLlm] = useState<boolean>(true);
   const [userProvider, setUserProvider] = useState<string>("gemini");
   const [apiKey, setApiKey] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -112,14 +121,14 @@ export default function HomePage(): React.JSX.Element {
   };
 
   return (
-    <div className="min-h-screen bg-[#161512] text-[#e0deda] flex flex-col items-center justify-center p-6">
-      <div className="w-full max-w-2xl bg-[#262522] border border-[#363430] rounded-2xl p-8 shadow-2xl">
+    <div className="min-h-screen bg-[#161512] text-[#e0deda] flex flex-col items-center justify-center p-3 sm:p-6">
+      <div className="w-full max-w-2xl bg-[#262522] border border-[#363430] rounded-2xl p-4 sm:p-8 shadow-2xl">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 bg-[#1b1a17] border border-[#363430] px-3.5 py-1.5 rounded-full text-[#81b64c] text-xs font-bold uppercase tracking-wider mb-3">
             <span className="w-2 h-2 rounded-full bg-[#81b64c]"></span>
             <span>Game Review &amp; Inference Engine</span>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white mb-2">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mb-2">
             Understand the <span className="text-[#81b64c]">Why</span> in Chess
           </h1>
           <p className="text-[#a8a6a2] text-sm max-w-md mx-auto">
@@ -155,7 +164,7 @@ export default function HomePage(): React.JSX.Element {
 
         {/* Quick Sample Presets */}
         {inputMode === "pgn" && (
-          <div className="flex items-center gap-2 mb-4">
+          <div className="flex flex-wrap items-center gap-2 mb-4">
             <span className="text-xs text-[#797774] font-medium">Quick Presets:</span>
             <button
               type="button"
@@ -170,6 +179,25 @@ export default function HomePage(): React.JSX.Element {
               className="text-xs bg-[#1b1a17] hover:bg-[#312f2b] text-[#81b64c] px-3 py-1 rounded border border-[#363430] transition font-medium"
             >
               Italian Game
+            </button>
+            <button
+              type="button"
+              onClick={() => setPgnText(SAMPLE_PGNS.englund_trap)}
+              className="text-xs bg-[#1b1a17] hover:bg-[#312f2b] text-[#e0deda] px-3 py-1 rounded border border-[#363430] transition font-medium"
+            >
+              Englund Trap
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const t = await navigator.clipboard.readText();
+                  if (t.trim()) setPgnText(t);
+                } catch {}
+              }}
+              className="text-xs bg-[#1b1a17] hover:bg-[#312f2b] text-[#e0deda] px-3 py-1 rounded border border-[#363430] transition font-medium"
+            >
+              Paste
             </button>
           </div>
         )}
@@ -251,7 +279,7 @@ export default function HomePage(): React.JSX.Element {
                 AI Explanations
               </label>
               {useLlm && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                   <select
                     value={userProvider}
                     onChange={(e) => setUserProvider(e.target.value)}
@@ -265,7 +293,7 @@ export default function HomePage(): React.JSX.Element {
                     placeholder="API Key (optional)"
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded w-32 text-[11px] focus:outline-none focus:border-[#81b64c]"
+                    className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded w-full sm:w-32 text-[11px] focus:outline-none focus:border-[#81b64c]"
                   />
                 </div>
               )}

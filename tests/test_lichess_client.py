@@ -162,6 +162,13 @@ class TestLichessClient(unittest.TestCase):
         result = pv_to_san(fen, pv_uci)
         self.assertEqual(result, "1. e4 e5 2. Nf3")
 
+    def test_pv_to_san_black_to_move(self) -> None:
+        """Tests that pv_to_san from a Black-to-move FEN converts ['e7e5','g1f3'] to '1... e5 2. Nf3'."""
+        fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        pv_uci = ["e7e5", "g1f3"]
+        result = pv_to_san(fen, pv_uci)
+        self.assertIn(result, ["1... e5 2. Nf3", "1...e5 2. Nf3"])
+
     def test_pv_to_san_stops_at_illegal_move(self) -> None:
         """Tests that pv_to_san stops formatting moves upon encountering an illegal move."""
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

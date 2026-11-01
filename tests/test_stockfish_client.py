@@ -276,6 +276,51 @@ class TestStockfishClient(unittest.TestCase):
         sig_session = inspect.signature(StockfishSession.__init__)
         self.assertEqual(sig_session.parameters["time_limit"].default, DEFAULT_MOVE_TIME_LIMIT)
 
+    def test_session_configure_call(self) -> None:
+        """Verifies StockfishSession configures Threads and Hash, and UCI_Elo when capped."""
+        mock_engine = MagicMock()
+        mock_info = {
+            "score": MagicMock(white=MagicMock(return_value=MagicMock(is_mate=lambda: False, score=lambda: 10))),
+            "pv": [chess.Move.from_uci("e2e4")],
+            "depth": 15,
+        }
+        mock_engine.analyse.return_value = [mock_info]
+
+        with patch.object(stockfish_client, "_get_stockfish_executable", return_value="dummy_stockfish"):
+            with patch("chess.engine.SimpleEngine.popen_uci", return_value=mock_engine):
+                # When STOCKFISH_ELO_CAP is 0 (uncapped)
+                with patch.object(stockfish_client, "STOCKFISH_ELO_CAP", 0):
+                    with StockfishSession() as session:
+                        session.start()
+                        mock_engine.configure.assert_called_with({
+                            "Threads": stockfish_client.STOCKFISH_THREADS,
+                            "Hash": stockfish_client.STOCKFISH_HASH_MB,
+                        })
+
+                # When STOCKFISH_ELO_CAP is set (e.g. 2400)
+                mock_engine.reset_mock()
+                with patch.object(stockfish_client, "STOCKFISH_ELO_CAP", 2400):
+                    with StockfishSession() as session:
+                        session.start()
+                        mock_engine.configure.assert_called_with({
+                            "Threads": stockfish_client.STOCKFISH_THREADS,
+                            "Hash": stockfish_client.STOCKFISH_HASH_MB,
+                            "UCI_LimitStrength": True,
+                            "UCI_Elo": 2400,
+                        })
+
+                # When STOCKFISH_ELO_CAP is below 1320, clamped to 1320
+                mock_engine.reset_mock()
+                with patch.object(stockfish_client, "STOCKFISH_ELO_CAP", 1000):
+                    with StockfishSession() as session:
+                        session.start()
+                        mock_engine.configure.assert_called_with({
+                            "Threads": stockfish_client.STOCKFISH_THREADS,
+                            "Hash": stockfish_client.STOCKFISH_HASH_MB,
+                            "UCI_LimitStrength": True,
+                            "UCI_Elo": 1320,
+                        })
+
 
 if __name__ == "__main__":
     unittest.main()

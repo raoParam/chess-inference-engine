@@ -58,6 +58,7 @@ export interface MoveAnalysis {
   best_move: string;
   best_move_explanation: string;
   continuation: string[];
+  continuation_san?: string;
   position_delta: PositionDelta;
   concepts_matched: ConceptMatch[];
   reasoning_chain: string[];
@@ -65,6 +66,10 @@ export interface MoveAnalysis {
   lesson: string;
   explanation_source: "template" | "llm" | string;
   player_level: "beginner" | "intermediate" | "advanced" | string;
+  eval_source?: "book" | "lichess" | "stockfish" | "local" | string;
+  analysis_stage?: number;
+  analysis_depth?: number;
+  analysis_degraded?: boolean;
 }
 
 export interface GameAnalysisSummary {
@@ -80,6 +85,11 @@ export interface GameAnalysisResponse {
   moves: MoveAnalysis[];
   summary: GameAnalysisSummary;
 }
+
+export type StreamEvent =
+  | { type: "move"; index: number; stage: number; move: MoveAnalysis }
+  | { type: "done"; moves?: MoveAnalysis[]; summary: GameAnalysisSummary; opening_name?: string; opening_eco?: string }
+  | { type: "error"; message?: string };
 
 export function getApiBaseUrl(): string {
   if (typeof window !== "undefined") {
@@ -118,11 +128,23 @@ async function requestWithRetry(
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+      const onAbort = () => controller.abort();
+      if (options.signal) {
+        if (options.signal.aborted) {
+          controller.abort();
+        } else {
+          options.signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }
+
       const res = await fetch(url, {
         ...options,
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
+      if (options.signal) {
+        options.signal.removeEventListener("abort", onAbort);
+      }
 
       // If response is valid or client error (400, 422), don't retry, return immediately
       if (res.ok || res.status === 400 || res.status === 422) {
@@ -156,16 +178,65 @@ async function requestWithRetry(
 export async function analyzeMove(
   fenBefore: string,
   move: string,
+  playerLevel?: string,
+  useLlm?: boolean,
+  apiKey?: string,
+  userProvider?: string,
+  tier?: "quick" | "deep",
+  signal?: AbortSignal
+): Promise<MoveAnalysis>;
+export async function analyzeMove(
+  fenBefore: string,
+  move: string,
+  playerLevel?: string,
+  useLlm?: boolean,
+  apiKey?: string,
+  userProvider?: string,
+  signal?: AbortSignal
+): Promise<MoveAnalysis>;
+export async function analyzeMove(
+  fenBefore: string,
+  move: string,
+  playerLevel?: string,
+  useLlm?: boolean,
+  signal?: AbortSignal
+): Promise<MoveAnalysis>;
+export async function analyzeMove(
+  fenBefore: string,
+  move: string,
   playerLevel: string = "intermediate",
   useLlm: boolean = false,
-  apiKey?: string,
-  userProvider: string = "gemini"
+  apiKeyOrSignal?: string | AbortSignal,
+  userProvider: string = "gemini",
+  tierOrSignal: "quick" | "deep" | AbortSignal = "deep",
+  maybeSignal?: AbortSignal
 ): Promise<MoveAnalysis> {
+  let apiKey: string | undefined = undefined;
+  let signal: AbortSignal | undefined = undefined;
+  let tier: "quick" | "deep" = "deep";
+
+  if (apiKeyOrSignal instanceof AbortSignal) {
+    signal = apiKeyOrSignal;
+  } else {
+    apiKey = apiKeyOrSignal;
+  }
+
+  if (tierOrSignal instanceof AbortSignal) {
+    signal = tierOrSignal;
+  } else if (tierOrSignal === "quick" || tierOrSignal === "deep") {
+    tier = tierOrSignal;
+  }
+
+  if (maybeSignal instanceof AbortSignal) {
+    signal = maybeSignal;
+  }
+
   const res = await requestWithRetry(
     "/analyze/move",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal,
       body: JSON.stringify({
         fen_before: fenBefore,
         move: move,
@@ -173,6 +244,7 @@ export async function analyzeMove(
         use_llm: useLlm,
         api_key: apiKey,
         user_provider: userProvider,
+        tier: tier,
       }),
     },
     0,
@@ -182,6 +254,78 @@ export async function analyzeMove(
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(errorData.detail || "Failed to analyze move");
+  }
+
+  return res.json();
+}
+
+export async function streamGame(
+  pgn: string,
+  playerLevel: string,
+  onEvent: (e: StreamEvent) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}/analyze/game/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pgn, player_level: playerLevel }),
+    signal,
+  });
+  if (!res.ok || !res.body) throw new Error("Stream failed to start");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const parts = buf.split("\n\n");
+    buf = parts.pop() ?? "";
+    for (const part of parts) {
+      const line = part.trim();
+      if (!line.startsWith("data:")) continue;
+      try {
+        onEvent(JSON.parse(line.slice(5).trim()));
+      } catch {}
+    }
+  }
+}
+
+export async function explainMove(
+  moveAnalysis: MoveAnalysis,
+  fen_before: string,
+  player_level: string = "intermediate",
+  api_key?: string,
+  user_provider: string = "gemini",
+  signal?: AbortSignal
+): Promise<MoveAnalysis> {
+  const res = await requestWithRetry(
+    "/analyze/explain",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        fen_before,
+        move: moveAnalysis.move_san || moveAnalysis.move_uci,
+        eval_before: moveAnalysis.eval_before,
+        eval_after: moveAnalysis.eval_after,
+        best_move: moveAnalysis.best_move || "",
+        pv: moveAnalysis.continuation || [],
+        analysis_stage: moveAnalysis.analysis_stage ?? 1,
+        analysis_depth: moveAnalysis.analysis_depth ?? 0,
+        player_level,
+        api_key,
+        user_provider,
+      }),
+    },
+    0,
+    30000
+  );
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(errorData.detail || "Failed to explain move");
   }
 
   return res.json();

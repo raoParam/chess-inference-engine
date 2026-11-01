@@ -25,61 +25,71 @@ from backend.config import (
     GROQ_MODELS,
     LLM_API_URL,
 )
+from backend.engine.lichess_client import pv_to_san
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
 
 
 def build_llm_prompt(
-    delta: PositionDelta,
-    concepts: List[ConceptMatch],
-    stockfish_before: StockfishResult,
-    stockfish_after: StockfishResult,
-    classification: str,
-    player_level: str,
+    delta, concepts, stockfish_before, stockfish_after, classification, player_level,
+    fen_before: str = "", opening_name: Optional[str] = None, book_moves: Optional[List[str]] = None,
 ) -> str:
-    """Builds the structured text prompt for the LLM chess coach."""
-    # Build facts list
+    color = "White" if delta.color == "white" else "Black"
+    sign = 1 if delta.color == "white" else -1
+    ev_before = stockfish_before.eval * sign
+    ev_after = stockfish_after.eval * sign
+
     facts: List[str] = []
-    if delta.moved_piece_attacked:
-        facts.append(f"{delta.piece_moved} on {delta.to_square} is attacked")
-    if delta.moved_piece_defender_count_after == 0 and delta.moved_piece_attacked:
-        facts.append(f"{delta.piece_moved} has no defenders")
-    if delta.material_delta != 0:
-        facts.append(f"material changed by {delta.material_delta / 100:.1f} pawns")
-    if delta.forks_created:
-        facts.append(f"fork created on {delta.forks_created[0]}")
-    if delta.pins_created:
-        facts.append(f"pin created: {delta.pins_created[0]}")
-    if delta.is_check:
-        facts.append("move delivers check")
+    played = f"{color} played {delta.move_san} ({delta.piece_moved} from {delta.from_square} to {delta.to_square}"
+    if delta.captured_piece:
+        played += f", capturing a {delta.captured_piece}"
+    facts.append(played + ").")
+    facts.append(
+        f"Evaluation from {color}'s point of view: {ev_before:+.1f} before the move, {ev_after:+.1f} after "
+        f"(positive means good for {color}; each 1.0 is about one pawn)."
+    )
+    best = stockfish_before.best_move
+    if best and best == delta.move_san:
+        facts.append("The played move is the engine's first choice.")
+    elif best:
+        facts.append(f"The engine's first choice was {best}, not the played move.")
+    if opening_name and book_moves is not None:
+        others = ", ".join(m for m in book_moves if m != delta.move_san)
+        facts.append(f"This is a known opening move in the {opening_name}." + (f" Other book moves here: {others}." if others else ""))
+    if delta.is_check: facts.append("The move gives check.")
+    if delta.is_castling: facts.append("The move is castling.")
+    if delta.is_promotion: facts.append("The move is a pawn promotion.")
+    if delta.is_en_passant: facts.append("The move is an en passant capture.")
+    if delta.moved_piece_attacked and delta.moved_piece_defender_count_after == 0:
+        facts.append(f"The moved piece on {delta.to_square} is attacked and has no defenders.")
+    elif delta.moved_piece_attacked:
+        facts.append(f"The moved piece on {delta.to_square} can be attacked by the opponent.")
+    if delta.forks_created: facts.append(f"The move creates a fork: {delta.forks_created[0]}.")
+    if delta.pins_created: facts.append(f"The move creates a pin: {delta.pins_created[0]}.")
+    if delta.opened_files: facts.append(f"It opens the file(s): {', '.join(delta.opened_files)}.")
+    if delta.new_doubled_pawns: facts.append(f"It leaves doubled pawns on: {', '.join(delta.new_doubled_pawns)}.")
+    if delta.new_isolated_pawns: facts.append(f"It leaves isolated pawns on: {', '.join(delta.new_isolated_pawns)}.")
 
-    if not facts:
-        facts.append(f"{delta.piece_moved} moved from {delta.from_square} to {delta.to_square}")
+    cont = ""
+    if fen_before and stockfish_before.pv:
+        try:
+            cont = pv_to_san(fen_before, stockfish_before.pv, max_moves=6)
+        except Exception:
+            cont = ""
+    cont_line = f"\nEngine's expected line from the position BEFORE the move (future possibilities, not yet played): {cont}" if cont else ""
+    facts_text = "\n".join(f"- {f}" for f in facts)
 
-    facts_formatted = "\n".join(f"{i + 1}. {f}" for i, f in enumerate(facts))
-    concept_ids = ", ".join(c.concept_id for c in concepts) if concepts else "none"
-    pv_str = " ".join(stockfish_before.pv[:4]) if stockfish_before.pv else "none"
+    return f"""You are a chess coach explaining ONE move to a {player_level} player.
 
-    return f"""You are a chess coach explaining a move to a {player_level} player.
+Verified facts:
+{facts_text}{cont_line}
 
-Move: {delta.move_san}
-Classification: {classification}
-
-Engine data:
-- Evaluation before: {stockfish_before.eval:+.2f}
-- Evaluation after: {stockfish_after.eval:+.2f}
-- Best move: {stockfish_before.best_move}
-- Continuation: {pv_str}
-
-Observed facts:
-{facts_formatted}
-
-Matched chess concepts: {concept_ids}
-
-Instructions:
-Write exactly 2-3 sentences explaining what happened and why it matters.
-Focus on cause and effect. Use plain language for a {player_level} player.
-End with one line starting with "Lesson:" containing a reusable chess principle.
-Do not mention centipawns. Do not invent facts not listed above."""
+Rules:
+- Use ONLY the facts above. Do not mention any piece, square or move that is not stated above.
+- Never say a piece stands on a square unless the facts say so. The expected line shows possible future moves, never describe them as already played.
+- Address {color} as "you". Plain language. Do not mention centipawns.
+- If the evaluation barely changed, say the move is fine instead of inventing a plan.
+- Write exactly 2-3 sentences, then one final line starting with "Lesson:" that states a general principle.
+"""
 
 
 def call_anthropic(prompt: str, api_key: str) -> Optional[str]:

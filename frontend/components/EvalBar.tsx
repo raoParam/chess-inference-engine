@@ -7,69 +7,55 @@ interface EvalBarProps {
   evalAfter?: number;
   evaluation?: number;
   classification?: string;
+  pending?: boolean;
+  orientation?: "horizontal" | "vertical";
 }
 
 export default function EvalBar({
-  evalBefore,
   evalAfter,
   evaluation,
   classification,
+  pending = false,
+  orientation = "vertical",
 }: EvalBarProps): React.JSX.Element {
-  const currentEval = evalAfter !== undefined ? evalAfter : (evaluation ?? 0);
-  const [displayEval, setDisplayEval] = useState<number>(evalBefore !== undefined ? evalBefore : currentEval);
-  const [isBlunderFlash, setIsBlunderFlash] = useState<boolean>(false);
+  const currentEval = evalAfter !== undefined ? evalAfter : evaluation ?? 0;
+  const [flash, setFlash] = useState(false);
 
   useEffect(() => {
-    setDisplayEval(currentEval);
     if (classification === "BLUNDER") {
-      setIsBlunderFlash(true);
-      const timer = setTimeout(() => setIsBlunderFlash(false), 800);
-      return () => clearTimeout(timer);
+      setFlash(true);
+      const t = setTimeout(() => setFlash(false), 800);
+      return () => clearTimeout(t);
     }
   }, [currentEval, classification]);
 
-  // Clamp eval between -5.0 and +5.0 pawns
-  const clampedEval = Math.max(-5.0, Math.min(5.0, displayEval));
-  // Map -5.0..+5.0 to 0%..100% white height
-  const whitePercentage = 50 + (clampedEval / 5.0) * 50;
-
-  const formattedEval =
-    displayEval > 0 ? `+${displayEval.toFixed(1)}` : displayEval.toFixed(1);
+  const clamped = Math.max(-5, Math.min(5, currentEval));
+  const whitePct = 50 + (clamped / 5) * 50;
+  const label = currentEval > 0 ? `+${currentEval.toFixed(1)}` : currentEval.toFixed(1);
+  const whiteLeads = currentEval >= 0;
+  const horizontal = orientation === "horizontal";
 
   return (
     <div
-      className={`w-7 h-[520px] bg-[#1b1a17] rounded-lg overflow-hidden flex flex-col justify-between border relative transition-all duration-300 shadow-xl ${
-        isBlunderFlash
-          ? "border-[#fa412d] ring-2 ring-[#fa412d]/50"
-          : "border-[#363430]"
+      className={`relative overflow-hidden rounded-md border bg-[#1b1a17] shadow-xl transition-all duration-300 flex ${
+        horizontal ? "w-full h-5 flex-row" : "w-7 self-stretch flex-col-reverse"
+      } ${flash ? "border-[#fa412d] ring-2 ring-[#fa412d]/50" : "border-[#363430]"} ${
+        pending ? "opacity-60 animate-pulse" : ""
       }`}
     >
-      {/* Top Black Side Score Label (if black leads) */}
-      <div className="w-full text-center pt-1.5 z-10">
-        {displayEval < 0 && (
-          <span className="text-[10px] font-mono font-extrabold text-white bg-[#161512]/95 border border-[#363430] px-1 py-0.5 rounded shadow">
-            {formattedEval}
-          </span>
-        )}
-      </div>
-
-      {/* Black top container (flex-1) */}
-      <div className="w-full h-full flex flex-col justify-end">
-        {/* White portion from bottom */}
-        <div
-          className="w-full bg-white transition-all duration-500 ease-out shadow-inner"
-          style={{ height: `${whitePercentage}%` }}
-        />
-      </div>
-
-      {/* Bottom White Side Score Label (if white leads or equal) */}
-      <div className="w-full text-center pb-1.5 z-10">
-        {displayEval >= 0 && (
-          <span className="text-[10px] font-mono font-extrabold text-[#161512] bg-white/95 px-1 py-0.5 rounded shadow">
-            {formattedEval}
-          </span>
-        )}
-      </div>
+      <div
+        className="bg-white transition-all duration-500 ease-out"
+        style={horizontal ? { width: `${whitePct}%`, height: "100%" } : { height: `${whitePct}%`, width: "100%" }}
+      />
+      <span
+        className={`absolute text-[10px] font-mono font-extrabold px-1 rounded ${
+          horizontal
+            ? `top-1/2 -translate-y-1/2 ${whiteLeads ? "left-1 text-[#161512]" : "right-1 text-white"}`
+            : `left-1/2 -translate-x-1/2 ${whiteLeads ? "bottom-1 text-[#161512]" : "top-1 text-white"}`
+        }`}
+      >
+        {label}
+      </span>
     </div>
   );
 }

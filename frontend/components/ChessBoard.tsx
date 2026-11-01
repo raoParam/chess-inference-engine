@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import { Chessboard } from "react-chessboard";
 import { Chess, Square } from "chess.js";
 
@@ -28,6 +28,8 @@ interface ChessBoardProps {
   customDarkSquareColor?: string;
   customLightSquareColor?: string;
   mode?: BoardInteractionMode;
+  arrows?: Array<[string, string, string]>;
+  lastMoveColor?: string;
 }
 
 export default function ChessBoard({
@@ -38,7 +40,20 @@ export default function ChessBoard({
   customDarkSquareColor = BOARD_THEME.darkSquare,
   customLightSquareColor = BOARD_THEME.lightSquare,
   mode = "review",
+  arrows,
+  lastMoveColor,
 }: ChessBoardProps): React.JSX.Element {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [boardWidth, setBoardWidth] = useState<number>(320);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    setBoardWidth(Math.floor(el.clientWidth));
+    const ro = new ResizeObserver(([entry]) => setBoardWidth(Math.floor(entry.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
 
   // Current chess.js instance representing the current board position
@@ -79,6 +94,7 @@ export default function ChessBoard({
     customSquareStyles[lastMove.to] = {
       backgroundColor: BOARD_THEME.lastMoveTo,
     };
+    if (lastMoveColor) customSquareStyles[lastMove.to] = { backgroundColor: lastMoveColor };
   }
 
   // 2. Checked King Layer
@@ -225,8 +241,27 @@ export default function ChessBoard({
     setSelectedSquare(null);
   };
 
+  // Deduplicate custom arrows to prevent react-chessboard key collisions on `${from}-${to}`
+  const uniqueArrows = useMemo(() => {
+    if (!arrows || arrows.length === 0) return [];
+    const seen = new Set<string>();
+    const res: Array<[string, string, string]> = [];
+    for (const a of arrows) {
+      if (!a || !a[0] || !a[1] || a[0] === a[1]) continue;
+      const key = `${a[0]}-${a[1]}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        res.push(a);
+      }
+    }
+    return res;
+  }, [arrows]);
+
   return (
-    <div className="w-full max-w-[520px] aspect-square rounded-xl overflow-hidden shadow-2xl border border-[#363430] bg-[#161512] flex items-center justify-center">
+    <div
+      ref={wrapRef}
+      className="w-full min-w-0 max-w-[560px] aspect-square rounded-xl overflow-hidden shadow-2xl border border-[#363430] bg-[#161512] flex items-center justify-center"
+    >
       <Chessboard
         position={position}
         onPieceDrop={handlePieceDrop}
@@ -235,11 +270,12 @@ export default function ChessBoard({
         onPieceDragEnd={handlePieceDragEnd}
         isDraggablePiece={isDraggablePiece}
         boardOrientation={boardOrientation}
-        boardWidth={520}
+        boardWidth={boardWidth}
         customSquareStyles={customSquareStyles}
         customDarkSquareStyle={{ backgroundColor: customDarkSquareColor }}
         customLightSquareStyle={{ backgroundColor: customLightSquareColor }}
-        animationDuration={200}
+        animationDuration={mode === "interactive" ? 0 : 150}
+        customArrows={(uniqueArrows as any) ?? []}
       />
     </div>
   );

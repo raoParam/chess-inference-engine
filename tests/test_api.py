@@ -29,6 +29,9 @@ class TestAPIEndpoints(unittest.TestCase):
         self.client = TestClient(app)
         _EXPLAIN_CACHE.clear()
         _EXPLAIN_RATE_LIMIT.clear()
+        patcher = patch("backend.api.routes.analyze.get_cloud_eval", return_value=None)
+        self.mock_default_cloud_eval = patcher.start()
+        self.addCleanup(patcher.stop)
 
     @patch("backend.api.routes.analyze.analyze")
     def test_post_analyze_move_qh5_blunder(self, mock_analyze: MagicMock) -> None:
@@ -512,6 +515,288 @@ class TestAPIEndpoints(unittest.TestCase):
                 else:
                     self.assertEqual(res.status_code, 429)
                     self.assertIn("Explanation limit reached", res.json()["detail"])
+
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish analyze should not be called"))
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.api.routes.analyze.get_cloud_eval")
+    def test_post_analyze_game_lichess_eval_for_non_book_moves(
+        self, mock_cloud_eval: MagicMock, mock_lookup: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """Asserts every non-book move has eval_source == 'lichess', analysis_stage == 2, and Stockfish analyze was never called."""
+        mock_cloud_eval.return_value = StockfishResult(
+            eval=0.3, best_move="e4", pv=["e2e4"], depth=40
+        )
+        pgn_text = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        moves = data["moves"]
+        self.assertEqual(len(moves), 6)
+        for m in moves:
+            self.assertEqual(m["eval_source"], "lichess")
+            self.assertEqual(m["analysis_stage"], 2)
+
+        mock_analyze.assert_not_called()
+
+    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
+    @patch("chess.engine.SimpleEngine.popen_uci")
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.api.routes.analyze.get_cloud_eval")
+    def test_post_analyze_game_consecutive_miss_cutoff(
+        self, mock_cloud_eval: MagicMock, mock_lookup: MagicMock, mock_popen: MagicMock, mock_get_exe: MagicMock
+    ) -> None:
+        """Asserts get_cloud_eval returning None on a 6+ move non-book game is called exactly 2 times (cutoff) and moves have eval_source == 'stockfish'."""
+        mock_cloud_eval.side_effect = lambda fen: None
+
+        mock_score = MagicMock()
+        mock_score.is_mate.return_value = False
+        mock_score.score.return_value = 10
+
+        mock_engine = MagicMock()
+        mock_engine.analyse.return_value = [{
+            "score": MagicMock(white=MagicMock(return_value=mock_score)),
+            "pv": [chess.Move.from_uci("g1f3")],
+            "depth": SCREENING_DEPTH,
+        }]
+        mock_popen.return_value = mock_engine
+
+        pgn_text = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        moves = data["moves"]
+        self.assertEqual(len(moves), 6)
+        for m in moves:
+            self.assertEqual(m["eval_source"], "stockfish")
+
+        self.assertEqual(mock_cloud_eval.call_count, 2)
+
+    @patch("backend.api.routes.analyze.analyze")
+    @patch("backend.api.routes.analyze.lookup_opening", return_value=None)
+    @patch("backend.api.routes.analyze.get_cloud_eval")
+    def test_post_analyze_game_mixed_lichess_stockfish_move_re_evaluates(
+        self, mock_cloud_eval: MagicMock, mock_lookup: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """Asserts mixed moves re-evaluate Lichess side with Stockfish and set eval_source='stockfish'."""
+        cloud_calls = 0
+
+        def mock_cloud(fen: str):
+            nonlocal cloud_calls
+            cloud_calls += 1
+            if cloud_calls <= 3:
+                return StockfishResult(eval=0.5, best_move="e4", pv=["e2e4"], depth=40)
+            return None
+
+        mock_cloud_eval.side_effect = mock_cloud
+        mock_analyze.return_value = StockfishResult(
+            eval=0.9, best_move="Nf3", pv=["g1f3"], depth=SCREENING_DEPTH
+        )
+
+        pgn_text = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        moves = data["moves"]
+
+        # Move 0: lichess -> lichess
+        self.assertEqual(moves[0]["eval_source"], "lichess")
+        # Move 1: lichess -> lichess
+        self.assertEqual(moves[1]["eval_source"], "lichess")
+
+        # Move 2: before position (pos 2) is Lichess, after position (pos 3) is Stockfish
+        mixed_move = moves[2]
+        self.assertEqual(mixed_move["eval_source"], "stockfish")
+        self.assertEqual(mixed_move["eval_before"], 0.9)
+        self.assertNotEqual(mixed_move["eval_before"], 0.5)
+
+    @patch("backend.api.routes.analyze.analyze")
+    @patch("backend.api.routes.analyze.get_cloud_eval")
+    def test_post_analyze_move_quick_both_lichess_hits(
+        self, mock_cloud_eval: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """quick + both Lichess hits -> eval_source 'lichess', Stockfish never called"""
+        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        mock_cloud_eval.return_value = StockfishResult(
+            eval=0.4, best_move="d2d4", pv=["d2d4"], depth=40
+        )
+
+        payload = {
+            "fen_before": fen_before,
+            "move": "d4",
+            "player_level": "intermediate",
+            "tier": "quick",
+        }
+        response = self.client.post("/analyze/move", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        self.assertEqual(data["eval_source"], "lichess")
+        self.assertEqual(data["analysis_stage"], 2)
+        mock_analyze.assert_not_called()
+
+    @patch("backend.api.routes.analyze.analyze")
+    @patch("backend.api.routes.analyze.get_cloud_eval")
+    def test_post_analyze_move_quick_one_lichess_miss(
+        self, mock_cloud_eval: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """quick + one Lichess miss -> eval_source 'stockfish' for both sides"""
+        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        mock_cloud_eval.side_effect = [
+            StockfishResult(eval=0.4, best_move="d2d4", pv=["d2d4"], depth=40),
+            None,
+        ]
+        mock_analyze.return_value = StockfishResult(
+            eval=0.5, best_move="d2d4", pv=["d2d4"], depth=SCREENING_DEPTH
+        )
+
+        payload = {
+            "fen_before": fen_before,
+            "move": "d4",
+            "player_level": "intermediate",
+            "tier": "quick",
+        }
+        response = self.client.post("/analyze/move", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        self.assertEqual(data["eval_source"], "stockfish")
+        self.assertEqual(data["analysis_stage"], 1)
+        self.assertEqual(mock_analyze.call_count, 2)
+
+    @patch("backend.api.routes.analyze.get_explanation")
+    @patch("backend.api.routes.analyze.analyze")
+    @patch("backend.api.routes.analyze.get_cloud_eval")
+    def test_post_analyze_move_quick_llm_never_called(
+        self,
+        mock_cloud_eval: MagicMock,
+        mock_analyze: MagicMock,
+        mock_get_explanation: MagicMock,
+    ) -> None:
+        """quick -> the LLM is never called"""
+        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        mock_cloud_eval.return_value = StockfishResult(
+            eval=0.4, best_move="d2d4", pv=["d2d4"], depth=40
+        )
+
+        payload = {
+            "fen_before": fen_before,
+            "move": "d4",
+            "player_level": "intermediate",
+            "tier": "quick",
+            "use_llm": True,
+            "api_key": "dummy_key",
+        }
+        response = self.client.post("/analyze/move", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        self.assertEqual(data["explanation_source"], "template")
+        mock_get_explanation.assert_not_called()
+
+    @patch("backend.api.routes.analyze.analyze")
+    @patch("backend.api.routes.analyze.get_cloud_eval")
+    def test_post_analyze_move_deep_uses_stockfish(
+        self, mock_cloud_eval: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """deep -> Stockfish is used"""
+        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        mock_analyze.return_value = StockfishResult(
+            eval=0.6, best_move="d2d4", pv=["d2d4"], depth=DEEP_ANALYSIS_DEPTH
+        )
+
+        payload = {
+            "fen_before": fen_before,
+            "move": "d4",
+            "player_level": "intermediate",
+            "tier": "deep",
+        }
+        response = self.client.post("/analyze/move", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        self.assertEqual(data["eval_source"], "stockfish")
+        self.assertEqual(data["analysis_stage"], 2)
+        mock_cloud_eval.assert_not_called()
+        self.assertEqual(mock_analyze.call_count, 2)
+
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish analyze should not be called"))
+    @patch("backend.api.routes.analyze.StockfishSession", side_effect=RuntimeError("StockfishSession should not be called"))
+    @patch("backend.api.routes.analyze.get_explanation", return_value="Text. Lesson: L.")
+    def test_post_analyze_explain_book_move_with_llm(
+        self, mock_get_explanation: MagicMock, mock_session: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """explain route with a book move and use_llm: get_explanation patched to return 'Text. Lesson: L.' gives explanation_source 'llm' and explanation 'Text.'."""
+        payload = {
+            "fen_before": chess.STARTING_FEN,
+            "move": "d4",
+            "eval_before": 0.2,
+            "eval_after": 0.3,
+            "best_move": "d2d4",
+            "pv": ["d2d4", "d7d5"],
+            "analysis_stage": 1,
+            "analysis_depth": 15,
+            "player_level": "intermediate",
+        }
+        response = self.client.post("/analyze/explain", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["explanation_source"], "llm")
+        self.assertEqual(data["explanation"], "Text.")
+        self.assertEqual(data["lesson"], "L.")
+        mock_get_explanation.assert_called_once()
+
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish analyze should not be called"))
+    @patch("backend.api.routes.analyze.StockfishSession", side_effect=RuntimeError("StockfishSession should not be called"))
+    @patch("backend.api.routes.analyze.get_explanation", return_value=None)
+    def test_post_analyze_explain_book_move_llm_fallback_to_book(
+        self, mock_get_explanation: MagicMock, mock_session: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """explain route with a book move and use_llm: get_explanation returning None gives explanation_source 'book'."""
+        payload = {
+            "fen_before": chess.STARTING_FEN,
+            "move": "d4",
+            "eval_before": 0.2,
+            "eval_after": 0.3,
+            "best_move": "d2d4",
+            "pv": ["d2d4", "d7d5"],
+            "analysis_stage": 1,
+            "analysis_depth": 15,
+            "player_level": "intermediate",
+        }
+        response = self.client.post("/analyze/explain", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["explanation_source"], "book")
+        self.assertIn("Theoretical book move", data["explanation"])
+        mock_get_explanation.assert_called_once()
+
+    @patch("backend.api.routes.analyze.analyze")
+    def test_post_analyze_game_book_move_source_book_even_with_llm(self, mock_analyze: MagicMock) -> None:
+        """Existing /analyze/game paths still return explanation_source 'book' for book moves."""
+        mock_analyze.return_value = StockfishResult(
+            eval=+0.2, best_move="Nf3", pv=["Nf3"], depth=15
+        )
+        pgn_text = "1. e4 e5 *"
+        payload = {
+            "pgn": pgn_text,
+            "player_level": "intermediate",
+            "use_llm": True,
+        }
+        response = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        first_move = data["moves"][0]
+        self.assertTrue(first_move["opening_book_hit"])
+        self.assertEqual(first_move["explanation_source"], "book")
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ import chess.engine
 from backend.config import (
     DEFAULT_MOVE_TIME_LIMIT,
     STOCKFISH_DEPTH,
+    STOCKFISH_ELO_CAP,
     STOCKFISH_HASH_MB,
     STOCKFISH_MULTIPV,
     STOCKFISH_PATH,
@@ -87,14 +88,14 @@ class StockfishSession:
                         resolved_path,
                         timeout=self.time_limit,
                     )
-                    self.engine.configure(
-                        {
-                            "Threads": self.threads,
-                            "Hash": self.hash_mb,
-                            "UCI_LimitStrength": True,
-                            "UCI_Elo": 2400,
-                        }
-                    )
+                    config = {
+                        "Threads": self.threads,
+                        "Hash": self.hash_mb,
+                    }
+                    if STOCKFISH_ELO_CAP > 0:
+                        config["UCI_LimitStrength"] = True
+                        config["UCI_Elo"] = max(STOCKFISH_ELO_CAP, 1320)
+                    self.engine.configure(config)
                     logger.info("Stockfish subprocess started and configured successfully")
                 except Exception as exc:
                     logger.error(f"Failed to start Stockfish subprocess: {exc}")

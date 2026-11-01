@@ -19,11 +19,14 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from backend.explanation.llm_generator import (
     _GROQ_COOLDOWN_UNTIL,
     _KEY_COOLDOWN_UNTIL,
+    build_llm_prompt,
     call_anthropic,
     call_gemini,
     call_groq,
     get_explanation,
 )
+from backend.models import ConceptMatch, StockfishResult
+from backend.engine.position_delta import compute_position_delta
 
 
 class TestLLMGenerator(unittest.TestCase):
@@ -259,6 +262,46 @@ class TestLLMGenerator(unittest.TestCase):
         """Tests that get_explanation returns None when no keys are available."""
         result = get_explanation(prompt="Analyze move")
         self.assertIsNone(result)
+
+    def test_build_llm_prompt_black_move(self) -> None:
+        """build_llm_prompt for Black move e5 contains 'Black played' and 'Black's point of view',
+        does not contain any concept id, and contains 'not yet played' when pv and fen_before are given."""
+        fen_before = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        delta = compute_position_delta(fen_before, "e7e5")
+        concept = ConceptMatch(
+            concept_id="custom_secret_concept_id",
+            confidence="high",
+            evidence=[],
+        )
+        sf_before = StockfishResult(
+            eval=0.2,
+            best_move="e5",
+            pv=["e7e5", "g1f3"],
+            depth=18,
+            mate_in=None,
+        )
+        sf_after = StockfishResult(
+            eval=0.3,
+            best_move="",
+            pv=[],
+            depth=18,
+            mate_in=None,
+        )
+
+        prompt = build_llm_prompt(
+            delta=delta,
+            concepts=[concept],
+            stockfish_before=sf_before,
+            stockfish_after=sf_after,
+            classification="BEST",
+            player_level="intermediate",
+            fen_before=fen_before,
+        )
+
+        self.assertIn("Black played", prompt)
+        self.assertIn("Black's point of view", prompt)
+        self.assertNotIn("custom_secret_concept_id", prompt)
+        self.assertIn("not yet played", prompt)
 
 
 if __name__ == "__main__":

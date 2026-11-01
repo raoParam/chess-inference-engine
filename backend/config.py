@@ -47,6 +47,7 @@ STOCKFISH_PATH: str = os.getenv("STOCKFISH_PATH", "stockfish")
 # Stockfish Hardware / Resource Constraints (Optimized for 512MB RAM & shared CPU)
 STOCKFISH_THREADS: int = int(os.getenv("STOCKFISH_THREADS", "1"))
 STOCKFISH_HASH_MB: int = int(os.getenv("STOCKFISH_HASH_MB", "16"))
+STOCKFISH_ELO_CAP: int = int(os.getenv("STOCKFISH_ELO_CAP", "0"))   # 0 = uncapped
 
 # Default / Single-Move Stockfish Analysis Parameters
 STOCKFISH_DEPTH: int = int(os.getenv("STOCKFISH_DEPTH", "18"))
@@ -77,7 +78,8 @@ SACRIFICE_COMPENSATION_THRESHOLD: float = 0.5
 
 # LLM API Settings
 LLM_API_URL: str = os.getenv("LLM_API_URL", "https://api.anthropic.com/v1/messages")
-EXPLAIN_MAX_PER_HOUR: int = int(os.getenv("EXPLAIN_MAX_PER_HOUR", "40"))
+EXPLAIN_MAX_PER_HOUR: int = int(os.getenv("EXPLAIN_MAX_PER_HOUR", "200"))
+LICHESS_ENABLED: bool = os.getenv("LICHESS_ENABLED", "true").lower() in ("1", "true", "yes")
 
 GEMINI_API_KEY_1: str = os.getenv("GEMINI_API_KEY_1", "").strip().strip('"').strip("'")
 GEMINI_API_KEY_2: str = os.getenv("GEMINI_API_KEY_2", "").strip().strip('"').strip("'")
