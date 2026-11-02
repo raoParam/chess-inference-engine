@@ -22,6 +22,8 @@ export interface AnalyzeOptions {
   movetimeMs: number;
   multipv?: number;
   depth?: number;
+  onUpdate?: (lines: EngineLine[], depth: number) => void;
+  isStale?: () => boolean;
 }
 
 export type EngineKind = "lite" | "full";
@@ -84,6 +86,7 @@ export class StockfishEngine {
 
   private async run(fen: string, opts: AnalyzeOptions): Promise<EngineEval> {
     await this.init();
+    if (opts.isStale?.()) return { fen, bestMove: "", depth: 0, cp: null, mate: null, pv: [], lines: [], nps: 0, ms: 0 };
     const multipv = opts.multipv ?? 1;
     const sign = fen.split(" ")[1] === "b" ? -1 : 1; // UCI scores are from the side to move
     const lines = new Map<number, EngineLine>();
@@ -114,6 +117,7 @@ export class StockfishEngine {
         mate: kind === "mate" ? val * sign : null,
         pv: pi >= 0 ? t.slice(pi + 1) : [],
       });
+      if (opts.onUpdate && mpv === multipv) opts.onUpdate([...lines.values()].sort((a, b) => a.multipv - b.multipv), Number(t[di + 1]));
     });
     let go = `go movetime ${opts.movetimeMs}`;
     if (opts.depth) go += ` depth ${opts.depth}`;

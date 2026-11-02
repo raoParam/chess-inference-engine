@@ -8,9 +8,12 @@ import MoveList from "@/components/MoveList";
 import MoveStrip from "@/components/MoveStrip";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
+import SettingsSheet from "@/components/SettingsSheet";
+import AnalysisLines from "@/components/AnalysisLines";
 import { GameAnalysisResponse, MoveAnalysis, analyzeMove, toClientPosition } from "@/lib/api";
 import { getSharedEngine } from "@/lib/engine/shared";
 import { useGameAnalysis } from "@/lib/useGameAnalysis";
+import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
 
 const DEFAULT_SAMPLE_ANALYSIS: GameAnalysisResponse = {
   game_id: "sample-game",
@@ -251,8 +254,31 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const [playerLevel, setPlayerLevel] = useState<string>(meta?.playerLevel || "intermediate");
   const [useLlm, setUseLlm] = useState<boolean>(meta?.useLlm ?? false);
   const [apiKey, setApiKey] = useState<string>(meta?.apiKey || "");
+  const [showSettings, setShowSettings] = useState(false);
   const userProvider: string = meta?.userProvider || "gemini";
   const streamPgn: string | null = meta?.isFast && meta?.pgn ? meta.pgn : null;
+
+  const [multipv, setMultipv] = useState<number>(3);
+  const [movetimeMs, setMovetimeMs] = useState<number>(3000);
+  const [analysisOn, setAnalysisOn] = useState<boolean>(true);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("mw_engine_settings");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed.multipv === "number") setMultipv(parsed.multipv);
+        if (typeof parsed.movetimeMs === "number") setMovetimeMs(parsed.movetimeMs);
+        if (typeof parsed.analysisOn === "boolean") setAnalysisOn(parsed.analysisOn);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mw_engine_settings", JSON.stringify({ multipv, movetimeMs, analysisOn }));
+    } catch {}
+  }, [multipv, movetimeMs, analysisOn]);
 
   const { moves, summary, status, scan, explainState, requestExplanation } = useGameAnalysis({
     initial,
@@ -371,6 +397,14 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
 
   const canShowBest = !exploreMode && !!bestSq && !!playedSq && (bestSq.from !== playedSq.from || bestSq.to !== playedSq.to);
   const isShowingBest = showBest && canShowBest;
+
+  const liveFen = exploreMode ? (exploreFen || boardPosition) : showBest ? fenBefore : boardPosition;
+  const scanning = status === "streaming" || scan !== null;
+  const { lines: liveLines, depth: liveDepth } = useLiveAnalysis(liveFen, {
+    enabled: analysisOn && !scanning,
+    multipv,
+    movetimeMs,
+  });
 
   const LAST_MOVE_TINT: Record<string, string> = {
     BLUNDER: "rgba(250, 65, 45, 0.55)",
@@ -513,63 +547,55 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const displayedAnalysis = exploreMode ? exploreResult : currentAnalysis;
 
   return (
-    <div className="min-h-screen bg-[#161512] text-[#e0deda] p-2 pb-20 md:p-4 lg:pb-6 flex flex-col items-center">
-      {/* Top Header */}
-      <header className="w-full max-w-6xl mb-2 md:mb-3 flex items-center justify-between border-b border-[#363430] pb-3">
-        <div className="flex items-center gap-3">
-          <span className="text-xl">♟️</span>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold tracking-tight text-white">
-                Game Review
-              </h1>
-              {status === "streaming" && (
-                <span className="flex items-center gap-1.5 text-[11px] text-[#a8a6a2]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#81b64c] animate-pulse" />
-                  {scan
-                    ? `Scanning ${scan.done}/${scan.total} (pass ${scan.phase})`
-                    : `Deepening analysis ${moves.filter((m) => (m.analysis_stage ?? 0) >= 2 || m.eval_source === "book").length}/${moves.length}`}
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-[#797774] hidden md:block">
-              Navigate using <kbd className="bg-[#1b1a17] px-1 py-0.2 rounded border border-[#363430] font-mono text-[#a8a6a2]">&larr;</kbd> <kbd className="bg-[#1b1a17] px-1 py-0.2 rounded border border-[#363430] font-mono text-[#a8a6a2]">&rarr;</kbd> keys
+    <div className="min-h-screen bg-[#161512] text-[#e0deda]">
+      <div className="mx-auto w-full max-w-6xl px-3 pb-6">
+        <header className="sticky top-0 z-30 -mx-3 px-3 py-2 bg-[#161512]/95 backdrop-blur flex items-center justify-between border-b border-[#363430]">
+          <Link href="/" aria-label="Back" className="p-2 -ml-2 text-xl text-white">←</Link>
+          <h1 className="text-base font-bold text-white">Analysis</h1>
+          <button onClick={() => setShowSettings(true)} aria-label="Settings" className="p-2 -mr-2 text-lg">⚙️</button>
+        </header>
+
+        <main className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-5 lg:items-start">
+          {status === "streaming" && (
+            <p className="text-[11px] text-[#a8a6a2] col-span-full">
+              {scan
+                ? `Scanning ${scan.done}/${scan.total} (pass ${scan.phase})`
+                : `Deepening analysis ${moves.filter((m) => (m.analysis_stage ?? 0) >= 2 || m.eval_source === "book").length}/${moves.length}`}
             </p>
-          </div>
-        </div>
+          )}
 
-        <Link
-          href="/"
-          className="text-xs bg-[#262522] hover:bg-[#312f2b] text-[#c3c1be] hover:text-white px-3 py-1.5 rounded-lg border border-[#363430] transition font-semibold"
-        >
-          &larr; New Game
-        </Link>
-      </header>
+          <section className="order-1 lg:col-start-8 lg:col-span-5 lg:row-start-1">
+            <ExplanationPanel
+              analysis={displayedAnalysis}
+              onExplain={exploreMode ? undefined : () => requestExplanation(selectedMoveIndex)}
+              explainState={exploreMode ? undefined : explainState[selectedMoveIndex]}
+              aiWaiting={aiWaiting}
+            />
+          </section>
 
-      {/* Main Container: Left (Board + Controls) | Right (Explanation + MoveList) */}
-      <main className="w-full max-w-6xl flex flex-col gap-2 lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start">
-        {/* Left Column: Evaluation Bar + Chessboard + Controls */}
-        <div className="contents lg:flex lg:col-span-7 lg:flex-col lg:items-center lg:bg-[#262522] lg:border lg:border-[#363430] lg:rounded-2xl lg:p-4 lg:shadow-xl">
-          <div className="order-1 lg:order-none sticky top-0 z-20 bg-[#161512] pb-2 w-full flex flex-col lg:flex-row gap-2 lg:gap-3 items-stretch justify-center lg:static lg:bg-transparent lg:pb-0">
-            <div className="lg:hidden">
-              <EvalBar
-                orientation="horizontal"
-                evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
-                evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
-                classification={displayedAnalysis?.classification}
-                pending={exploreMode && exploreLoading !== null}
-              />
-            </div>
-            <div className="hidden lg:flex">
-              <EvalBar
-                orientation="vertical"
-                evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
-                evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
-                classification={displayedAnalysis?.classification}
-                pending={exploreMode && exploreLoading !== null}
-              />
-            </div>
-            <div className="flex-1 min-w-0 w-full max-w-[min(100%,52vh)] lg:max-w-[min(100%,calc(100vh-210px))] mx-auto">
+          <section className="order-3 lg:col-start-8 lg:col-span-5 lg:row-start-2">
+            <AnalysisLines
+              fen={liveFen}
+              lines={liveLines}
+              depth={liveDepth}
+              multipv={multipv}
+              enabled={analysisOn}
+              waiting={scanning}
+              engineLabel="Stockfish 19 Lite"
+              onToggle={setAnalysisOn}
+              onOpenSettings={() => setShowSettings(true)}
+            />
+          </section>
+
+          <section className="order-2 lg:col-span-7 lg:col-start-1 lg:row-start-1 lg:row-span-3 flex flex-col gap-3">
+            <EvalBar
+              orientation="horizontal"
+              evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
+              evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
+              classification={displayedAnalysis?.classification}
+              pending={exploreMode && exploreLoading !== null}
+            />
+            <div className="w-full max-w-[min(100%,calc(100vh-300px))] mx-auto">
               <ChessBoard
                 position={exploreMode ? (exploreFen || boardPosition) : isShowingBest ? fenBefore : boardPosition}
                 lastMove={exploreMode ? exploreLastMove : isShowingBest ? undefined : lastMoveSquares}
@@ -589,174 +615,90 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
                 onPieceDrop={exploreMode ? handleExploreMove : undefined}
               />
             </div>
-          </div>
-
-          {/* Board Navigation Bar */}
-          <div className="order-4 fixed bottom-0 inset-x-0 z-30 bg-[#262522] border-t border-[#363430] px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-2 text-xs lg:static lg:order-none lg:bg-transparent lg:border-t lg:px-0 lg:pb-0 lg:mt-3 lg:w-full lg:max-w-[min(100%,calc(100vh-210px))] lg:self-center lg:z-auto">
-            <div className="flex items-center gap-1 bg-[#1b1a17] p-1 rounded-lg border border-[#363430]">
-              <button
-                onClick={goToFirstMove}
-                disabled={selectedMoveIndex === 0}
-                className="px-2.5 py-1 rounded text-[#a8a6a2] hover:text-white hover:bg-[#262522] disabled:opacity-30 disabled:hover:bg-transparent font-bold transition"
-                title="First Move"
-              >
-                |&larr;
-              </button>
-              <button
-                onClick={goToPrevMove}
-                disabled={selectedMoveIndex === 0}
-                className="px-3 py-1 rounded text-[#a8a6a2] hover:text-white hover:bg-[#262522] disabled:opacity-30 disabled:hover:bg-transparent font-bold transition"
-                title="Previous Move (Left Arrow)"
-              >
-                &larr;
-              </button>
-              <button
-                onClick={goToNextMove}
-                disabled={selectedMoveIndex >= moves.length - 1}
-                className="px-3 py-1 rounded text-[#a8a6a2] hover:text-white hover:bg-[#262522] disabled:opacity-30 disabled:hover:bg-transparent font-bold transition"
-                title="Next Move (Right Arrow)"
-              >
-                &rarr;
-              </button>
-              <button
-                onClick={goToLastMove}
-                disabled={selectedMoveIndex >= moves.length - 1}
-                className="px-2.5 py-1 rounded text-[#a8a6a2] hover:text-white hover:bg-[#262522] disabled:opacity-30 disabled:hover:bg-transparent font-bold transition"
-                title="Last Move"
-              >
-                &rarr;|
-              </button>
-            </div>
-
-            <div className="hidden lg:block text-center font-mono text-xs font-semibold text-[#c3c1be]">
-              {exploreMode ? (
-                <span className="text-[#e6912c] flex items-center gap-1.5 font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#e6912c] animate-pulse"></span>
-                  Try a move mode
-                  {exploreLoading && (
-                    <span className="ml-2 text-[#a8a6a2] font-normal">
-                      {exploreLoading === "quick" ? "Analyzing..." : "Deepening..."}
-                    </span>
-                  )}
-                </span>
-              ) : moves.length > 0 ? (
-                <>
-                  Move {selectedMoveIndex + 1} of {moves.length}{" "}
-                  <span className="text-[#81b64c]">({currentAnalysis?.move_san})</span>
-                </>
-              ) : (
-                "Start Position"
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {!exploreMode ? (
-                <button
-                  onClick={() => {
-                    setExploreMode(true);
-                    setExploreFen(boardPosition);
-                    setExploreResult(null);
-                    setExploreLastMove(undefined);
-                  }}
-                  className="px-2.5 py-1 bg-[#81b64c]/20 hover:bg-[#81b64c]/30 text-[#81b64c] hover:text-white rounded-lg border border-[#81b64c]/40 transition font-bold"
-                  title="Try a move from this position"
-                >
-                  💡 Try a move
-                </button>
-              ) : (
-                <button
-                  onClick={exitExploreMode}
-                  className="px-2.5 py-1 bg-[#fa412d]/20 hover:bg-[#fa412d]/30 text-[#fa412d] hover:text-white rounded-lg border border-[#fa412d]/40 transition font-bold"
-                  title="Exit / Back to game"
-                >
-                  &larr; Back to game
-                </button>
-              )}
-
-              {canShowBest && (
-                <button
-                  onClick={() => setShowBest((v) => !v)}
-                  className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#81b64c] rounded-lg border border-[#363430] transition font-bold"
-                >
-                  {isShowingBest ? "Back" : "Best move"}
-                </button>
-              )}
-
-              <button
-                onClick={toggleOrientation}
-                className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#a8a6a2] hover:text-white rounded-lg border border-[#363430] transition font-bold"
-                title="Flip Board"
-              >
-                &#8644; Flip
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile MoveStrip */}
-        <div className="order-2 lg:hidden">
-          <MoveStrip moves={moves} selectedMoveIndex={selectedMoveIndex} onSelectMove={handleSelectMove} />
-        </div>
-
-        {/* Right Column: Game Summary Badges + Unified Explanation Panel + Move List */}
-        <div className="contents lg:flex lg:flex-col lg:col-span-5 lg:gap-3.5 lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto lg:pr-1">
-          {/* Summary Metric Chips */}
-          <div className="order-3 lg:order-none bg-[#262522] border border-[#363430] rounded-xl px-3.5 py-2.5 flex items-center justify-between shadow-sm">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#a8a6a2]">
-              Game Review
-            </span>
-            <div className="flex items-center gap-2 text-xs font-bold">
-              {summary.total_blunders > 0 && (
-                <span className="bg-[#fa412d]/15 text-[#fa412d] border border-[#fa412d]/30 px-2 py-0.5 rounded-md">
-                  {summary.total_blunders} Blunder{summary.total_blunders > 1 ? "s" : ""}
-                </span>
-              )}
-              {summary.total_mistakes > 0 && (
-                <span className="bg-[#e6912c]/15 text-[#e6912c] border border-[#e6912c]/30 px-2 py-0.5 rounded-md">
-                  {summary.total_mistakes} Mistake{summary.total_mistakes > 1 ? "s" : ""}
-                </span>
-              )}
-              {summary.total_inaccuracies > 0 && (
-                <span className="bg-[#f5ba31]/15 text-[#f5ba31] border border-[#f5ba31]/30 px-2 py-0.5 rounded-md">
-                  {summary.total_inaccuracies} Inaccurac{summary.total_inaccuracies > 1 ? "ies" : "y"}
-                </span>
-              )}
-              {summary.total_blunders === 0 &&
-                summary.total_mistakes === 0 &&
-                summary.total_inaccuracies === 0 && (
-                  <span className="bg-[#81b64c]/15 text-[#81b64c] border border-[#81b64c]/30 px-2 py-0.5 rounded-md">
-                    Accurate Play
-                  </span>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                {!exploreMode ? (
+                  <button
+                    onClick={() => {
+                      setExploreMode(true);
+                      setExploreFen(boardPosition);
+                      setExploreResult(null);
+                      setExploreLastMove(undefined);
+                    }}
+                    className="px-2.5 py-1 bg-[#81b64c]/20 hover:bg-[#81b64c]/30 text-[#81b64c] hover:text-white rounded-lg border border-[#81b64c]/40 transition font-bold"
+                    title="Try a move from this position"
+                  >
+                    💡 Try a move
+                  </button>
+                ) : (
+                  <button
+                    onClick={exitExploreMode}
+                    className="px-2.5 py-1 bg-[#fa412d]/20 hover:bg-[#fa412d]/30 text-[#fa412d] hover:text-white rounded-lg border border-[#fa412d]/40 transition font-bold"
+                    title="Exit / Back to game"
+                  >
+                    &larr; Back to game
+                  </button>
                 )}
+
+                {canShowBest && (
+                  <button
+                    onClick={() => setShowBest((v) => !v)}
+                    className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#81b64c] rounded-lg border border-[#363430] transition font-bold"
+                  >
+                    {isShowingBest ? "Back" : "Best move"}
+                  </button>
+                )}
+
+                <button
+                  onClick={toggleOrientation}
+                  className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#a8a6a2] hover:text-white rounded-lg border border-[#363430] transition font-bold"
+                  title="Flip Board"
+                >
+                  &#8644; Flip
+                </button>
+              </div>
+
+              {exploreLoading && (
+                <span className="text-[#a8a6a2] font-mono text-xs">
+                  {exploreLoading === "quick" ? "Analyzing..." : "Deepening..."}
+                </span>
+              )}
             </div>
-          </div>
-
-          {/* Unified Explanation Panel */}
-          <div className="order-3 lg:order-none">
-            <ExplanationPanel
-              analysis={displayedAnalysis}
-              playerLevel={playerLevel}
-              onPlayerLevelChange={setPlayerLevel}
-              useLlm={useLlm}
-              onToggleLlm={setUseLlm}
-              apiKey={apiKey}
-              onApiKeyChange={setApiKey}
-              onExplain={exploreMode ? undefined : () => requestExplanation(selectedMoveIndex)}
-              explainState={exploreMode ? undefined : explainState[selectedMoveIndex]}
-              aiWaiting={aiWaiting}
+            <MoveStrip
+              moves={moves}
+              selectedMoveIndex={selectedMoveIndex}
+              onSelectMove={handleSelectMove}
+              onPrev={goToPrevMove}
+              onNext={goToNextMove}
+              canPrev={selectedMoveIndex > 0}
+              canNext={selectedMoveIndex < moves.length - 1}
             />
-          </div>
+          </section>
 
-          {/* Compact Move List Score Sheet */}
-          <div className="hidden lg:block rounded-xl">
+          <section className="hidden lg:block lg:col-start-8 lg:col-span-5 lg:row-start-3 max-h-[calc(100vh-560px)] overflow-y-auto">
             <MoveList
               moves={moves}
               selectedMoveIndex={selectedMoveIndex}
               onSelectMove={handleSelectMove}
             />
-          </div>
-        </div>
-      </main>
+          </section>
+        </main>
+      </div>
+
+      <SettingsSheet
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        playerLevel={playerLevel}
+        onPlayerLevelChange={setPlayerLevel}
+        useLlm={useLlm}
+        onToggleLlm={setUseLlm}
+        apiKey={apiKey}
+        onApiKeyChange={setApiKey}
+        multipv={multipv}
+        onMultipvChange={setMultipv}
+        movetimeMs={movetimeMs}
+        onMovetimeChange={setMovetimeMs}
+      />
     </div>
   );
 }
