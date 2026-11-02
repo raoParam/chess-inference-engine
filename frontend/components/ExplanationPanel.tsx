@@ -82,13 +82,6 @@ export default function ExplanationPanel({
     analysis.best_move.trim().toLowerCase() !== analysis.move_uci.trim().toLowerCase() &&
     analysis.best_move !== "?";
 
-  // Identify any tactical motif tag
-  const topConcept = analysis.concepts_matched?.[0];
-  const conceptTag =
-    topConcept && topConcept.concept_id !== "fallback"
-      ? topConcept.concept_id.replace(/_/g, " ").toUpperCase()
-      : null;
-
   return (
     <div className="w-full bg-[#262522] border border-[#363430] rounded-xl p-3 md:p-4 flex flex-col gap-3 text-[#e0deda] shadow-md transition-all">
       <div className="flex items-center justify-between gap-2">
@@ -109,11 +102,6 @@ export default function ExplanationPanel({
           </button>
         </div>
       </div>
-      {conceptTag && (
-        <span className="self-start text-[10px] uppercase font-bold tracking-wider bg-[#1b1a17] text-[#81b64c] px-2 py-0.5 rounded border border-[#363430]">
-          {conceptTag}
-        </span>
-      )}
 
       {/* Settings Drawer (Player Level) */}
       {showSettings && (

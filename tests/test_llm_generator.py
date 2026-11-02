@@ -19,12 +19,14 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from backend.explanation.llm_generator import (
     _GROQ_COOLDOWN_UNTIL,
     _KEY_COOLDOWN_UNTIL,
+    _eval_phrase,
     build_llm_prompt,
     call_anthropic,
     call_gemini,
     call_groq,
     get_explanation,
 )
+from backend.engine.stockfish_client import MATE_EVAL_MAX
 from backend.models import ConceptMatch, StockfishResult
 from backend.engine.position_delta import compute_position_delta
 
@@ -264,8 +266,8 @@ class TestLLMGenerator(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_build_llm_prompt_black_move(self) -> None:
-        """build_llm_prompt for Black move e5 contains 'Black played' and 'Black's point of view',
-        does not contain any concept id, and contains 'not yet played' when pv and fen_before are given."""
+        """build_llm_prompt for Black move e5 contains 'Black played', does not contain
+        any concept id, and contains 'not yet played' when pv and fen_before are given."""
         fen_before = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
         delta = compute_position_delta(fen_before, "e7e5")
         concept = ConceptMatch(
@@ -299,9 +301,117 @@ class TestLLMGenerator(unittest.TestCase):
         )
 
         self.assertIn("Black played", prompt)
-        self.assertIn("Black's point of view", prompt)
         self.assertNotIn("custom_secret_concept_id", prompt)
         self.assertIn("not yet played", prompt)
+
+    def test_build_llm_prompt_requirements(self) -> None:
+        """Tests the new build_llm_prompt rules:
+        - the prompt never contains ' you '
+        - with delta.forks_created=['x'] and pins_created=['y'], neither word nor their text appears in the prompt
+        - a Black move says 'Black played' and a White move says 'White played'
+        - the continuation contains at most 3 SAN moves
+        - label BEST makes the prompt contain 'the engine's top choice'
+        """
+        fen_black = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        delta_black = compute_position_delta(fen_black, "e7e5")
+        delta_black.forks_created = ["x"]
+        delta_black.pins_created = ["y"]
+
+        sf_before = StockfishResult(
+            eval=0.2,
+            best_move="e5",
+            pv=["e7e5", "g1f3", "b8c6", "f1b5", "a7a6"],
+            depth=18,
+            mate_in=None,
+        )
+        sf_after = StockfishResult(
+            eval=0.3,
+            best_move="",
+            pv=[],
+            depth=18,
+            mate_in=None,
+        )
+
+        prompt_black = build_llm_prompt(
+            delta=delta_black,
+            concepts=[],
+            stockfish_before=sf_before,
+            stockfish_after=sf_after,
+            classification="BEST",
+            player_level="intermediate",
+            fen_before=fen_black,
+        )
+
+        # 1. the prompt never contains " you "
+        self.assertNotIn(" you ", prompt_black)
+        facts_lines = [l for l in prompt_black.split("\n") if l.startswith("- ") and not l.startswith("- The engine's line")]
+        for fl in facts_lines:
+            self.assertNotIn("you", fl.lower())
+
+        # 2. with delta.forks_created and pins_created set, neither word nor their text appears in the prompt facts
+        fork_text = "knight fork on c7"
+        pin_text = "bishop pin on d4"
+        delta_black.forks_created = [fork_text]
+        delta_black.pins_created = [pin_text]
+        prompt_with_tactics = build_llm_prompt(
+            delta=delta_black,
+            concepts=[],
+            stockfish_before=sf_before,
+            stockfish_after=sf_after,
+            classification="BEST",
+            player_level="intermediate",
+            fen_before=fen_black,
+        )
+        self.assertNotIn(fork_text, prompt_with_tactics)
+        self.assertNotIn(pin_text, prompt_with_tactics)
+        self.assertNotIn("creates a fork", prompt_with_tactics)
+        self.assertNotIn("creates a pin", prompt_with_tactics)
+        tactics_facts = [l for l in prompt_with_tactics.split("\n") if l.startswith("- ") and not l.startswith("- The engine's line")]
+        for fl in tactics_facts:
+            self.assertNotIn("fork", fl.lower())
+            self.assertNotIn("pin", fl.lower())
+
+        # 3. a Black move says "Black played" and a White move says "White played"
+        self.assertIn("Black played", prompt_black)
+
+        fen_white = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        delta_white = compute_position_delta(fen_white, "e2e4")
+        prompt_white = build_llm_prompt(
+            delta=delta_white,
+            concepts=[],
+            stockfish_before=sf_before,
+            stockfish_after=sf_after,
+            classification="BEST",
+            player_level="intermediate",
+            fen_before=fen_white,
+        )
+        self.assertIn("White played", prompt_white)
+
+        # 4. the continuation contains at most 3 SAN moves
+        self.assertIn("The engine's line from the position before the move starts:", prompt_black)
+        cont_line = [l for l in prompt_black.split("\n") if "The engine's line from the position" in l][0]
+        self.assertNotIn("Bb5", cont_line)
+        self.assertNotIn("a6", cont_line)
+
+        # 5. label BEST makes the prompt contain "the engine's top choice"
+        self.assertIn("the engine's top choice", prompt_black)
+
+
+    def test_eval_phrase(self) -> None:
+        """Tests _eval_phrase mapping logic."""
+        self.assertEqual(_eval_phrase(999.0), "a forced checkmate for White")
+        self.assertEqual(_eval_phrase(-950.0), "a forced checkmate for Black")
+        self.assertEqual(_eval_phrase(0.0), "roughly equal")
+        self.assertEqual(_eval_phrase(0.2), "roughly equal")
+        self.assertEqual(_eval_phrase(-0.25), "roughly equal")
+        self.assertEqual(_eval_phrase(0.5), "a slight edge for White")
+        self.assertEqual(_eval_phrase(-0.7), "a slight edge for Black")
+        self.assertEqual(_eval_phrase(1.2), "a clear edge for White")
+        self.assertEqual(_eval_phrase(-1.5), "a clear edge for Black")
+        self.assertEqual(_eval_phrase(3.0), "a big advantage for White")
+        self.assertEqual(_eval_phrase(-3.5), "a big advantage for Black")
+        self.assertEqual(_eval_phrase(5.0), "a winning advantage for White")
+        self.assertEqual(_eval_phrase(-6.0), "a winning advantage for Black")
 
 
 if __name__ == "__main__":

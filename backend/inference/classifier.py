@@ -3,15 +3,36 @@
 Layer: Layer 3 — Classification
 Responsibility: Combines engine evaluation shifts, position facts (PositionDelta),
 and inferred chess concepts (ConceptMatch) into authoritative move classifications
-(BRILLIANT, GREAT, BEST, GOOD, INACCURACY, MISTAKE, BLUNDER) and insightful summary reasons.
+(BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, BOOK, INACCURACY, MISS, MISTAKE, BLUNDER)
+based on expected points (win probability).
 """
 
+import math
 from typing import List, Optional, Tuple
 
 import chess
 
-from backend.config import EVAL_THRESHOLDS, SACRIFICE_COMPENSATION_THRESHOLD
-from backend.models import ConceptMatch, PositionDelta, StockfishResult
+from backend.engine.stockfish_client import MATE_EVAL_MAX
+from backend.explanation.refutation import sacrifice_points
+from backend.models import ConceptMatch, MoveAnalysisSchema, PositionDelta, StockfishResult
+
+
+def expected_points(pawns: float, mover_is_white: bool) -> float:
+    """Expected points (win probability) from the mover's point of view.
+
+    Mate scores (abs(pawns) >= MATE_EVAL_MAX - 100) return 1.0 or 0.0 for the mover.
+    Non-mate scores return 1 / (1 + exp(-0.00368208 * cp)), where cp is clamped to [-1000, 1000]
+    and evaluated from the mover's perspective.
+    """
+    if abs(pawns) >= MATE_EVAL_MAX - 100:
+        if pawns > 0:
+            return 1.0 if mover_is_white else 0.0
+        else:
+            return 0.0 if mover_is_white else 1.0
+
+    sign = 1 if mover_is_white else -1
+    cp = max(-1000.0, min(1000.0, pawns * 100.0 * sign))
+    return 1.0 / (1.0 + math.exp(-0.00368208 * cp))
 
 
 def classify_move(
@@ -19,93 +40,90 @@ def classify_move(
     concepts: List[ConceptMatch],
     stockfish_before: StockfishResult,
     stockfish_after: StockfishResult,
+    fen_before: str = "",
 ) -> Tuple[str, str]:
-    """Classifies a move into BRILLIANT, GREAT, BEST, GOOD, INACCURACY, MISTAKE, or BLUNDER.
+    """Classifies a move into BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, or BLUNDER.
 
     Inputs:
         delta: PositionDelta observations.
         concepts: Matched chess concepts.
         stockfish_before: Stockfish evaluation before the move.
         stockfish_after: Stockfish evaluation after the move.
+        fen_before: FEN string before the move (used for sacrifice analysis).
 
     Outputs:
         Tuple of (classification_label, short_reason).
     """
+    mover_is_white = (delta.color == "white")
+    ep_before = expected_points(stockfish_before.eval, mover_is_white)
+    ep_after = expected_points(stockfish_after.eval, mover_is_white)
+    loss = max(0.0, ep_before - ep_after)
+
     is_best_move = (
         stockfish_before.best_move == delta.move_san
         or stockfish_before.best_move == delta.move_uci
     )
 
-    # 1. Mate checks
-    if stockfish_after.mate_in == 0:
-        return "BEST", "Checkmate delivered."
+    # 1. BOOK: unchanged
+    if delta.move_san == "BOOK" or stockfish_before.best_move == "BOOK":
+        return "BOOK", "Move matches known opening theory."
 
-    mover_has_mate = (
-        (delta.color == "white" and stockfish_after.mate_in is not None and stockfish_after.mate_in > 0)
-        or (delta.color == "black" and stockfish_after.mate_in is not None and stockfish_after.mate_in < 0)
+    # 2. BRILLIANT: loss <= 0.02 and sacrifice_points >= 2 and EP(before) < 0.90 and EP(after) >= 0.45
+    sac_pts = (
+        sacrifice_points(fen_before, delta.move_uci, stockfish_after.pv)
+        if fen_before
+        else 0
     )
-    mover_blundered_mate = (
-        (delta.color == "white" and stockfish_after.mate_in is not None and stockfish_after.mate_in < 0)
-        or (delta.color == "black" and stockfish_after.mate_in is not None and stockfish_after.mate_in > 0)
-    )
-
-    if mover_has_mate:
-        return "BEST", "Forced checkmate sequence found."
-    if mover_blundered_mate and not is_best_move:
-        return "BLUNDER", "Blunders into a forced checkmate sequence."
-    if is_best_move and mover_blundered_mate:
-        return "BEST", "Best defensive try in a critical position."
-
-    # 2. Evaluation delta from the mover's perspective
-    raw_delta = stockfish_after.eval - stockfish_before.eval
-    eval_delta = raw_delta if delta.color == "white" else -raw_delta
-
-    # 3. Brilliant Move Check: Genuine piece sacrifice leading to winning advantage or mate
-    if (
-        delta.material_delta <= -100
-        and eval_delta >= 0.8
-        and stockfish_after.eval > 1.0
-    ):
+    if loss <= 0.02 and sac_pts >= 2 and ep_before < 0.90 and ep_after >= 0.45:
         return "BRILLIANT", "Extraordinary piece sacrifice creating a decisive tactical advantage."
 
-    # 4. Top Engine Choice / Tactical Excellence
-    has_strong_concept = any(
-        c.concept_id in ("fork", "pin", "discovered_attack", "develops_with_tempo")
-        and c.confidence in ("high", "medium")
-        for c in concepts
-    )
+    # 3. GREAT: (played == best or loss <= 0.005) and alt_evals and EP(best) - EP(second) >= 0.15
+    if (is_best_move or loss <= 0.005) and bool(stockfish_before.alt_evals):
+        ep_best = expected_points(stockfish_before.eval, mover_is_white)
+        ep_second = expected_points(stockfish_before.alt_evals[0], mover_is_white)
+        if (ep_best - ep_second) >= 0.15:
+            return "GREAT", "The only move that maintains the advantage."
 
-    if (
-        (eval_delta >= 0.5 or is_best_move)
-        and delta.material_delta <= 0
-        and has_strong_concept
-    ):
-        return "GREAT", "Sharp tactical or strategic find improving your position."
-
+    # 4. BEST: played move == engine's first choice
     if is_best_move:
         return "BEST", "Matches the engine's top choice."
 
-    # 5. Compensated Sacrifice Check
-    is_compensated_sacrifice = (
-        delta.material_delta < 0
-        and stockfish_after.eval > -SACRIFICE_COMPENSATION_THRESHOLD
-    )
+    # 5. EXCELLENT: loss < 0.02
+    if loss < 0.02:
+        return "EXCELLENT", "An excellent move, nearly matching the best continuation."
 
-    # 6. Negative thresholds for non-best moves: BLUNDER, MISTAKE, INACCURACY
-    if eval_delta <= -EVAL_THRESHOLDS["blunder"]:
-        if is_compensated_sacrifice:
-            return "GOOD", "Sound sacrifice with adequate compensation."
-        return "BLUNDER", f"Severe evaluation drop of {eval_delta:.1f} pawns."
+    # 6. GOOD: loss < 0.05
+    if loss < 0.05:
+        return "GOOD", "A solid move."
 
-    if eval_delta <= -EVAL_THRESHOLDS["mistake"]:
-        if is_compensated_sacrifice:
-            return "GOOD", "Tactical piece play with compensation."
-        return "MISTAKE", f"Noticeable evaluation drop of {eval_delta:.1f} pawns."
+    # 7. INACCURACY: loss < 0.10
+    if loss < 0.10:
+        return "INACCURACY", f"A minor inaccuracy with {loss:.2f} expected points loss."
 
-    if eval_delta <= -EVAL_THRESHOLDS["inaccuracy"]:
-        return "INACCURACY", f"Inaccuracy leading to {eval_delta:.1f} pawns loss."
+    # 8. MISTAKE: loss < 0.20
+    if loss < 0.20:
+        return "MISTAKE", f"A mistake with {loss:.2f} expected points loss."
 
-    return "GOOD", "Solid move maintaining evaluation."
+    # 9. BLUNDER: loss >= 0.20
+    return "BLUNDER", f"A serious error with {loss:.2f} expected points loss."
+
+
+def apply_miss_labels(moves: List[MoveAnalysisSchema]) -> List[MoveAnalysisSchema]:
+    """Game-level post-pass applying the MISS label.
+
+    For each move i > 0: if opponent's previous move (i-1) had loss >= 0.10
+    AND this move's label is INACCURACY or MISTAKE
+    AND EP(after) >= 0.45 for the mover, set this move's label to MISS.
+    """
+    for i in range(1, len(moves)):
+        prev = moves[i - 1]
+        curr = moves[i]
+        if prev.ep_loss >= 0.10 and curr.classification in ("INACCURACY", "MISTAKE"):
+            mover_is_white = curr.position_delta.color == "white"
+            ep_after = expected_points(curr.eval_after, mover_is_white)
+            if ep_after >= 0.45:
+                curr.classification = "MISS"
+    return moves
 
 
 def get_best_move_explanation(

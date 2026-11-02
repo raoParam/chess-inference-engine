@@ -54,10 +54,11 @@ export interface ConceptMatch {
 export interface MoveAnalysis {
   move_san: string;
   move_uci: string;
-  classification: "BRILLIANT" | "GREAT" | "BEST" | "GOOD" | "INACCURACY" | "MISTAKE" | "BLUNDER" | string;
+  classification: "BRILLIANT" | "GREAT" | "BEST" | "EXCELLENT" | "GOOD" | "BOOK" | "INACCURACY" | "MISS" | "MISTAKE" | "BLUNDER" | string;
   eval_before: number;
   eval_after: number;
   eval_delta: number;
+  ep_loss?: number;
   best_move: string;
   best_move_explanation: string;
   continuation: string[];
@@ -365,6 +366,7 @@ export async function explainMove(
         player_level,
         api_key,
         user_provider,
+        classification_override: moveAnalysis.classification,
       }),
     },
     0,

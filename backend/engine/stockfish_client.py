@@ -243,12 +243,31 @@ class StockfishSession:
             else:
                 best_move_san = ""
 
+            # Extract alternative evaluations for multipv > 1 (White's perspective)
+            alt_evals: List[float] = []
+            if isinstance(info_list, list) and len(info_list) > 1:
+                for alt_info in info_list[1:]:
+                    if "score" in alt_info:
+                        alt_score_obj = alt_info["score"].white()
+                        if alt_score_obj.is_mate():
+                            alt_m = alt_score_obj.mate()
+                            alt_val = (
+                                MATE_EVAL_MAX
+                                if alt_m is not None and alt_m > 0
+                                else -MATE_EVAL_MAX
+                            )
+                        else:
+                            alt_cp = alt_score_obj.score()
+                            alt_val = round((alt_cp if alt_cp is not None else 0) / 100.0, 2)
+                        alt_evals.append(alt_val)
+
             result = StockfishResult(
                 eval=eval_val,
                 best_move=best_move_san,
                 pv=pv_uci,
                 depth=primary_info.get("depth", depth),
                 mate_in=mate_in,
+                alt_evals=alt_evals,
             )
             self._cache[cache_key] = result
             return result

@@ -184,7 +184,7 @@ class TestOpeningBook(unittest.TestCase):
 
         # Move 3 (a3): Not book -> Evaluated by Stage 1 Stockfish
         self.assertFalse(moves[2]["opening_book_hit"])
-        self.assertIn(moves[2]["classification"], ["BEST", "GOOD", "INACCURACY", "MISTAKE", "BLUNDER"])
+        self.assertIn(moves[2]["classification"], ["BRILLIANT", "GREAT", "BEST", "EXCELLENT", "GOOD", "INACCURACY", "MISS", "MISTAKE", "BLUNDER"])
 
         # Stockfish should be called ONLY for the position after 2. a3 (1 call total)
         self.assertEqual(mock_engine.analyse.call_count, 1)

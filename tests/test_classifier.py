@@ -1,10 +1,12 @@
 """Unit tests for the Move Classifier.
 
 Layer: Testing
-Responsibility: Validates that classifier.py correctly classifies moves into BLUNDER,
-MISTAKE, INACCURACY, GOOD, and BEST based on eval deltas, best move matching, and tactical signals.
+Responsibility: Validates that classifier.py correctly classifies moves into
+BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, BOOK, INACCURACY, MISS, MISTAKE, and BLUNDER
+using expected-points (win probability) based thresholds.
 """
 
+import math
 import os
 import sys
 import unittest
@@ -13,121 +15,327 @@ import unittest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from backend.engine.position_delta import compute_position_delta
-from backend.inference.classifier import classify_move, get_best_move_explanation
-from backend.inference.concept_matcher import match_concepts
-from backend.models import ConceptMatch, PositionDelta, StockfishResult
+from backend.inference.classifier import (
+    apply_miss_labels,
+    classify_move,
+    expected_points,
+    get_best_move_explanation,
+)
+from backend.models import (
+    ConceptMatch,
+    MoveAnalysisSchema,
+    PositionDelta,
+    PositionDeltaSchema,
+    StockfishResult,
+)
 
 
-class TestClassifier(unittest.TestCase):
-    """Test suite for Move Classifier."""
+def _make_dummy_move(
+    move_san: str,
+    color: str,
+    classification: str,
+    eval_before: float,
+    eval_after: float,
+    ep_loss: float = 0.0,
+) -> MoveAnalysisSchema:
+    delta_schema = PositionDeltaSchema(
+        move_uci=move_san.lower(),
+        move_san=move_san,
+        color=color,
+        piece_moved="pawn",
+        from_square="e2",
+        to_square="e4",
+    )
+    return MoveAnalysisSchema(
+        move_san=move_san,
+        move_uci=move_san.lower(),
+        classification=classification,
+        eval_before=eval_before,
+        eval_after=eval_after,
+        eval_delta=eval_after - eval_before if color == "white" else eval_before - eval_after,
+        ep_loss=ep_loss,
+        best_move=move_san,
+        best_move_explanation="",
+        continuation=[],
+        position_delta=delta_schema,
+        concepts_matched=[],
+        reasoning_chain=[],
+        explanation="test explanation",
+        lesson="test lesson",
+        explanation_source="template",
+        player_level="intermediate",
+    )
 
-    def test_classify_qh5_blunder(self) -> None:
-        """Tests that Qh5 with -4.3 eval delta is classified as BLUNDER."""
-        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
-        delta = compute_position_delta(fen_before, "d1h5")
-        sf_before = StockfishResult(eval=+0.8, best_move="d2d4", pv=["d2d4"], depth=20)
-        sf_after = StockfishResult(eval=-3.5, best_move="f6h5", pv=["f6h5"], depth=20)
 
-        concepts = match_concepts(delta, sf_after)
-        label, reason = classify_move(delta, concepts, sf_before, sf_after)
+class TestExpectedPoints(unittest.TestCase):
+    """Tests expected_points (win probability) calculation."""
 
-        self.assertEqual(label, "BLUNDER")
-        self.assertIn("4.3", reason)
+    def test_mate_scores_white_and_black(self) -> None:
+        """Tests that mate scores (abs >= 899) return 1.0 or 0.0 for the mover."""
+        # White mover
+        self.assertEqual(expected_points(999.0, mover_is_white=True), 1.0)
+        self.assertEqual(expected_points(-999.0, mover_is_white=True), 0.0)
+        self.assertEqual(expected_points(900.0, mover_is_white=True), 1.0)
+        self.assertEqual(expected_points(-900.0, mover_is_white=True), 0.0)
 
-    def test_classify_best_move_match(self) -> None:
-        """Tests that matching the engine's best move yields BEST."""
-        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
-        delta = compute_position_delta(fen_before, "g1f3")
-        sf_before = StockfishResult(eval=+0.3, best_move="Nf3", pv=["Nf3"], depth=20)
-        sf_after = StockfishResult(eval=+0.3, best_move="b8c6", pv=["b8c6"], depth=20)
+        # Black mover
+        self.assertEqual(expected_points(-999.0, mover_is_white=False), 1.0)
+        self.assertEqual(expected_points(999.0, mover_is_white=False), 0.0)
+        self.assertEqual(expected_points(-900.0, mover_is_white=False), 1.0)
+        self.assertEqual(expected_points(900.0, mover_is_white=False), 0.0)
 
-        concepts = match_concepts(delta, sf_after)
-        label, reason = classify_move(delta, concepts, sf_before, sf_after)
+    def test_black_mover_perspective(self) -> None:
+        """Tests that Black mover has high win prob when White eval is negative."""
+        # -2.0 pawns is winning for Black
+        ep_black_winning = expected_points(-2.0, mover_is_white=False)
+        self.assertGreater(ep_black_winning, 0.65)
 
-        self.assertEqual(label, "BEST")
+        # +2.0 pawns is losing for Black
+        ep_black_losing = expected_points(+2.0, mover_is_white=False)
+        self.assertLess(ep_black_losing, 0.35)
 
-    def test_classify_mistake(self) -> None:
-        """Tests that an eval drop of -1.2 yields MISTAKE."""
-        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
-        delta = compute_position_delta(fen_before, "a2a3")
-        sf_before = StockfishResult(eval=+0.4, best_move="Nf3", pv=["Nf3"], depth=20)
-        sf_after = StockfishResult(eval=-0.8, best_move="d7d5", pv=["d7d5"], depth=20)
+        # Symmetry: White with +2.0 should equal Black with -2.0
+        ep_white_winning = expected_points(+2.0, mover_is_white=True)
+        self.assertAlmostEqual(ep_black_winning, ep_white_winning, places=5)
 
-        concepts = match_concepts(delta, sf_after)
-        label, _ = classify_move(delta, concepts, sf_before, sf_after)
+    def test_expected_points_clamping(self) -> None:
+        """Tests that centipawn clamping to [-1000, 1000] prevents overflow."""
+        ep_high = expected_points(50.0, mover_is_white=True)
+        ep_low = expected_points(-50.0, mover_is_white=True)
+        self.assertLess(ep_high, 1.0)
+        self.assertGreater(ep_high, 0.95)
+        self.assertGreater(ep_low, 0.0)
+        self.assertLess(ep_low, 0.05)
 
-        self.assertEqual(label, "MISTAKE")
 
-    def test_classify_inaccuracy(self) -> None:
-        """Tests that an eval drop of -0.5 yields INACCURACY."""
-        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
-        delta = compute_position_delta(fen_before, "h2h3")
-        sf_before = StockfishResult(eval=+0.3, best_move="Nf3", pv=["Nf3"], depth=20)
-        sf_after = StockfishResult(eval=-0.2, best_move="g8f6", pv=["g8f6"], depth=20)
+class TestClassifierLabels(unittest.TestCase):
+    """Test suite verifying each label with fabricated evaluations."""
 
-        concepts = match_concepts(delta, sf_after)
-        label, _ = classify_move(delta, concepts, sf_before, sf_after)
+    def setUp(self) -> None:
+        self.fen_start = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        self.delta_white = compute_position_delta(self.fen_start, "g1f3")
 
-        self.assertEqual(label, "INACCURACY")
-
-    def test_classify_good_move(self) -> None:
-        """Tests that an eval drop of -0.1 yields GOOD."""
-        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
-        delta = compute_position_delta(fen_before, "b1c3")
-        sf_before = StockfishResult(eval=+0.3, best_move="Nf3", pv=["Nf3"], depth=20)
-        sf_after = StockfishResult(eval=+0.2, best_move="g8f6", pv=["g8f6"], depth=20)
-
-        concepts = match_concepts(delta, sf_after)
-        label, _ = classify_move(delta, concepts, sf_before, sf_after)
-
-        self.assertEqual(label, "GOOD")
-
-    def test_classify_sacrifice_with_positive_eval_not_blunder(self) -> None:
-        """Tests that a tactical sacrifice where material is lost but eval remains positive is not a BLUNDER."""
-        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
-        delta = compute_position_delta(fen_before, "d1h5")
-        # Simulate material down by modifying delta.material_delta
-        delta.material_delta = -300
-        sf_before = StockfishResult(eval=+2.0, best_move="d1h5", pv=["d1h5"], depth=20)
-        sf_after = StockfishResult(eval=+1.8, best_move="f6h5", pv=["f6h5"], depth=20)
-
-        concepts = match_concepts(delta, sf_after)
-        label, _ = classify_move(delta, concepts, sf_before, sf_after)
-
-        self.assertNotEqual(label, "BLUNDER")
-
-    def test_classify_great_move(self) -> None:
-        """Tests that a move creating a fork with high eval gain is classified as GREAT."""
-        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
-        delta = compute_position_delta(fen_before, "g1f3")
-        delta.material_delta = 0
-        sf_before = StockfishResult(eval=+0.2, best_move="Nf3", pv=["Nf3"], depth=20)
-        sf_after = StockfishResult(eval=+1.0, best_move="b8c6", pv=["b8c6"], depth=20)
-
-        fork_concept = ConceptMatch(concept_id="fork", confidence="high", evidence=[])
-        label, reason = classify_move(delta, [fork_concept], sf_before, sf_after)
-        self.assertEqual(label, "GREAT")
-        self.assertIn("Sharp tactical or strategic find", reason)
-
-    def test_classify_brilliant_move(self) -> None:
-        """Tests that a genuine piece sacrifice leading to winning advantage is classified as BRILLIANT."""
-        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
-        delta = compute_position_delta(fen_before, "d1h5")
-        delta.material_delta = -300  # sacrificed bishop/knight
-        sf_before = StockfishResult(eval=+0.5, best_move="d1h5", pv=["d1h5"], depth=20)
-        sf_after = StockfishResult(eval=+2.5, best_move="f6h5", pv=["f6h5"], depth=20)
+    def test_label_book(self) -> None:
+        """Tests that BOOK move returns BOOK label unchanged."""
+        delta = compute_position_delta(self.fen_start, "g1f3")
+        delta.move_san = "BOOK"
+        sf_before = StockfishResult(eval=0.3, best_move="Nf3", pv=["Nf3"], depth=20)
+        sf_after = StockfishResult(eval=0.3, best_move="b8c6", pv=["b8c6"], depth=20)
 
         label, reason = classify_move(delta, [], sf_before, sf_after)
+        self.assertEqual(label, "BOOK")
+        self.assertIn("opening theory", reason)
+
+    def test_label_brilliant_sacrifice(self) -> None:
+        """Tests that a sound sacrifice with sacrifice_points >= 2 yields BRILLIANT."""
+        # Italian game position where Bxf7+ sacrifices bishop for pawn
+        fen = "r1bqk2r/pppp1ppp/2n5/4p3/2B1n3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 0 1"
+        delta = compute_position_delta(fen, "c4f7")
+        # White sacrifices bishop on f7, Black replies Kxf7 (net White down 2 pawns)
+        sf_before = StockfishResult(eval=+0.3, best_move="c4f7", pv=["c4f7"], depth=20)
+        sf_after = StockfishResult(eval=+0.4, best_move="e8f7", pv=["e8f7"], depth=20)
+
+        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
         self.assertEqual(label, "BRILLIANT")
         self.assertIn("Extraordinary piece sacrifice", reason)
 
-        fork_concept = ConceptMatch(
-            concept_id="fork",
-            confidence="high",
-            evidence=["forks_created > 0"],
+    def test_label_great_only_move(self) -> None:
+        """Tests that top move with second-best eval gap >= 0.15 yields GREAT."""
+        # White plays Nf3 (best move), second best line is much worse
+        sf_before = StockfishResult(
+            eval=+1.5,
+            best_move="Nf3",
+            pv=["Nf3"],
+            depth=20,
+            alt_evals=[-0.5],  # Gap in EP: ~0.635 - 0.454 = 0.181 >= 0.15
         )
-        reason = get_best_move_explanation("Nd5", [fork_concept])
-        self.assertIn("fork", reason)
+        sf_after = StockfishResult(eval=+1.5, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, reason = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "GREAT")
+        self.assertIn("only move", reason)
+
+    def test_great_edge_alt_evals_gap(self) -> None:
+        """Tests that GREAT requires alt_evals to be present and gap >= 0.15."""
+        # Case A: second-best gap is small (< 0.15) -> returns BEST
+        sf_before_small_gap = StockfishResult(
+            eval=+1.5,
+            best_move="Nf3",
+            pv=["Nf3"],
+            depth=20,
+            alt_evals=[+1.3],  # Gap in EP: ~0.635 - 0.618 = 0.017 < 0.15
+        )
+        sf_after = StockfishResult(eval=+1.5, best_move="b8c6", pv=["b8c6"], depth=20)
+        label, _ = classify_move(self.delta_white, [], sf_before_small_gap, sf_after)
+        self.assertEqual(label, "BEST")
+
+        # Case B: alt_evals is empty -> returns BEST, never GREAT
+        sf_before_no_alt = StockfishResult(
+            eval=+1.5,
+            best_move="Nf3",
+            pv=["Nf3"],
+            depth=20,
+            alt_evals=[],
+        )
+        label, _ = classify_move(self.delta_white, [], sf_before_no_alt, sf_after)
+        self.assertEqual(label, "BEST")
+
+    def test_label_best(self) -> None:
+        """Tests that matching the engine's best move yields BEST when not GREAT."""
+        sf_before = StockfishResult(eval=+0.3, best_move="Nf3", pv=["Nf3"], depth=20)
+        sf_after = StockfishResult(eval=+0.3, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, reason = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "BEST")
+        self.assertIn("top choice", reason)
+
+    def test_label_excellent(self) -> None:
+        """Tests that a non-best move with loss < 0.02 yields EXCELLENT."""
+        # Played move is Nf3, but engine best move was d4
+        sf_before = StockfishResult(eval=0.0, best_move="d2d4", pv=["d2d4"], depth=20)
+        # loss = EP(0.0) - EP(-0.05) = 0.5000 - 0.4954 = 0.0046 < 0.02
+        sf_after = StockfishResult(eval=-0.05, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, _ = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "EXCELLENT")
+
+    def test_label_good(self) -> None:
+        """Tests that a non-best move with 0.02 <= loss < 0.05 yields GOOD."""
+        sf_before = StockfishResult(eval=0.0, best_move="d2d4", pv=["d2d4"], depth=20)
+        # loss = EP(0.0) - EP(-0.35) = 0.5000 - 0.4678 = 0.0322
+        sf_after = StockfishResult(eval=-0.35, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, _ = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "GOOD")
+
+    def test_label_inaccuracy(self) -> None:
+        """Tests that a non-best move with 0.05 <= loss < 0.10 yields INACCURACY."""
+        sf_before = StockfishResult(eval=0.0, best_move="d2d4", pv=["d2d4"], depth=20)
+        # loss = EP(0.0) - EP(-0.80) = 0.5000 - 0.4269 = 0.0731
+        sf_after = StockfishResult(eval=-0.80, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, _ = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "INACCURACY")
+
+    def test_label_mistake(self) -> None:
+        """Tests that a non-best move with 0.10 <= loss < 0.20 yields MISTAKE."""
+        sf_before = StockfishResult(eval=0.0, best_move="d2d4", pv=["d2d4"], depth=20)
+        # loss = EP(0.0) - EP(-1.60) = 0.5000 - 0.3568 = 0.1432
+        sf_after = StockfishResult(eval=-1.60, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, _ = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "MISTAKE")
+
+    def test_label_blunder(self) -> None:
+        """Tests that a non-best move with loss >= 0.20 yields BLUNDER."""
+        sf_before = StockfishResult(eval=0.0, best_move="d2d4", pv=["d2d4"], depth=20)
+        # loss = EP(0.0) - EP(-3.50) = 0.5000 - 0.2160 = 0.2840 >= 0.20
+        sf_after = StockfishResult(eval=-3.50, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, _ = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "BLUNDER")
+
+    def test_label_threshold_edges(self) -> None:
+        """Tests exact threshold edges between EXCELLENT, GOOD, INACCURACY, MISTAKE, and BLUNDER."""
+        sf_before = StockfishResult(eval=0.0, best_move="d2d4", pv=["d2d4"], depth=20)
+
+        # 1. EXCELLENT vs GOOD edge (loss = 0.02)
+        # loss = 0.019 -> EXCELLENT
+        sf_exc = StockfishResult(eval=-0.2065, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_exc)[0], "EXCELLENT")
+        # loss = 0.021 -> GOOD
+        sf_good = StockfishResult(eval=-0.2283, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_good)[0], "GOOD")
+
+        # 2. GOOD vs INACCURACY edge (loss = 0.05)
+        # loss = 0.049 -> GOOD
+        sf_good_edge = StockfishResult(eval=-0.5347, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_good_edge)[0], "GOOD")
+        # loss = 0.051 -> INACCURACY
+        sf_inacc = StockfishResult(eval=-0.5569, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_inacc)[0], "INACCURACY")
+
+        # 3. INACCURACY vs MISTAKE edge (loss = 0.10)
+        # loss = 0.099 -> INACCURACY
+        sf_inacc_edge = StockfishResult(eval=-1.0912, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_inacc_edge)[0], "INACCURACY")
+        # loss = 0.101 -> MISTAKE
+        sf_mist = StockfishResult(eval=-1.1140, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_mist)[0], "MISTAKE")
+
+        # 4. MISTAKE vs BLUNDER edge (loss = 0.20)
+        # loss = 0.199 -> MISTAKE
+        sf_mist_edge = StockfishResult(eval=-2.2885, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_mist_edge)[0], "MISTAKE")
+        # loss = 0.201 -> BLUNDER
+        sf_blund = StockfishResult(eval=-2.3143, best_move="", pv=[], depth=20)
+        self.assertEqual(classify_move(self.delta_white, [], sf_before, sf_blund)[0], "BLUNDER")
+
+
+class TestMissPostPass(unittest.TestCase):
+    """Test suite for apply_miss_labels post-pass."""
+
+    def test_apply_miss_labels_converts_inaccuracy_and_mistake(self) -> None:
+        """Verifies that INACCURACY or MISTAKE becomes MISS after opponent loss >= 0.10 and EP(after) >= 0.45."""
+        m0 = _make_dummy_move("e4", "white", "BEST", 0.0, 0.0, ep_loss=0.0)
+        # Black blunders: ep_loss = 0.15 >= 0.10
+        m1 = _make_dummy_move("e5", "black", "BLUNDER", 0.0, 1.6, ep_loss=0.15)
+        # White plays an inaccuracy, but eval_after = +0.5 (White EP ~ 0.546 >= 0.45)
+        m2 = _make_dummy_move("Nf3", "white", "INACCURACY", 1.6, 0.5, ep_loss=0.08)
+
+        moves = [m0, m1, m2]
+        apply_miss_labels(moves)
+
+        self.assertEqual(moves[2].classification, "MISS")
+
+    def test_apply_miss_labels_edge_opponent_loss(self) -> None:
+        """Verifies opponent loss < 0.10 does NOT trigger MISS, but >= 0.10 does."""
+        m0 = _make_dummy_move("e4", "white", "BEST", 0.0, 0.0, ep_loss=0.0)
+
+        # Opponent loss = 0.099 (< 0.10)
+        m1_small = _make_dummy_move("e5", "black", "INACCURACY", 0.0, 1.0, ep_loss=0.099)
+        m2_stay = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, 0.0, ep_loss=0.08)
+        moves_a = [m0, m1_small, m2_stay]
+        apply_miss_labels(moves_a)
+        self.assertEqual(moves_a[2].classification, "MISTAKE")
+
+        # Opponent loss = 0.10 (>= 0.10)
+        m1_edge = _make_dummy_move("e5", "black", "MISTAKE", 0.0, 1.0, ep_loss=0.10)
+        m2_miss = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, 0.0, ep_loss=0.08)
+        moves_b = [m0, m1_edge, m2_miss]
+        apply_miss_labels(moves_b)
+        self.assertEqual(moves_b[2].classification, "MISS")
+
+    def test_apply_miss_labels_edge_ep_after(self) -> None:
+        """Verifies EP(after) < 0.45 does NOT trigger MISS, but >= 0.45 does."""
+        m0 = _make_dummy_move("e4", "white", "BEST", 0.0, 0.0, ep_loss=0.0)
+        m1 = _make_dummy_move("e5", "black", "BLUNDER", 0.0, 1.0, ep_loss=0.25)
+
+        # White eval_after = -2.0 (White EP ~ 0.324 < 0.45)
+        m2_lost = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, -2.0, ep_loss=0.15)
+        moves_a = [m0, m1, m2_lost]
+        apply_miss_labels(moves_a)
+        self.assertEqual(moves_a[2].classification, "MISTAKE")
+
+        # White eval_after = 0.0 (White EP = 0.50 >= 0.45)
+        m2_ok = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, 0.0, ep_loss=0.15)
+        moves_b = [m0, m1, m2_ok]
+        apply_miss_labels(moves_b)
+        self.assertEqual(moves_b[2].classification, "MISS")
+
+    def test_apply_miss_labels_does_not_affect_first_move_or_other_labels(self) -> None:
+        """Verifies move 0 is never modified, and GOOD/BLUNDER moves remain unchanged."""
+        m0 = _make_dummy_move("e4", "white", "INACCURACY", 0.0, -0.8, ep_loss=0.08)
+        m1 = _make_dummy_move("e5", "black", "BLUNDER", -0.8, 2.0, ep_loss=0.25)
+        m2_blunder = _make_dummy_move("Nf3", "white", "BLUNDER", 2.0, -2.0, ep_loss=0.35)
+        m3_good = _make_dummy_move("Nc6", "black", "GOOD", -2.0, -1.8, ep_loss=0.03)
+
+        moves = [m0, m1, m2_blunder, m3_good]
+        apply_miss_labels(moves)
+
+        self.assertEqual(moves[0].classification, "INACCURACY")
+        self.assertEqual(moves[2].classification, "BLUNDER")
+        self.assertEqual(moves[3].classification, "GOOD")
 
 
 class TestCandidateSelector(unittest.TestCase):
@@ -136,7 +344,6 @@ class TestCandidateSelector(unittest.TestCase):
     def test_blunder_selected_as_candidate(self) -> None:
         """Verifies BLUNDER moves are selected for Stage 2 analysis."""
         from backend.inference.candidate_selector import is_candidate_for_deep_analysis
-        from backend.models import MoveAnalysisSchema, PositionDeltaSchema
 
         delta_schema = PositionDeltaSchema(
             move_uci="d1h5", move_san="Qh5", color="white", piece_moved="queen", from_square="d1", to_square="h5"
@@ -164,7 +371,6 @@ class TestCandidateSelector(unittest.TestCase):
     def test_quiet_good_move_not_selected_as_candidate(self) -> None:
         """Verifies quiet BEST/GOOD moves with minimal eval delta are not selected."""
         from backend.inference.candidate_selector import is_candidate_for_deep_analysis
-        from backend.models import MoveAnalysisSchema, PositionDeltaSchema
 
         delta_schema = PositionDeltaSchema(
             move_uci="g1f3", move_san="Nf3", color="white", piece_moved="knight", from_square="g1", to_square="f3"

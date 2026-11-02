@@ -9,7 +9,7 @@ Stockfish data, and inferred chess concepts, with silent fallback to determinist
 import json
 import logging
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 import urllib.request
 import urllib.error
 
@@ -26,32 +26,53 @@ from backend.config import (
     LLM_API_URL,
 )
 from backend.engine.lichess_client import pv_to_san
+from backend.engine.stockfish_client import MATE_EVAL_MAX
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
+
+
+def _eval_phrase(ev: float) -> str:
+    a = abs(ev)
+    side = "White" if ev > 0 else "Black"
+    if a >= MATE_EVAL_MAX - 100:
+        return f"a forced checkmate for {side}"
+    if a < 0.3: return "roughly equal"
+    if a < 0.8: return f"a slight edge for {side}"
+    if a < 1.8: return f"a clear edge for {side}"
+    if a < 4.0: return f"a big advantage for {side}"
+    return f"a winning advantage for {side}"
+
+
+LABEL_MEANING = {
+    "BRILLIANT": "a standout move", "GREAT": "a very strong move", "BEST": "the engine's top choice",
+    "EXCELLENT": "nearly as good as the best move", "GOOD": "a solid move", "BOOK": "a known opening-theory move",
+    "INACCURACY": "a small slip", "MISS": "it missed a better option", "MISTAKE": "a clear error", "BLUNDER": "a serious error",
+}
 
 
 def build_llm_prompt(
     delta, concepts, stockfish_before, stockfish_after, classification, player_level,
     fen_before: str = "", opening_name: Optional[str] = None, book_moves: Optional[List[str]] = None,
+    cause_facts: Optional[Tuple[List[str], List[str]]] = None,
 ) -> str:
     color = "White" if delta.color == "white" else "Black"
     sign = 1 if delta.color == "white" else -1
-    ev_before = stockfish_before.eval * sign
-    ev_after = stockfish_after.eval * sign
+    before = stockfish_before.eval
+    after = stockfish_after.eval
+    change = (after - before) * sign
+    if abs(change) < 0.15: change_txt = f"The move left things about the same for {color}."
+    elif change > 0: change_txt = f"The move improved {color}'s position by about {abs(change):.1f} pawns."
+    else: change_txt = f"The move cost {color} about {abs(change):.1f} pawns."
 
-    facts: List[str] = []
+    facts = []
     played = f"{color} played {delta.move_san} ({delta.piece_moved} from {delta.from_square} to {delta.to_square}"
-    if delta.captured_piece:
-        played += f", capturing a {delta.captured_piece}"
+    if delta.captured_piece: played += f", capturing a {delta.captured_piece}"
     facts.append(played + ").")
-    facts.append(
-        f"Evaluation from {color}'s point of view: {ev_before:+.1f} before the move, {ev_after:+.1f} after "
-        f"(positive means good for {color}; each 1.0 is about one pawn)."
-    )
+    label = classification.upper()
+    facts.append(f"Quality label: {label} ({LABEL_MEANING.get(label, 'a move')}).")
+    facts.append(f"Before the move the position was {_eval_phrase(before)}. After it: {_eval_phrase(after)}. {change_txt}")
     best = stockfish_before.best_move
-    if best and best == delta.move_san:
-        facts.append("The played move is the engine's first choice.")
-    elif best:
-        facts.append(f"The engine's first choice was {best}, not the played move.")
+    if best and best == delta.move_san: facts.append("The played move is the engine's first choice.")
+    elif best: facts.append(f"The engine's first choice was {best}.")
     if opening_name and book_moves is not None:
         others = ", ".join(m for m in book_moves if m != delta.move_san)
         facts.append(f"This is a known opening move in the {opening_name}." + (f" Other book moves here: {others}." if others else ""))
@@ -61,34 +82,35 @@ def build_llm_prompt(
     if delta.is_en_passant: facts.append("The move is an en passant capture.")
     if delta.moved_piece_attacked and delta.moved_piece_defender_count_after == 0:
         facts.append(f"The moved piece on {delta.to_square} is attacked and has no defenders.")
-    elif delta.moved_piece_attacked:
-        facts.append(f"The moved piece on {delta.to_square} can be attacked by the opponent.")
-    if delta.forks_created: facts.append(f"The move creates a fork: {delta.forks_created[0]}.")
-    if delta.pins_created: facts.append(f"The move creates a pin: {delta.pins_created[0]}.")
-    if delta.opened_files: facts.append(f"It opens the file(s): {', '.join(delta.opened_files)}.")
     if delta.new_doubled_pawns: facts.append(f"It leaves doubled pawns on: {', '.join(delta.new_doubled_pawns)}.")
     if delta.new_isolated_pawns: facts.append(f"It leaves isolated pawns on: {', '.join(delta.new_isolated_pawns)}.")
 
-    cont = ""
-    if fen_before and stockfish_before.pv:
-        try:
-            cont = pv_to_san(fen_before, stockfish_before.pv, max_moves=6)
-        except Exception:
-            cont = ""
-    cont_line = f"\nEngine's expected line from the position BEFORE the move (future possibilities, not yet played): {cont}" if cont else ""
+    cont = pv_to_san(fen_before, stockfish_before.pv, max_moves=3) if fen_before and stockfish_before.pv else ""
+    cont_line = f"\n- The engine's line from the position before the move starts: {cont} (possible future moves, not yet played)." if cont else ""
+
+    cause_block = ""
+    if label in {"INACCURACY", "MISS", "MISTAKE", "BLUNDER"} and cause_facts:
+        why, best_offered = cause_facts
+        if why:
+            cause_block += "\n\nWhy the move fails (verified from the engine's best reply):\n" + "\n".join(f"- {w}" for w in why)
+        if best_offered:
+            cause_block += "\n\nWhat the engine's first choice offered (verified):\n" + "\n".join(f"- {b}" for b in best_offered)
+
     facts_text = "\n".join(f"- {f}" for f in facts)
 
-    return f"""You are a chess coach explaining ONE move to a {player_level} player.
+    return f"""You are a chess coach. Explain ONE move in 2-3 short sentences.
 
 Verified facts:
-{facts_text}{cont_line}
+{facts_text}{cont_line}{cause_block}
 
 Rules:
-- Use ONLY the facts above. Do not mention any piece, square or move that is not stated above.
-- Never say a piece stands on a square unless the facts say so. The expected line shows possible future moves, never describe them as already played.
-- Address {color} as "you". Plain language. Do not mention centipawns.
-- If the evaluation barely changed, say the move is fine instead of inventing a plan.
-- Write exactly 2-3 sentences, then one final line starting with "Lesson:" that states a general principle.
+1. Call the players "White" and "Black". Never say "you".
+2. Use ONLY the facts above. Do not name any piece, square, move or tactic (fork, pin, skewer, discovered attack, trade, sacrifice) that is not stated above.
+3. Never list move sequences. You may mention at most the first move of the engine line.
+4. If the label is BRILLIANT, GREAT, BEST, EXCELLENT, GOOD or BOOK: say what the move achieves, using the facts. Do not describe it as a mistake or say it "reduces" an advantage.
+   If the label is INACCURACY, MISS, MISTAKE or BLUNDER: explain the cause using ONLY the 'Why the move fails' facts, then name the engine's first choice and what it offered. If no cause facts are listed, say only that the engine prefers that move and the position got worse. Never invent a reason.
+5. Do not mention numbers; use the plain-language evaluation phrases. No filler like "you can trust" or "perfectly".
+6. End with one final line starting "Lesson:" stating a general principle. No square names in the lesson.
 """
 
 

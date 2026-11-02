@@ -85,6 +85,7 @@ class StockfishResult:
     pv: List[str]
     depth: int
     mate_in: Optional[int] = None
+    alt_evals: List[float] = field(default_factory=list)
 
 
 @dataclass
@@ -182,6 +183,7 @@ class MoveAnalysisSchema(BaseModel):
     opening_book_hit: bool = False
     book_moves: List[str] = Field(default_factory=list)
     eval_source: str = "stockfish"
+    ep_loss: float = 0.0
 
 
 class GameAnalysisSummarySchema(BaseModel):
@@ -253,6 +255,7 @@ class ExplainMoveRequest(BaseModel):
     player_level: str = "intermediate"
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
+    classification_override: Optional[str] = None
 
 
 class AnalyzeGameRequest(BaseModel):

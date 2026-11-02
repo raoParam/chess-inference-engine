@@ -81,9 +81,10 @@ def test_position_delta_instantiation_and_serialization() -> None:
 def test_stockfish_result_and_concept_match() -> None:
     """Tests StockfishResult and ConceptMatch models."""
     # Stockfish
-    sf_dc = StockfishResult(eval=+0.8, best_move="Nf3", pv=["Nf3", "Nc6"], depth=20, mate_in=None)
+    sf_dc = StockfishResult(eval=+0.8, best_move="Nf3", pv=["Nf3", "Nc6"], depth=20, mate_in=None, alt_evals=[0.5, 0.2])
     assert sf_dc.eval == 0.8
     assert sf_dc.best_move == "Nf3"
+    assert sf_dc.alt_evals == [0.5, 0.2]
 
     # Concept Match
     cm_dc = ConceptMatch(
@@ -178,6 +179,7 @@ def test_move_and_game_analysis() -> None:
     serialized = game_summary_schema.model_dump_json()
     assert "premature_queen_development" in serialized
     assert "BLUNDER" in serialized
+    assert move_schema.ep_loss == 0.0
     print("All model tests passed successfully!")
 
 

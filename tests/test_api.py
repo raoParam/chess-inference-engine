@@ -779,6 +779,32 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertIn("Theoretical book move", data["explanation"])
         mock_get_explanation.assert_called_once()
 
+    @patch("backend.api.routes.analyze.analyze", side_effect=RuntimeError("Stockfish analyze should not be called"))
+    @patch("backend.api.routes.analyze.StockfishSession", side_effect=RuntimeError("StockfishSession should not be called"))
+    @patch("backend.api.routes.analyze.get_explanation", return_value="Explanation text. Lesson: Take care.")
+    def test_post_analyze_explain_with_classification_override(
+        self, mock_get_explanation: MagicMock, mock_session: MagicMock, mock_analyze: MagicMock
+    ) -> None:
+        """Verifies classification_override sets the label in prompt and response."""
+        payload = {
+            "fen_before": chess.STARTING_FEN,
+            "move": "e4",
+            "eval_before": 0.2,
+            "eval_after": 0.2,
+            "best_move": "e2e4",
+            "pv": ["e2e4"],
+            "analysis_stage": 1,
+            "analysis_depth": 15,
+            "player_level": "intermediate",
+            "classification_override": "MISS",
+        }
+        response = self.client.post("/analyze/explain", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["classification"], "MISS")
+        prompt_passed = mock_get_explanation.call_args[1]["prompt"]
+        self.assertIn("MISS", prompt_passed)
+
     @patch("backend.api.routes.analyze.analyze")
     def test_post_analyze_game_book_move_source_book_even_with_llm(self, mock_analyze: MagicMock) -> None:
         """Existing /analyze/game paths still return explanation_source 'book' for book moves."""

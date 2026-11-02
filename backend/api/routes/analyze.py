@@ -43,10 +43,16 @@ from backend.engine.position_delta import compute_position_delta
 from backend.engine.position_parser import apply_move, parse_fen, parse_pgn
 from backend.engine.stockfish_client import MATE_EVAL_MAX, StockfishSession, analyze
 from backend.explanation.llm_generator import build_llm_prompt, get_explanation
+from backend.explanation.refutation import refutation_facts
 from backend.explanation.template_generator import generate_explanation
 from backend.inference.candidate_selector import select_deep_analysis_candidates
 from backend.inference.causal_chain import build_reasoning_chain
-from backend.inference.classifier import classify_move, get_best_move_explanation
+from backend.inference.classifier import (
+    apply_miss_labels,
+    classify_move,
+    expected_points,
+    get_best_move_explanation,
+)
 from backend.inference.concept_matcher import match_concepts
 from backend.models import (
     AnalyzeGameEvalsRequest,
@@ -88,6 +94,7 @@ def execute_move_analysis_pipeline(
     use_lightweight_engine: bool = False,
     eval_source: str = "stockfish",
     llm_for_book: bool = False,
+    classification_override: Optional[str] = None,
 ) -> MoveAnalysisSchema:
     """Executes the full 4-layer inferential engine analysis pipeline for a single move."""
     # 1. Validate FEN and Parse board
@@ -184,6 +191,11 @@ def execute_move_analysis_pipeline(
     raw_eval_delta = sf_after.eval - sf_before.eval
     eval_delta = raw_eval_delta if delta.color == "white" else -raw_eval_delta
 
+    mover_is_white = (delta.color == "white")
+    ep_before = expected_points(sf_before.eval, mover_is_white)
+    ep_after = expected_points(sf_after.eval, mover_is_white)
+    ep_loss = max(0.0, ep_before - ep_after)
+
     # 5. Layer 2 — Inference (ConceptMatcher with Checkmate Pattern detection)
     concepts = match_concepts(delta, sf_after, fen_before=fen_before)
 
@@ -196,7 +208,9 @@ def execute_move_analysis_pipeline(
         ]
         best_move_explanation = "This is a recognized theoretical opening move."
     else:
-        classification, _ = classify_move(delta, concepts, sf_before, sf_after)
+        classification, _ = classify_move(delta, concepts, sf_before, sf_after, fen_before=fen_before)
+        if classification_override:
+            classification = classification_override
         reasoning_chain = build_reasoning_chain(
             delta, concepts, classification, sf_before, sf_after, eval_delta
         )
@@ -205,6 +219,9 @@ def execute_move_analysis_pipeline(
             concepts_on_best=concepts if sf_before.best_move == move_san else None,
             fen_before=fen_before,
         )
+
+    if classification_override:
+        classification = classification_override
 
     # 7. Layer 4 — Explanation (Book / LLM / Template)
     explanation: Optional[str] = None
@@ -218,6 +235,7 @@ def execute_move_analysis_pipeline(
         source = "book"
     else:
         if use_llm:
+            cause = refutation_facts(fen_before, move_uci, sf_after.pv, sf_before.pv)
             prompt = build_llm_prompt(
                 delta=delta,
                 concepts=concepts,
@@ -228,6 +246,7 @@ def execute_move_analysis_pipeline(
                 fen_before=fen_before,
                 opening_name=opening_name if opening_book_hit else None,
                 book_moves=book_moves if opening_book_hit else None,
+                cause_facts=cause,
             )
             raw_explanation = get_explanation(
                 prompt=prompt,
@@ -304,6 +323,7 @@ def execute_move_analysis_pipeline(
         opening_book_hit=opening_book_hit,
         book_moves=book_moves or [],
         eval_source=computed_eval_source,
+        ep_loss=round(ep_loss, 4),
     )
 
 
@@ -383,6 +403,7 @@ def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
         )
         fast_moves.append(move_analysis)
 
+    apply_miss_labels(fast_moves)
     summary = generate_game_summary(fast_moves, opening_name=game_opening_name, opening_eco=game_opening_eco)
 
     return GameAnalysisResponse(
@@ -426,12 +447,23 @@ def client_eval_to_stockfish_result(
         mate_in = None
         eval_val = round((pos.cp if pos.cp is not None else 0) / 100.0, 2)
 
+    # Extract alternative evaluations from multipv lines (White's perspective)
+    alt_evals: List[float] = []
+    if pos.lines and len(pos.lines) > 1:
+        for line in pos.lines[1:]:
+            if line.mate is not None and line.mate != 0:
+                alt_val = MATE_EVAL_MAX if line.mate > 0 else -MATE_EVAL_MAX
+            else:
+                alt_val = round((line.cp if line.cp is not None else 0) / 100.0, 2)
+            alt_evals.append(alt_val)
+
     return StockfishResult(
         eval=eval_val,
         best_move=best_move_san,
         pv=list(pos.pv),
         depth=pos.depth,
         mate_in=mate_in,
+        alt_evals=alt_evals,
     )
 
 
@@ -633,6 +665,7 @@ def explain_move(
         round(request.eval_after, 2),
         request.player_level,
         cache_provider,
+        request.classification_override,
     )
 
     if cache_key in _EXPLAIN_CACHE:
@@ -682,6 +715,7 @@ def explain_move(
         opening_book_hit=is_book,
         book_moves=rec_moves,
         llm_for_book=True,
+        classification_override=request.classification_override,
     )
 
     # f. Store in cache only if explanation_source == "llm"
@@ -945,6 +979,7 @@ def iter_game_analysis(
             )
 
             # 6. Final Summary and Done Event
+            apply_miss_labels(final_moves)
             summary = generate_game_summary(
                 final_moves,
                 opening_name=game_opening_name,
@@ -1043,6 +1078,7 @@ def analyze_game_stream(request: AnalyzeGameRequest) -> StreamingResponse:
                 elif event["type"] == "done":
                     data = {
                         "type": "done",
+                        "moves": [m.model_dump() for m in event.get("moves", [])],
                         "summary": event["summary"].model_dump(),
                         "opening_name": event.get("opening_name"),
                         "opening_eco": event.get("opening_eco"),
@@ -1166,6 +1202,7 @@ def analyze_game_evals(request: AnalyzeGameEvalsRequest) -> GameAnalysisResponse
         )
         final_moves.append(move_analysis)
 
+    apply_miss_labels(final_moves)
     summary = generate_game_summary(
         final_moves,
         opening_name=game_opening_name,
