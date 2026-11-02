@@ -35,29 +35,17 @@ export default function MoveStrip({
   }, [selectedMoveIndex]);
 
   return (
-    <div className="bg-[#262522] border border-[#363430] rounded-2xl p-2 flex flex-col gap-1.5">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-xs font-bold uppercase tracking-wider text-[#a8a6a2]">Moves</span>
-        <div className="flex gap-1.5">
-          <button
-            onClick={onPrev}
-            disabled={!canPrev}
-            className="w-9 h-8 rounded-lg bg-[#1b1a17] border border-[#363430] text-white disabled:opacity-30"
-          >
-            ‹
-          </button>
-          <button
-            onClick={onNext}
-            disabled={!canNext}
-            className="w-9 h-8 rounded-lg bg-[#1b1a17] border border-[#363430] text-white disabled:opacity-30"
-          >
-            ›
-          </button>
-        </div>
-      </div>
+    <div className="h-full bg-[#262522] border border-[#363430] rounded-xl px-1.5 flex items-center gap-1">
+      <button
+        onClick={onPrev}
+        disabled={!canPrev}
+        className="w-8 h-8 shrink-0 rounded-lg bg-[#1b1a17] border border-[#363430] text-white disabled:opacity-30"
+      >
+        ‹
+      </button>
       <div
         ref={boxRef}
-        className="relative flex items-center gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex-1 min-w-0 relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {moves.map((m, i) => {
           const badge = getBadgeColor(m.classification);
@@ -80,6 +68,13 @@ export default function MoveStrip({
           );
         })}
       </div>
+      <button
+        onClick={onNext}
+        disabled={!canNext}
+        className="w-8 h-8 shrink-0 rounded-lg bg-[#1b1a17] border border-[#363430] text-white disabled:opacity-30"
+      >
+        ›
+      </button>
     </div>
   );
 }

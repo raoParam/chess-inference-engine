@@ -9,6 +9,7 @@ interface ExplanationPanelProps {
   onExplain?: () => void;
   explainState?: "loading" | "done" | "failed";
   aiWaiting?: boolean;
+  emptyText?: string;
 }
 
 const TITLE: Record<string, string> = {
@@ -41,12 +42,12 @@ export default function ExplanationPanel({
   onExplain,
   explainState,
   aiWaiting = false,
+  emptyText = "Select a move",
 }: ExplanationPanelProps): React.JSX.Element {
   if (!analysis) {
     return (
-      <div className="w-full bg-[#262522] border border-[#363430] rounded-xl p-6 flex flex-col items-center justify-center text-center text-[#a8a6a2] min-h-[140px]">
-        <span className="text-2xl mb-2">♟️</span>
-        <p className="text-xs font-medium">Select a move to view game review insights</p>
+      <div className="h-full lg:h-auto w-full bg-[#262522] border border-[#363430] rounded-xl p-2 flex items-center justify-center text-center text-[#a8a6a2] text-xs">
+        {emptyText}
       </div>
     );
   }
@@ -59,41 +60,38 @@ export default function ExplanationPanel({
       : analysis.eval_after.toFixed(1);
 
   return (
-    <div className="w-full bg-[#262522] border border-[#363430] rounded-xl p-3 md:p-4 flex flex-col gap-3 text-[#e0deda] shadow-md transition-all">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className={`shrink-0 text-xs font-extrabold px-2 py-0.5 rounded ${badge.bg}`}>{badge.label}</span>
-          <span className={`font-bold text-base truncate ${TITLE_COLOR[cls] ?? "text-white"}`}>
+    <div className="h-full lg:h-auto w-full bg-[#262522] border border-[#363430] rounded-xl p-2 flex flex-col gap-1 text-[#e0deda]">
+      <div className="flex items-center justify-between gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`shrink-0 text-[10px] font-extrabold px-1.5 py-0.5 rounded ${badge.bg}`}>{badge.label}</span>
+          <span className={`text-[length:clamp(13px,1.8dvh,15px)] font-bold truncate ${TITLE_COLOR[cls] ?? "text-white"}`}>
             {analysis.move_san} {TITLE[cls] ?? ""}
           </span>
         </div>
-        <span className="font-mono text-xs bg-[#1b1a17] border border-[#363430] rounded px-2 py-0.5 text-white shrink-0">{evalAfterStr}</span>
+        <span className="font-mono text-[11px] bg-[#1b1a17] border border-[#363430] rounded px-1.5 py-0.5 text-white shrink-0">{evalAfterStr}</span>
       </div>
 
-      {/* Main Single Concise Narrative Explanation */}
-      <div className="bg-[#1b1a17] rounded-lg border border-[#363430] p-3 h-36 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex-1 min-h-0 overflow-y-auto text-[length:clamp(13px,1.9dvh,16px)] leading-snug text-[#f1f1f1] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {aiWaiting ? (
-          <div className="flex items-center gap-2.5 text-sm text-[#a8a6a2] py-1">
-            <span className="h-4 w-4 rounded-full border-2 border-[#81b64c] border-t-transparent animate-spin" />
+          <div className="flex items-center gap-2 text-xs text-[#a8a6a2] py-1">
+            <span className="h-3.5 w-3.5 rounded-full border-2 border-[#81b64c] border-t-transparent animate-spin" />
             Coach is thinking...
           </div>
         ) : (
-          <>
-            <p className="text-[15px] text-[#f1f1f1] leading-relaxed font-sans">
-              {analysis.explanation}
-            </p>
+          <span>
+            {analysis.explanation}{" "}
             {analysis.explanation_source === "llm" ? (
-              <span className="inline-block mt-2 text-[10px] font-bold uppercase tracking-wider text-[#81b64c] bg-[#81b64c]/10 border border-[#81b64c]/30 px-1.5 py-0.5 rounded">AI</span>
+              <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[#81b64c] bg-[#81b64c]/10 border border-[#81b64c]/30 px-1.5 py-0.5 rounded align-middle ml-1">AI</span>
             ) : onExplain ? (
               <button
                 onClick={onExplain}
                 disabled={explainState === "loading"}
-                className="mt-2 text-xs font-bold px-2.5 py-1 rounded-lg bg-[#81b64c]/15 text-[#81b64c] border border-[#81b64c]/40 hover:bg-[#81b64c]/25 disabled:opacity-50 transition"
+                className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-lg bg-[#81b64c]/15 text-[#81b64c] border border-[#81b64c]/40 hover:bg-[#81b64c]/25 disabled:opacity-50 transition align-middle ml-1"
               >
                 {explainState === "loading" ? "Thinking..." : explainState === "failed" ? "AI unavailable, retry" : "Explain with AI"}
               </button>
             ) : null}
-          </>
+          </span>
         )}
       </div>
     </div>

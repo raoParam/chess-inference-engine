@@ -27,6 +27,10 @@ export const getBadgeColor = (classification?: string): { bg: string; text: stri
       return { bg: "bg-[#fa412d] text-white", text: "text-[#fa412d]", label: "??" };
     case "BOOK":
       return { bg: "bg-[#a88b58] text-white font-bold", text: "text-[#a88b58]", label: "📖" };
+    case "EXCELLENT":
+      return { bg: "bg-[#81b64c]/85 text-white", text: "text-[#81b64c]", label: "👍" };
+    case "MISS":
+      return { bg: "bg-[#ff7769] text-white", text: "text-[#ff7769]", label: "✕" };
     default:
       return { bg: "bg-[#363430] text-[#a8a6a2]", text: "text-[#797774]", label: "-" };
   }

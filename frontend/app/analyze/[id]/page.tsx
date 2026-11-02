@@ -258,7 +258,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const userProvider: string = meta?.userProvider || "gemini";
   const streamPgn: string | null = meta?.isFast && meta?.pgn ? meta.pgn : null;
 
-  const [multipv, setMultipv] = useState<number>(3);
+  const [multipv, setMultipv] = useState<number>(2);
   const [movetimeMs, setMovetimeMs] = useState<number>(3000);
   const [analysisOn, setAnalysisOn] = useState<boolean>(true);
 
@@ -267,8 +267,11 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
       const saved = localStorage.getItem("mw_engine_settings");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (typeof parsed.multipv === "number") setMultipv(parsed.multipv);
-        if (typeof parsed.movetimeMs === "number") setMovetimeMs(parsed.movetimeMs);
+        const parsedMpv = Math.min(3, Math.max(1, Number(parsed.multipv) || 2));
+        setMultipv(parsedMpv);
+        const validMs = [1000, 3000, 5000, 10000];
+        const parsedMs = validMs.includes(Number(parsed.movetimeMs)) ? Number(parsed.movetimeMs) : 3000;
+        setMovetimeMs(parsedMs);
         if (typeof parsed.analysisOn === "boolean") setAnalysisOn(parsed.analysisOn);
       }
     } catch {}
@@ -429,7 +432,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const handleExploreMove = useCallback(
     (sourceSquare: string, targetSquare: string): boolean => {
       try {
-        const currentFen = exploreFen || boardPosition;
+        const currentFen = liveFen;
         const tempGame = new Chess(currentFen === "start" ? undefined : currentFen);
 
         const pieceOnSource = tempGame.get(sourceSquare as any);
@@ -445,6 +448,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         });
 
         if (!move) return false;
+
+        if (!exploreMode) setExploreMode(true);
+        setShowBest(false);
 
         const newFen = tempGame.fen();
         setExploreFen(newFen);
@@ -491,7 +497,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         return false;
       }
     },
-    [exploreFen, boardPosition, playerLevel, useLlm, apiKey, userProvider]
+    [liveFen, exploreMode, playerLevel, useLlm, apiKey, userProvider]
   );
 
   // Keyboard navigation
@@ -547,55 +553,68 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const displayedAnalysis = exploreMode ? exploreResult : currentAnalysis;
 
   return (
-    <div className="min-h-screen bg-[#161512] text-[#e0deda]">
-      <div className="mx-auto w-full max-w-6xl px-3 pb-6">
-        <header className="sticky top-0 z-30 -mx-3 px-3 py-2 bg-[#161512]/95 backdrop-blur flex items-center justify-between border-b border-[#363430]">
-          <Link href="/" aria-label="Back" className="p-2 -ml-2 text-xl text-white">←</Link>
-          <h1 className="text-base font-bold text-white">Analysis</h1>
-          <button onClick={() => setShowSettings(true)} aria-label="Settings" className="p-2 -mr-2 text-lg">⚙️</button>
-        </header>
-
-        <main className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-5 lg:items-start">
-          {status === "streaming" && (
-            <p className="text-[11px] text-[#a8a6a2] col-span-full">
-              {scan
-                ? `Scanning ${scan.done}/${scan.total} (pass ${scan.phase})`
-                : `Deepening analysis ${moves.filter((m) => (m.analysis_stage ?? 0) >= 2 || m.eval_source === "book").length}/${moves.length}`}
-            </p>
+    <div className="h-dvh overflow-hidden bg-[#161512] text-[#e0deda] flex flex-col">
+      <header className="h-[7dvh] min-h-[44px] shrink-0 px-3 flex items-center justify-between border-b border-[#363430]">
+        <Link href="/" aria-label="Back" className="p-1 text-xl text-white">←</Link>
+        <div className="flex flex-col items-center leading-tight">
+          <h1 className="text-[clamp(14px,2.2dvh,18px)] font-bold text-white">Analysis</h1>
+          {(scan || exploreLoading) && (
+            <span className="text-[9px] text-[#a8a6a2]">
+              {exploreLoading ? (exploreLoading === "quick" ? "Analyzing..." : "Deepening...") : `Scanning ${scan!.done}/${scan!.total}`}
+            </span>
           )}
+        </div>
+        <div className="flex items-center gap-0.5">
+          {exploreMode && (
+            <button
+              onClick={exitExploreMode}
+              title="Back to game"
+              aria-label="Back to game"
+              className="w-8 h-8 rounded-lg text-base bg-[#81b64c]/30 ring-1 ring-[#81b64c]"
+            >
+              ↩
+            </button>
+          )}
+          {canShowBest && (
+            <button
+              onClick={() => setShowBest((v) => !v)}
+              title="Best move"
+              aria-label="Best move"
+              className={`w-8 h-8 rounded-lg text-base ${showBest ? "bg-[#81b64c]/30 ring-1 ring-[#81b64c]" : ""}`}
+            >
+              ⭐
+            </button>
+          )}
+          <button onClick={toggleOrientation} title="Flip board" aria-label="Flip board" className="w-8 h-8 rounded-lg text-base">⇄</button>
+          <button onClick={() => setShowSettings(true)} title="Settings" aria-label="Settings" className="w-8 h-8 rounded-lg text-base">⚙️</button>
+        </div>
+      </header>
 
-          <section className="order-1 lg:col-start-8 lg:col-span-5 lg:row-start-1">
-            <ExplanationPanel
-              analysis={displayedAnalysis}
-              onExplain={exploreMode ? undefined : () => requestExplanation(selectedMoveIndex)}
-              explainState={exploreMode ? undefined : explainState[selectedMoveIndex]}
-              aiWaiting={aiWaiting}
-            />
-          </section>
-
-          <section className="order-3 lg:col-start-8 lg:col-span-5 lg:row-start-2">
-            <AnalysisLines
-              fen={liveFen}
-              lines={liveLines}
-              depth={liveDepth}
-              multipv={multipv}
-              enabled={analysisOn}
-              waiting={scanning}
-              engineLabel="Stockfish 19 Lite"
-              onToggle={setAnalysisOn}
-              onOpenSettings={() => setShowSettings(true)}
-            />
-          </section>
-
-          <section className="order-2 lg:col-span-7 lg:col-start-1 lg:row-start-1 lg:row-span-3 flex flex-col gap-3">
-            <EvalBar
-              orientation="horizontal"
-              evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
-              evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
-              classification={displayedAnalysis?.classification}
-              pending={exploreMode && exploreLoading !== null}
-            />
-            <div className="w-full max-w-[min(100%,calc(100vh-300px))] mx-auto">
+      <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-3 py-2 flex flex-col gap-2 lg:grid lg:grid-cols-12 lg:gap-4 lg:py-3 lg:items-start">
+        <section className="shrink-0 lg:col-start-8 lg:col-span-5 lg:row-start-2">
+          <AnalysisLines fen={liveFen} lines={liveLines} depth={liveDepth} multipv={multipv} enabled={analysisOn} waiting={scanning} />
+        </section>
+        <section className="h-[clamp(84px,12dvh,120px)] shrink-0 lg:h-44 lg:col-start-8 lg:col-span-5 lg:row-start-1">
+          <ExplanationPanel
+            analysis={displayedAnalysis}
+            onExplain={exploreMode ? undefined : () => requestExplanation(selectedMoveIndex)}
+            explainState={exploreMode ? undefined : explainState[selectedMoveIndex]}
+            aiWaiting={aiWaiting}
+            emptyText={exploreMode ? "Analyzing your move..." : "Select a move"}
+          />
+        </section>
+        <div className="flex-1 min-h-0 flex flex-col justify-center gap-2 lg:contents">
+          <section className="shrink-0 flex flex-col items-center gap-1 lg:col-start-1 lg:col-span-7 lg:row-start-1 lg:row-span-3">
+            <div className="w-[min(calc(100vw-1.5rem),calc(93dvh-285px))] lg:w-[min(100%,calc(100dvh-130px))]">
+              <EvalBar
+                orientation="horizontal"
+                evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
+                evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
+                classification={displayedAnalysis?.classification}
+                pending={exploreMode && exploreLoading !== null}
+              />
+            </div>
+            <div className="w-[min(calc(100vw-1.5rem),calc(93dvh-285px))] lg:w-[min(100%,calc(100dvh-130px))] aspect-square">
               <ChessBoard
                 position={exploreMode ? (exploreFen || boardPosition) : isShowingBest ? fenBefore : boardPosition}
                 lastMove={exploreMode ? exploreLastMove : isShowingBest ? undefined : lastMoveSquares}
@@ -611,59 +630,12 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
                     : undefined
                 }
                 boardOrientation={boardOrientation}
-                mode={exploreMode ? "interactive" : "review"}
-                onPieceDrop={exploreMode ? handleExploreMove : undefined}
+                mode="interactive"
+                onPieceDrop={handleExploreMove}
               />
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5">
-                {!exploreMode ? (
-                  <button
-                    onClick={() => {
-                      setExploreMode(true);
-                      setExploreFen(boardPosition);
-                      setExploreResult(null);
-                      setExploreLastMove(undefined);
-                    }}
-                    className="px-2.5 py-1 bg-[#81b64c]/20 hover:bg-[#81b64c]/30 text-[#81b64c] hover:text-white rounded-lg border border-[#81b64c]/40 transition font-bold"
-                    title="Try a move from this position"
-                  >
-                    💡 Try a move
-                  </button>
-                ) : (
-                  <button
-                    onClick={exitExploreMode}
-                    className="px-2.5 py-1 bg-[#fa412d]/20 hover:bg-[#fa412d]/30 text-[#fa412d] hover:text-white rounded-lg border border-[#fa412d]/40 transition font-bold"
-                    title="Exit / Back to game"
-                  >
-                    &larr; Back to game
-                  </button>
-                )}
-
-                {canShowBest && (
-                  <button
-                    onClick={() => setShowBest((v) => !v)}
-                    className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#81b64c] rounded-lg border border-[#363430] transition font-bold"
-                  >
-                    {isShowingBest ? "Back" : "Best move"}
-                  </button>
-                )}
-
-                <button
-                  onClick={toggleOrientation}
-                  className="px-2.5 py-1 bg-[#1b1a17] hover:bg-[#312f2b] text-[#a8a6a2] hover:text-white rounded-lg border border-[#363430] transition font-bold"
-                  title="Flip Board"
-                >
-                  &#8644; Flip
-                </button>
-              </div>
-
-              {exploreLoading && (
-                <span className="text-[#a8a6a2] font-mono text-xs">
-                  {exploreLoading === "quick" ? "Analyzing..." : "Deepening..."}
-                </span>
-              )}
-            </div>
+          </section>
+          <section className="h-[44px] shrink-0 lg:hidden">
             <MoveStrip
               moves={moves}
               selectedMoveIndex={selectedMoveIndex}
@@ -674,30 +646,27 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               canNext={selectedMoveIndex < moves.length - 1}
             />
           </section>
-
-          <section className="hidden lg:block lg:col-start-8 lg:col-span-5 lg:row-start-3 max-h-[calc(100vh-560px)] overflow-y-auto">
-            <MoveList
-              moves={moves}
-              selectedMoveIndex={selectedMoveIndex}
-              onSelectMove={handleSelectMove}
-            />
-          </section>
-        </main>
-      </div>
+        </div>
+        <section className="hidden lg:block lg:col-start-8 lg:col-span-5 lg:row-start-3 max-h-[calc(100dvh-420px)] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <MoveList
+            moves={moves}
+            selectedMoveIndex={selectedMoveIndex}
+            onSelectMove={handleSelectMove}
+          />
+        </section>
+      </main>
 
       <SettingsSheet
         open={showSettings}
         onClose={() => setShowSettings(false)}
-        playerLevel={playerLevel}
-        onPlayerLevelChange={setPlayerLevel}
         useLlm={useLlm}
         onToggleLlm={setUseLlm}
-        apiKey={apiKey}
-        onApiKeyChange={setApiKey}
         multipv={multipv}
         onMultipvChange={setMultipv}
         movetimeMs={movetimeMs}
         onMovetimeChange={setMovetimeMs}
+        analysisOn={analysisOn}
+        onAnalysisOnChange={setAnalysisOn}
       />
     </div>
   );

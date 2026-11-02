@@ -260,7 +260,7 @@ export default function ChessBoard({
   return (
     <div
       ref={wrapRef}
-      className="w-full min-w-0 max-w-[560px] aspect-square rounded-xl overflow-hidden shadow-2xl border border-[#363430] bg-[#161512] flex items-center justify-center"
+      className="w-full min-w-0 max-w-none aspect-square rounded-xl overflow-hidden shadow-2xl border border-[#363430] bg-[#161512] flex items-center justify-center"
     >
       <Chessboard
         position={position}
