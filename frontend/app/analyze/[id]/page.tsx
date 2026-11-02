@@ -594,7 +594,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         <section className="shrink-0 lg:col-start-8 lg:col-span-5 lg:row-start-2">
           <AnalysisLines fen={liveFen} lines={liveLines} depth={liveDepth} multipv={multipv} enabled={analysisOn} waiting={scanning} />
         </section>
-        <section className="h-[clamp(84px,12dvh,120px)] shrink-0 lg:h-44 lg:col-start-8 lg:col-span-5 lg:row-start-1">
+        <section className="h-[clamp(104px,13dvh,150px)] shrink-0 lg:h-44 lg:col-start-8 lg:col-span-5 lg:row-start-1">
           <ExplanationPanel
             analysis={displayedAnalysis}
             onExplain={exploreMode ? undefined : () => requestExplanation(selectedMoveIndex)}
