@@ -10,6 +10,12 @@ import sys
 
 def setup_logging(level: int = logging.INFO) -> logging.Logger:
     """Configures root and application logging to stdout with a standardized timestamped format."""
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     log_format = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     formatter = logging.Formatter(log_format)
 

@@ -310,6 +310,7 @@ export default function HomePage(): React.JSX.Element {
                     className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded text-[11px] focus:outline-none focus:border-[#81b64c]"
                   >
                     <option value="gemini">Gemini</option>
+                    <option value="groq">Groq</option>
                     <option value="anthropic">Claude (Anthropic)</option>
                   </select>
                   <input

@@ -159,7 +159,8 @@ def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
             if not text:
                 logger.warning(f"[LLM:Anthropic] Empty text field in response: {res_json}")
                 return None
-            logger.info(f"[LLM:Anthropic] Success! Output: {text[:60]}...")
+            safe_preview = text[:60].encode("ascii", "replace").decode("ascii")
+            logger.info(f"[LLM:Anthropic] Success! Output: {safe_preview}...")
             return text
 
     except urllib.error.HTTPError as e:
@@ -229,7 +230,8 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
             if not text:
                 logger.warning(f"[LLM:Gemini] Empty text in parts: {parts}")
                 return None
-            logger.info(f"[LLM:Gemini] Success! Output: {text[:60]}...")
+            safe_preview = text[:60].encode("ascii", "replace").decode("ascii")
+            logger.info(f"[LLM:Gemini] Success! Output: {safe_preview}...")
             return text
 
     try:
@@ -324,7 +326,8 @@ def call_groq(prompt: str, api_key: str, model: str) -> Optional[str]:
                 return None
 
             content_str = content.strip()
-            logger.info(f"[LLM:Groq] Success ({model})! Output: {content_str[:60]}...")
+            safe_preview = content_str[:60].encode("ascii", "replace").decode("ascii")
+            logger.info(f"[LLM:Groq] Success ({model})! Output: {safe_preview}...")
             return content_str
 
     except urllib.error.HTTPError as e:
@@ -363,6 +366,7 @@ def get_explanation(
     prompt: str,
     user_api_key: Optional[str] = None,
     user_provider: Optional[str] = None,
+    api_key: Optional[str] = None,
 ) -> Optional[str]:
     """Retrieves an AI explanation adhering to provider priority and fallback rules.
 
@@ -379,16 +383,22 @@ def get_explanation(
         logger.info("[LLM:Router] Skipped: empty prompt")
         return None
 
+    actual_key = user_api_key or api_key
+
     # Step 1: User-supplied API key
-    if user_api_key:
+    if actual_key:
         provider = (user_provider or "anthropic").lower().strip()
         logger.info(f"[LLM:Router] Step 1: Attempting user-supplied API key with provider '{provider}'...")
         if provider == "gemini":
-            result = call_gemini(prompt, user_api_key)
+            result = call_gemini(prompt, actual_key)
         elif provider == "groq":
-            result = call_groq(prompt, user_api_key, GROQ_MODELS[0])
+            result = None
+            for model in GROQ_MODELS:
+                result = call_groq(prompt, actual_key, model)
+                if result is not None:
+                    break
         else:
-            result = call_anthropic(prompt, user_api_key)
+            result = call_anthropic(prompt, actual_key)
 
         if result is not None:
             logger.info("[LLM:Router] Step 1 (User Key) Succeeded!")

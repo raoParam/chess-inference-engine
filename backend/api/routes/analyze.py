@@ -249,8 +249,17 @@ def execute_move_analysis_pipeline(
                 user_provider=user_provider,
             )
             if llm_result:
-                explanation = llm_result.get("explanation")
-                lesson = llm_result.get("lesson")
+                if isinstance(llm_result, dict):
+                    explanation = llm_result.get("explanation")
+                    lesson = llm_result.get("lesson")
+                elif isinstance(llm_result, str):
+                    if "Lesson:" in llm_result:
+                        parts = llm_result.split("Lesson:", 1)
+                        explanation = parts[0].strip()
+                        lesson = parts[1].strip()
+                    else:
+                        explanation = llm_result.strip()
+                        lesson = "Evaluate candidate moves carefully before committing."
                 source = "llm"
 
         if not explanation:
