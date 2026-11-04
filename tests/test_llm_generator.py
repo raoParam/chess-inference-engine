@@ -26,7 +26,7 @@ from backend.explanation.llm_generator import (
     call_groq,
     get_explanation,
 )
-from backend.engine.stockfish_client import MATE_EVAL_MAX
+from backend.config import MATE_EVAL_MAX
 from backend.models import ConceptMatch, StockfishResult
 from backend.engine.position_delta import compute_position_delta
 

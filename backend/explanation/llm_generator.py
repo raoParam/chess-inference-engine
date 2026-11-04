@@ -24,9 +24,9 @@ from backend.config import (
     GROQ_API_KEY,
     GROQ_MODELS,
     LLM_API_URL,
+    MATE_EVAL_MAX,
 )
-from backend.engine.lichess_client import pv_to_san
-from backend.engine.stockfish_client import MATE_EVAL_MAX
+from backend.engine.position_parser import pv_to_san
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
 
 

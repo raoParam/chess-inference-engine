@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { analyzeFast, analyzeGame, analyzeMove } from "../lib/api";
+import { Chess } from "chess.js";
+import { analyzeFast, analyzeGame, analyzeMove, toClientPosition } from "../lib/api";
+import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 
 const SAMPLE_PGNS = {
   qh5_blunder: `[Event "Demonstration Game"]
@@ -90,13 +92,35 @@ export default function HomePage(): React.JSX.Element {
         if (!fenText.trim() || !moveText.trim()) {
           throw new Error("Please provide both a valid FEN and move string.");
         }
+        let clientEvals: { before: ReturnType<typeof toClientPosition>; after: ReturnType<typeof toClientPosition> } | undefined = undefined;
+        try {
+          const chess = new Chess(fenText.trim());
+          const moveRes = chess.move(moveText.trim());
+          if (moveRes) {
+            const fenAfter = chess.fen();
+            const engine = new StockfishEngine("lite");
+            const evalBefore = await engine.analyze(fenText.trim(), { movetimeMs: 300, multipv: 3 });
+            const evalAfter = await engine.analyze(fenAfter, { movetimeMs: 300, multipv: 3 });
+            engine.terminate();
+            clientEvals = {
+              before: toClientPosition(evalBefore, 1),
+              after: toClientPosition(evalAfter, 1),
+            };
+          }
+        } catch (engineErr) {
+          console.warn("Client engine eval failed, falling back to backend defaults:", engineErr);
+        }
+
         const singleAnalysis = await analyzeMove(
-          fenText,
-          moveText,
+          fenText.trim(),
+          moveText.trim(),
           playerLevel,
           useLlm,
           apiKey || undefined,
-          userProvider
+          userProvider,
+          "deep",
+          undefined,
+          clientEvals
         );
         const wrappedGame = {
           game_id: "single-move",

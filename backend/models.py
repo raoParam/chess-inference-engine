@@ -265,6 +265,7 @@ class AnalyzeGameRequest(BaseModel):
     use_llm: bool = False
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
+    positions: Optional[List[ClientPositionEval]] = None
 
 
 class AnalyzeGameEvalsRequest(BaseModel):

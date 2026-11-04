@@ -117,15 +117,8 @@ class TestOpeningBook(unittest.TestCase):
         # Restore cache
         load_opening_book(force_reload=True)
 
-    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
-    @patch("chess.engine.SimpleEngine.popen_uci")
-    def test_known_opening_skips_stockfish_evaluation(
-        self, mock_popen: MagicMock, mock_get_exe: MagicMock
-    ) -> None:
-        """Verifies a 4-ply opening game (1. e4 e5 2. Nf3 Nc6) skips Stockfish for book positions."""
-        mock_engine = MagicMock()
-        mock_popen.return_value = mock_engine
-
+    def test_known_opening_marks_book_moves(self) -> None:
+        """Verifies a 4-ply opening game (1. e4 e5 2. Nf3 Nc6) marks book moves."""
         pgn_text = "1. e4 e5 2. Nf3 Nc6 *"  # 4 plies = 5 positions (P0..P4 all in opening book)
         payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
 
@@ -141,29 +134,8 @@ class TestOpeningBook(unittest.TestCase):
             self.assertEqual(move["classification"], "BOOK")
             self.assertIn("Theoretical book move", move["explanation"])
 
-        # Stockfish should NOT be called for any of the 5 book positions!
-        self.assertEqual(mock_engine.analyse.call_count, 0)
-
-    @patch("backend.engine.stockfish_client._get_stockfish_executable", return_value="dummy_stockfish")
-    @patch("chess.engine.SimpleEngine.popen_uci")
-    def test_game_leaving_book_resumes_stage_1_normally(
-        self, mock_popen: MagicMock, mock_get_exe: MagicMock
-    ) -> None:
-        """Verifies that once a move leaves the book, Stockfish is called for subsequent positions."""
-        mock_score = MagicMock()
-        mock_score.is_mate.return_value = False
-        mock_score.score.return_value = 15
-
-        mock_info = {
-            "score": MagicMock(white=MagicMock(return_value=mock_score)),
-            "pv": [chess.Move.from_uci("g1f3")],
-            "depth": 15,
-        }
-        mock_engine = MagicMock()
-        mock_engine.analyse.return_value = mock_info
-        mock_popen.return_value = mock_engine
-
-        # 1. e4 e5 2. a3 (2. a3 is non-book)
+    def test_game_leaving_book_marks_non_book(self) -> None:
+        """Verifies that once a move leaves the book, subsequent move is not book."""
         pgn_text = "1. e4 e5 2. a3 *"
         payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
 
@@ -182,12 +154,9 @@ class TestOpeningBook(unittest.TestCase):
         self.assertTrue(moves[1]["opening_book_hit"])
         self.assertEqual(moves[1]["classification"], "BOOK")
 
-        # Move 3 (a3): Not book -> Evaluated by Stage 1 Stockfish
+        # Move 3 (a3): Not book
         self.assertFalse(moves[2]["opening_book_hit"])
         self.assertIn(moves[2]["classification"], ["BRILLIANT", "GREAT", "BEST", "EXCELLENT", "GOOD", "INACCURACY", "MISS", "MISTAKE", "BLUNDER"])
-
-        # Stockfish should be called ONLY for the position after 2. a3 (1 call total)
-        self.assertEqual(mock_engine.analyse.call_count, 1)
 
 
 if __name__ == "__main__":

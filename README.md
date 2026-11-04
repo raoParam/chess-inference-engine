@@ -201,23 +201,15 @@ chess-inferential-engine/
 
 1. Open PowerShell / Bash in the project root:
    ```bash
-   # Install dependencies
-   pip install -r requirements.txt
+   # Install dependencies (pure Python, zero binary engines needed)
+   pip install -r backend/requirements.txt
    ```
-2. (Optional) If Stockfish is at a custom path, configure the environment variable:
-   ```powershell
-   # Windows PowerShell:
-   $env:STOCKFISH_PATH = "C:\path\to\stockfish.exe"
-
-   # Linux / macOS:
-   export STOCKFISH_PATH="/usr/games/stockfish"
-   ```
-3. Start the FastAPI development server:
+2. Start the FastAPI development server:
    ```bash
    uvicorn backend.api.main:app --reload --port 8000
    ```
-4. Verify backend health:
-   - Health endpoint: [http://localhost:8000/health](http://localhost:8000/health) $\rightarrow$ `{"status":"ok"}`
+3. Verify backend health:
+   - Health endpoint: [http://localhost:8000/health](http://localhost:8000/health) $\rightarrow$ `{"status":"ok","engine_mode":"client"}`
    - Interactive Swagger Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ---
@@ -246,7 +238,7 @@ chess-inferential-engine/
 ## 🧪 Running Automated Tests
 
 ### Backend Test Suite
-Run all 62 unit and integration tests covering all layers:
+Run all 116 unit and integration tests covering all layers:
 ```bash
 python -m pytest tests/ -v
 ```

@@ -129,3 +129,28 @@ def parse_pgn(pgn_str: str) -> List[Dict[str, Any]]:
         })
 
     return moves_list
+
+
+def pv_to_san(fen: str, pv_uci: List[str], max_moves: int = 10) -> str:
+    """Converts a sequence of UCI moves to formatted SAN string using chess.Board.variation_san."""
+    try:
+        board = chess.Board(fen)
+        legal_moves: List[chess.Move] = []
+        for uci_str in pv_uci[:max_moves]:
+            try:
+                move = chess.Move.from_uci(uci_str)
+            except Exception:
+                break
+            if move in board.legal_moves:
+                legal_moves.append(move)
+                board.push(move)
+            else:
+                break
+
+        if not legal_moves:
+            return ""
+
+        start_board = chess.Board(fen)
+        return start_board.variation_san(legal_moves)
+    except Exception:
+        return ""

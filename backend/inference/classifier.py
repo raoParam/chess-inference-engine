@@ -12,7 +12,7 @@ from typing import List, Optional, Tuple
 
 import chess
 
-from backend.engine.stockfish_client import MATE_EVAL_MAX
+from backend.config import MATE_EVAL_MAX
 from backend.explanation.refutation import sacrifice_points
 from backend.models import ConceptMatch, MoveAnalysisSchema, PositionDelta, StockfishResult
 
