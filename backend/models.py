@@ -244,12 +244,12 @@ class AnalyzeMoveRequest(BaseModel):
 
 
 class ExplainMoveRequest(BaseModel):
-    fen_before: str = Field(max_length=100)
-    move: str = Field(max_length=12)
-    eval_before: float
-    eval_after: float
-    best_move: str = Field(default="", max_length=12)
-    pv: List[str] = Field(default_factory=list, max_length=12)  # UCI moves of the best line from the position before the move
+    fen_before: str = Field(max_length=200)
+    move: str = Field(max_length=30)
+    eval_before: Optional[float] = 0.0
+    eval_after: Optional[float] = 0.0
+    best_move: Optional[str] = Field(default="", max_length=50)
+    pv: List[str] = Field(default_factory=list, max_length=50)  # UCI moves of the best line from the position before the move
     analysis_stage: int = 1
     analysis_depth: int = 0
     player_level: str = "intermediate"

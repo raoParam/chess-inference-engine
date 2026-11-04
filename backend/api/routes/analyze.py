@@ -611,15 +611,17 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
     if cache_key in _EXPLAIN_CACHE:
         return _EXPLAIN_CACHE[cache_key]
 
+    eval_b = request.eval_before if request.eval_before is not None else 0.0
+    eval_a = request.eval_after if request.eval_after is not None else 0.0
     sf_before = StockfishResult(
-        eval=request.eval_before,
-        best_move=request.best_move,
-        pv=request.pv,
+        eval=eval_b,
+        best_move=request.best_move or "",
+        pv=request.pv or [],
         depth=request.analysis_depth,
         mate_in=None,
     )
     sf_after = StockfishResult(
-        eval=request.eval_after,
+        eval=eval_a,
         best_move="",
         pv=[],
         depth=request.analysis_depth,
