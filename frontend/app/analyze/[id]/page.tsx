@@ -10,7 +10,7 @@ import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
 import SettingsSheet from "@/components/SettingsSheet";
 import AnalysisLines from "@/components/AnalysisLines";
-import { GameAnalysisResponse, MoveAnalysis, analyzeMove, toClientPosition } from "@/lib/api";
+import { GameAnalysisResponse, MoveAnalysis, analyzeMove, explainMove, toClientPosition } from "@/lib/api";
 import { getSharedEngine } from "@/lib/engine/shared";
 import { useGameAnalysis } from "@/lib/useGameAnalysis";
 import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
@@ -312,6 +312,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const [exploreResult, setExploreResult] = useState<MoveAnalysis | null>(null);
   const [exploreLastMove, setExploreLastMove] = useState<{ from: string; to: string } | undefined>(undefined);
   const [exploreLoading, setExploreLoading] = useState<"quick" | "deep" | null>(null);
+  const [exploreBaseFen, setExploreBaseFen] = useState<string | null>(null);
+  const [exploreExplain, setExploreExplain] = useState<"idle" | "loading" | "failed">("idle");
   const exploreReqRef = useRef(0);
   const exploreAbortRef = useRef<AbortController | null>(null);
 
@@ -322,15 +324,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
 
   const currentAnalysis: MoveAnalysis | null = moves[selectedMoveIndex] || null;
 
-  const aiWaiting =
-    useLlm && !exploreMode && !!currentAnalysis && initial.game_id !== "sample-game" &&
-    currentAnalysis.explanation_source !== "llm" &&
-    explainState[selectedMoveIndex] !== "failed" && status !== "error";
-
-  useEffect(() => {
-    if (!useLlm || exploreMode || initial.game_id === "sample-game") return;
-    void requestExplanation(selectedMoveIndex);
-  }, [selectedMoveIndex, useLlm, exploreMode, status, requestExplanation]);
+  const aiWaiting = explainState[selectedMoveIndex] === "loading" || (exploreMode && exploreExplain === "loading");
 
   // Compute FEN position and highlight squares by replaying moves up to selectedMoveIndex
   const { boardPosition, lastMoveSquares } = React.useMemo(() => {
@@ -426,6 +420,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     setExploreFen(null);
     setExploreResult(null);
     setExploreLastMove(undefined);
+    setExploreExplain("idle");
   }, []);
 
   // Handle interactive piece drop when exploring custom moves
@@ -451,6 +446,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
 
         if (!exploreMode) setExploreMode(true);
         setShowBest(false);
+        setExploreBaseFen(currentFen);
+        setExploreExplain("idle");
 
         const newFen = tempGame.fen();
         setExploreFen(newFen);
@@ -468,7 +465,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           if (id !== exploreReqRef.current) return;
           const after = await engine.analyze(newFen, { movetimeMs: ms });
           if (id !== exploreReqRef.current) return;
-          const res = await analyzeMove(currentFen, move.san, playerLevel, stage === 2 ? useLlm : false, apiKey || undefined, userProvider, "deep", ctrl.signal,
+          const res = await analyzeMove(currentFen, move.san, playerLevel, false, apiKey || undefined, userProvider, "deep", ctrl.signal,
             { before: toClientPosition(before, stage), after: toClientPosition(after, stage) });
           if (id !== exploreReqRef.current) return;
           setExploreResult(res);
@@ -483,7 +480,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
                 if (id !== exploreReqRef.current) return;
                 setExploreResult(quick);
                 setExploreLoading("deep");
-                return analyzeMove(currentFen, move.san, playerLevel, useLlm, apiKey || undefined, userProvider, "deep", ctrl.signal).then((deep) => {
+                return analyzeMove(currentFen, move.san, playerLevel, false, apiKey || undefined, userProvider, "deep", ctrl.signal).then((deep) => {
                   if (id !== exploreReqRef.current) return;
                   setExploreResult(deep);
                 });
@@ -497,8 +494,24 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         return false;
       }
     },
-    [liveFen, exploreMode, playerLevel, useLlm, apiKey, userProvider]
+    [liveFen, exploreMode, playerLevel, apiKey, userProvider]
   );
+
+  const explainExplored = async () => {
+    if (!exploreResult || !exploreBaseFen) return;
+    const id = exploreReqRef.current;
+    setExploreExplain("loading");
+    try {
+      const res = await explainMove(exploreResult, exploreBaseFen, playerLevel, apiKey || undefined, userProvider);
+      if (id !== exploreReqRef.current) return;
+      if (res && res.explanation && res.explanation_source === "llm") {
+        setExploreResult((prev) => prev ? { ...prev, explanation: res.explanation, lesson: res.lesson || prev.lesson, explanation_source: "llm" } : prev);
+        setExploreExplain("idle");
+      } else setExploreExplain("failed");
+    } catch {
+      if (id === exploreReqRef.current) setExploreExplain("failed");
+    }
+  };
 
   // Keyboard navigation
   const handleKeyDown = useCallback(
@@ -590,22 +603,22 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         </div>
       </header>
 
-      <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-3 py-2 flex flex-col gap-2 lg:grid lg:grid-cols-12 lg:gap-4 lg:py-3 lg:items-start">
+      <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-3 py-2 flex flex-col gap-2.5 lg:grid lg:grid-cols-12 lg:gap-4 lg:py-3 lg:items-start">
         <section className="shrink-0 lg:col-start-8 lg:col-span-5 lg:row-start-2">
           <AnalysisLines fen={liveFen} lines={liveLines} depth={liveDepth} multipv={multipv} enabled={analysisOn} waiting={scanning} />
         </section>
         <section className="h-[clamp(104px,13dvh,150px)] shrink-0 lg:h-44 lg:col-start-8 lg:col-span-5 lg:row-start-1">
           <ExplanationPanel
             analysis={displayedAnalysis}
-            onExplain={exploreMode ? undefined : () => requestExplanation(selectedMoveIndex)}
-            explainState={exploreMode ? undefined : explainState[selectedMoveIndex]}
+            onExplain={scanning ? undefined : exploreMode ? explainExplored : () => requestExplanation(selectedMoveIndex)}
+            explainState={exploreMode ? (exploreExplain === "idle" ? undefined : exploreExplain) : explainState[selectedMoveIndex]}
             aiWaiting={aiWaiting}
             emptyText={exploreMode ? "Analyzing your move..." : "Select a move"}
           />
         </section>
-        <div className="flex-1 min-h-0 flex flex-col justify-center gap-2 lg:contents">
-          <section className="shrink-0 flex flex-col items-center gap-1 lg:col-start-1 lg:col-span-7 lg:row-start-1 lg:row-span-3">
-            <div className="w-[min(calc(100vw-1.5rem),calc(93dvh-285px))] lg:w-[min(100%,calc(100dvh-130px))]">
+        <div className="flex-1 min-h-0 flex flex-col justify-start gap-2 lg:contents">
+          <section className="shrink-0 flex flex-col items-center gap-2 lg:gap-1 lg:col-start-1 lg:col-span-7 lg:row-start-1 lg:row-span-3">
+            <div className="w-[min(calc(100vw-1.5rem),calc(93dvh-295px))] lg:w-[min(100%,calc(100dvh-130px))]">
               <EvalBar
                 orientation="horizontal"
                 evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
@@ -614,7 +627,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
                 pending={exploreMode && exploreLoading !== null}
               />
             </div>
-            <div className="w-[min(calc(100vw-1.5rem),calc(93dvh-285px))] lg:w-[min(100%,calc(100dvh-130px))] aspect-square">
+            <div className="w-[min(calc(100vw-1.5rem),calc(93dvh-295px))] lg:w-[min(100%,calc(100dvh-130px))] aspect-square">
               <ChessBoard
                 position={exploreMode ? (exploreFen || boardPosition) : isShowingBest ? fenBefore : boardPosition}
                 lastMove={exploreMode ? exploreLastMove : isShowingBest ? undefined : lastMoveSquares}

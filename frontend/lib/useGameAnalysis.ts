@@ -38,8 +38,6 @@ interface Options {
   engineMode?: "browser" | "server";
 }
 
-const AUTO_EXPLAIN_MAX = 80;
-
 function fenBefore(moves: MoveAnalysis[], index: number): string | null {
   const chess = new Chess();
   for (let i = 0; i < index; i++) {
@@ -140,31 +138,6 @@ export function useGameAnalysis(opts: Options) {
     }
   }, []);
 
-  const autoExplain = useCallback(
-    async (finalMoves: MoveAnalysis[], runId: number) => {
-      if (!optsRef.current.useLlm) return;
-      const targets = finalMoves.map((_, i) => i).slice(0, AUTO_EXPLAIN_MAX);
-      let fails = 0;
-      for (let n = 0; n < targets.length; n++) {
-        if (runId !== runIdRef.current) return;
-        const i = targets[n];
-        if (explanationsRef.current[i]) continue;
-        const ok = await requestExplanation(i);
-        fails = ok ? 0 : fails + 1;
-        if (fails >= 3) {
-          const rest = targets.slice(n + 1);
-          setExplainState((s) => {
-            const next = { ...s };
-            for (const j of rest) if (!explanationsRef.current[j]) next[j] = "failed";
-            return next;
-          });
-          return;
-        }
-      }
-    },
-    [requestExplanation]
-  );
-
   const runServer = (runId: number, controller: AbortController) => {
     streamGame(
       pgn as string,
@@ -182,7 +155,6 @@ export function useGameAnalysis(opts: Options) {
           setRawMoves(finalMoves);
           setSummary(e.summary);
           setStatus("done");
-          void autoExplain(finalMoves, runId);
         } else if (e.type === "error") {
           setStatus("error");
         }
@@ -215,7 +187,6 @@ export function useGameAnalysis(opts: Options) {
       if (res && runId === runIdRef.current) {
         setScan(null);
         setStatus("done");
-        void autoExplain(res.moves, runId);
       }
     } catch {
       if (cancel.cancelled || runId !== runIdRef.current) return;
@@ -245,12 +216,7 @@ export function useGameAnalysis(opts: Options) {
       controller.abort();
       runIdRef.current++;
     };
-  }, [pgn, engineMode, autoExplain]);
-
-  useEffect(() => {
-    if (pgn || !optsRef.current.useLlm || initial.game_id === "sample-game") return;
-    void autoExplain(rawMovesRef.current, runIdRef.current);
-  }, []);
+  }, [pgn, engineMode]);
 
   return { moves, summary, status, scan, explainState, requestExplanation };
 }

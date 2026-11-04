@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { formatPawns } from "@/lib/engine/format";
 
 interface EvalBarProps {
   evalBefore?: number;
@@ -31,7 +32,7 @@ export default function EvalBar({
 
   const clamped = Math.max(-5, Math.min(5, currentEval));
   const whitePct = 50 + (clamped / 5) * 50;
-  const label = currentEval > 0 ? `+${currentEval.toFixed(1)}` : currentEval.toFixed(1);
+  const label = formatPawns(currentEval);
   const whiteLeads = currentEval >= 0;
   const horizontal = orientation === "horizontal";
 
