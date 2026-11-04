@@ -260,7 +260,7 @@ class TestStockfishClient(unittest.TestCase):
                     fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 0 1"
                     result = session.analyze(fen, depth=15, multipv=1)
 
-                    self.assertEqual(result.eval, 999.0)
+                    self.assertEqual(result.eval, 997.0)
                     self.assertEqual(result.mate_in, 2)
                     self.assertEqual(result.best_move, "Qxf7#")
                     self.assertEqual(result.pv, ["f3f7"])

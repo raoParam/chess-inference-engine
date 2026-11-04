@@ -230,6 +230,19 @@ const DEFAULT_SAMPLE_ANALYSIS: GameAnalysisResponse = {
   },
 };
 
+function extractPgnResult(pgn?: string): string | null {
+  if (!pgn) return null;
+  const headerMatch = pgn.match(/\[Result\s+["'](1-0|0-1|1\/2-1\/2|½-½|\*)["']\]/i);
+  if (headerMatch && headerMatch[1] && headerMatch[1] !== "*") {
+    return headerMatch[1] === "½-½" ? "1/2-1/2" : headerMatch[1];
+  }
+  const endMatch = pgn.trim().match(/(?:^|\s)(1-0|0-1|1\/2-1\/2|½-½)\s*$/);
+  if (endMatch && endMatch[1]) {
+    return endMatch[1] === "½-½" ? "1/2-1/2" : endMatch[1];
+  }
+  return null;
+}
+
 export default function AnalyzeGamePage(): React.JSX.Element {
   const [loaded, setLoaded] = useState<{ initial: GameAnalysisResponse; meta: any } | null>(null);
   useEffect(() => {
@@ -327,7 +340,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const aiWaiting = explainState[selectedMoveIndex] === "loading" || (exploreMode && exploreExplain === "loading");
 
   // Compute FEN position and highlight squares by replaying moves up to selectedMoveIndex
-  const { boardPosition, lastMoveSquares } = React.useMemo(() => {
+  const { boardPosition, lastMoveSquares, isRepetition, isDraw } = React.useMemo(() => {
     const chess = new Chess();
     let lastMove: { from: string; to: string } | undefined = undefined;
 
@@ -353,6 +366,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     return {
       boardPosition: chess.fen(),
       lastMoveSquares: lastMove,
+      isRepetition: typeof chess.isThreefoldRepetition === "function" ? chess.isThreefoldRepetition() : false,
+      isDraw: typeof chess.isDraw === "function" ? chess.isDraw() : false,
     };
   }, [moves, selectedMoveIndex]);
 
@@ -396,6 +411,32 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const isShowingBest = showBest && canShowBest;
 
   const liveFen = exploreMode ? (exploreFen || boardPosition) : showBest ? fenBefore : boardPosition;
+
+  const pgnResult = React.useMemo(() => extractPgnResult(meta?.pgn), [meta?.pgn]);
+
+  const gameResult = React.useMemo(() => {
+    try {
+      const c = new Chess(liveFen);
+      if (c.isCheckmate()) {
+        return c.turn() === "w" ? "0-1" : "1-0";
+      }
+      if (c.isDraw() || c.isStalemate() || c.isInsufficientMaterial()) {
+        return "1/2-1/2";
+      }
+    } catch {}
+
+    if (!exploreMode) {
+      if (isRepetition || isDraw) {
+        return "1/2-1/2";
+      }
+      if (selectedMoveIndex === moves.length - 1 && pgnResult) {
+        return pgnResult;
+      }
+    }
+
+    return undefined;
+  }, [liveFen, exploreMode, isRepetition, isDraw, selectedMoveIndex, moves.length, pgnResult]);
+
   const scanning = status === "streaming" || scan !== null;
   const { lines: liveLines, depth: liveDepth } = useLiveAnalysis(liveFen, {
     enabled: analysisOn && !scanning,
@@ -614,6 +655,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             explainState={exploreMode ? (exploreExplain === "idle" ? undefined : exploreExplain) : explainState[selectedMoveIndex]}
             aiWaiting={aiWaiting}
             emptyText={exploreMode ? "Analyzing your move..." : "Select a move"}
+            fen={liveFen}
+            gameResult={gameResult}
+            liveMate={liveLines[0]?.mate}
           />
         </section>
         <div className="flex-1 min-h-0 flex flex-col justify-start gap-2 lg:contents">
@@ -625,6 +669,10 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
                 evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
                 classification={displayedAnalysis?.classification}
                 pending={exploreMode && exploreLoading !== null}
+                fen={liveFen}
+                gameResult={gameResult}
+                liveMate={liveLines[0]?.mate}
+                continuation={displayedAnalysis?.continuation}
               />
             </div>
             <div className="w-[min(calc(100vw-1.5rem),calc(93dvh-295px))] lg:w-[min(100%,calc(100dvh-130px))] aspect-square">

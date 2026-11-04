@@ -436,7 +436,9 @@ def client_eval_to_stockfish_result(
     # Evaluation in pawns from White's perspective
     if pos.mate is not None and pos.mate != 0:
         mate_in = pos.mate
-        eval_val = MATE_EVAL_MAX if pos.mate > 0 else -MATE_EVAL_MAX
+        dist = min(99, abs(pos.mate))
+        sign = 1.0 if pos.mate > 0 else -1.0
+        eval_val = sign * (MATE_EVAL_MAX - dist)
     elif board.is_checkmate():
         mate_in = 0
         eval_val = -MATE_EVAL_MAX if board.turn == chess.WHITE else MATE_EVAL_MAX
@@ -452,7 +454,9 @@ def client_eval_to_stockfish_result(
     if pos.lines and len(pos.lines) > 1:
         for line in pos.lines[1:]:
             if line.mate is not None and line.mate != 0:
-                alt_val = MATE_EVAL_MAX if line.mate > 0 else -MATE_EVAL_MAX
+                alt_dist = min(99, abs(line.mate))
+                alt_sign = 1.0 if line.mate > 0 else -1.0
+                alt_val = alt_sign * (MATE_EVAL_MAX - alt_dist)
             else:
                 alt_val = round((line.cp if line.cp is not None else 0) / 100.0, 2)
             alt_evals.append(alt_val)

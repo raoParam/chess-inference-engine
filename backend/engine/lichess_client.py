@@ -81,7 +81,8 @@ def get_cloud_eval(fen: str) -> Optional[StockfishResult]:
             # Both cp and mate are from White's perspective
             if "mate" in pv0 and pv0["mate"] is not None:
                 mate_in = int(pv0["mate"])
-                eval_val = 999.0 if mate_in > 0 else -999.0
+                dist = min(99, abs(mate_in))
+                eval_val = (999.0 - dist) if mate_in > 0 else -(999.0 - dist)
             else:
                 cp = pv0.get("cp", 0)
                 eval_val = round(float(cp) / 100.0, 2)

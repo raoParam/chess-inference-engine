@@ -212,12 +212,9 @@ class StockfishSession:
             if score_obj.is_mate():
                 mate_steps = score_obj.mate()
                 mate_in = mate_steps
-
-                eval_val = (
-                    MATE_EVAL_MAX
-                    if mate_steps is not None and mate_steps > 0
-                    else -MATE_EVAL_MAX
-                )
+                dist = min(99, abs(mate_steps)) if mate_steps is not None else 1
+                sign = 1.0 if (mate_steps is not None and mate_steps > 0) else -1.0
+                eval_val = sign * (MATE_EVAL_MAX - dist)
             else:
                 mate_in = None
                 cp = score_obj.score()
@@ -251,11 +248,9 @@ class StockfishSession:
                         alt_score_obj = alt_info["score"].white()
                         if alt_score_obj.is_mate():
                             alt_m = alt_score_obj.mate()
-                            alt_val = (
-                                MATE_EVAL_MAX
-                                if alt_m is not None and alt_m > 0
-                                else -MATE_EVAL_MAX
-                            )
+                            alt_dist = min(99, abs(alt_m)) if alt_m is not None else 1
+                            alt_sign = 1.0 if (alt_m is not None and alt_m > 0) else -1.0
+                            alt_val = alt_sign * (MATE_EVAL_MAX - alt_dist)
                         else:
                             alt_cp = alt_score_obj.score()
                             alt_val = round((alt_cp if alt_cp is not None else 0) / 100.0, 2)

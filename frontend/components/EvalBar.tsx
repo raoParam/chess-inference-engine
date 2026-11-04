@@ -10,6 +10,10 @@ interface EvalBarProps {
   classification?: string;
   pending?: boolean;
   orientation?: "horizontal" | "vertical";
+  fen?: string;
+  gameResult?: string;
+  liveMate?: number | null;
+  continuation?: string[];
 }
 
 export default function EvalBar({
@@ -18,6 +22,10 @@ export default function EvalBar({
   classification,
   pending = false,
   orientation = "vertical",
+  fen,
+  gameResult,
+  liveMate,
+  continuation,
 }: EvalBarProps): React.JSX.Element {
   const currentEval = evalAfter !== undefined ? evalAfter : evaluation ?? 0;
   const [flash, setFlash] = useState(false);
@@ -30,10 +38,25 @@ export default function EvalBar({
     }
   }, [currentEval, classification]);
 
-  const clamped = Math.max(-5, Math.min(5, currentEval));
-  const whitePct = 50 + (clamped / 5) * 50;
-  const label = formatPawns(currentEval);
-  const whiteLeads = currentEval >= 0;
+  const label = formatPawns(currentEval, fen, gameResult, liveMate, continuation);
+
+  let whitePct: number;
+  if (label === "1-0") {
+    whitePct = 100;
+  } else if (label === "0-1") {
+    whitePct = 0;
+  } else if (label === "1/2-1/2") {
+    whitePct = 50;
+  } else if (label.startsWith("M")) {
+    whitePct = 100;
+  } else if (label.startsWith("-M")) {
+    whitePct = 0;
+  } else {
+    const clamped = Math.max(-5, Math.min(5, currentEval));
+    whitePct = 50 + (clamped / 5) * 50;
+  }
+
+  const whiteLeads = label === "1-0" ? true : label === "0-1" ? false : label === "1/2-1/2" ? true : currentEval >= 0;
   const horizontal = orientation === "horizontal";
 
   return (

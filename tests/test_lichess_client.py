@@ -81,7 +81,7 @@ class TestLichessClient(unittest.TestCase):
 
         res_white = get_cloud_eval(fen_white_mate)
         self.assertIsNotNone(res_white)
-        self.assertEqual(res_white.eval, 999.0)
+        self.assertEqual(res_white.eval, 996.0)
         self.assertEqual(res_white.mate_in, 3)
 
         # Black has forced mate in 2
@@ -106,7 +106,7 @@ class TestLichessClient(unittest.TestCase):
 
         res_black = get_cloud_eval(fen_black_mate)
         self.assertIsNotNone(res_black)
-        self.assertEqual(res_black.eval, -999.0)
+        self.assertEqual(res_black.eval, -997.0)
         self.assertEqual(res_black.mate_in, -2)
 
     @patch("urllib.request.urlopen")

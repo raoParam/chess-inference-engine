@@ -127,7 +127,7 @@ class TestClassifierLabels(unittest.TestCase):
         self.assertIn("opening theory", reason)
 
     def test_label_brilliant_sacrifice(self) -> None:
-        """Tests that a sound sacrifice with sacrifice_points >= 2 yields BRILLIANT."""
+        """Tests that a sound sacrifice with sacrifice_points >= 2 yields BRILLIANT for beginner."""
         # Italian game position where Bxf7+ sacrifices bishop for pawn
         fen = "r1bqk2r/pppp1ppp/2n5/4p3/2B1n3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 0 1"
         delta = compute_position_delta(fen, "c4f7")
@@ -135,9 +135,100 @@ class TestClassifierLabels(unittest.TestCase):
         sf_before = StockfishResult(eval=+0.3, best_move="c4f7", pv=["c4f7"], depth=20)
         sf_after = StockfishResult(eval=+0.4, best_move="e8f7", pv=["e8f7"], depth=20)
 
-        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen, player_level="beginner")
         self.assertEqual(label, "BRILLIANT")
         self.assertIn("Extraordinary piece sacrifice", reason)
+
+    def test_brilliant_sac_accepted(self) -> None:
+        """Tests brilliant piece sacrifice (net down >= 3) accepted for intermediate level."""
+        fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        delta = compute_position_delta(fen, "f3g5")
+        sf_before = StockfishResult(eval=+0.3, best_move="f3g5", pv=["f3g5"], depth=20)
+        sf_after = StockfishResult(eval=+0.4, best_move="d8g5", pv=["d8g5"], depth=20)
+
+        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen, player_level="intermediate")
+        self.assertEqual(label, "BRILLIANT")
+        self.assertIn("Extraordinary piece sacrifice", reason)
+
+    def test_brilliant_rejected_when_already_winning(self) -> None:
+        """Tests brilliant piece sacrifice rejected when mover EP before >= 0.90."""
+        fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        delta = compute_position_delta(fen, "f3g5")
+        # eval=+8.5 pawns -> EP before ~ 0.958 >= 0.90
+        sf_before = StockfishResult(eval=+8.5, best_move="f3g5", pv=["f3g5"], depth=20)
+        sf_after = StockfishResult(eval=+8.5, best_move="d8g5", pv=["d8g5"], depth=20)
+
+        label, _ = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        self.assertNotEqual(label, "BRILLIANT")
+        self.assertEqual(label, "BEST")
+
+    def test_brilliant_rejected_when_ep_after_low(self) -> None:
+        """Tests brilliant rejected when mover EP after the move < 0.45."""
+        fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        delta = compute_position_delta(fen, "f3g5")
+        # eval=-1.0 pawns -> EP after ~ 0.409 < 0.45
+        sf_before = StockfishResult(eval=-1.0, best_move="f3g5", pv=["f3g5"], depth=20)
+        sf_after = StockfishResult(eval=-1.0, best_move="d8g5", pv=["d8g5"], depth=20)
+
+        label, _ = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        self.assertNotEqual(label, "BRILLIANT")
+        self.assertEqual(label, "BEST")
+
+    def test_great_only_move_accepted(self) -> None:
+        """Tests that top move with second-best eval gap >= 0.15 and EP before < 0.95 yields GREAT."""
+        sf_before = StockfishResult(
+            eval=+1.5,
+            best_move="Nf3",
+            pv=["Nf3"],
+            depth=20,
+            alt_evals=[-0.5],
+        )
+        sf_after = StockfishResult(eval=+1.5, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, reason = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertEqual(label, "GREAT")
+        self.assertIn("only move", reason)
+
+    def test_great_rejected_when_already_winning(self) -> None:
+        """Tests great only-move rejected when mover EP before >= 0.95."""
+        # eval=+8.5 pawns -> EP before ~ 0.958 >= 0.95
+        sf_before = StockfishResult(
+            eval=+8.5,
+            best_move="Nf3",
+            pv=["Nf3"],
+            depth=20,
+            alt_evals=[-0.5],
+        )
+        sf_after = StockfishResult(eval=+8.5, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label, _ = classify_move(self.delta_white, [], sf_before, sf_after)
+        self.assertNotEqual(label, "GREAT")
+        self.assertEqual(label, "BEST")
+
+    def test_recapture_never_brilliant_or_great(self) -> None:
+        """Tests that a plain recapture is never labeled BRILLIANT or GREAT."""
+        # Brilliant candidate with is_recapture=True
+        fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        delta_sac = compute_position_delta(fen, "f3g5")
+        sf_before_sac = StockfishResult(eval=+0.3, best_move="f3g5", pv=["f3g5"], depth=20)
+        sf_after_sac = StockfishResult(eval=+0.4, best_move="d8g5", pv=["d8g5"], depth=20)
+
+        label_sac, _ = classify_move(delta_sac, [], sf_before_sac, sf_after_sac, fen_before=fen, is_recapture=True)
+        self.assertNotEqual(label_sac, "BRILLIANT")
+
+        # Great candidate with is_recapture=True
+        sf_before_great = StockfishResult(
+            eval=+1.5,
+            best_move="Nf3",
+            pv=["Nf3"],
+            depth=20,
+            alt_evals=[-0.5],
+        )
+        sf_after_great = StockfishResult(eval=+1.5, best_move="b8c6", pv=["b8c6"], depth=20)
+
+        label_great, _ = classify_move(self.delta_white, [], sf_before_great, sf_after_great, is_recapture=True)
+        self.assertNotEqual(label_great, "GREAT")
+        self.assertEqual(label_great, "BEST")
 
     def test_label_great_only_move(self) -> None:
         """Tests that top move with second-best eval gap >= 0.15 yields GREAT."""
@@ -336,6 +427,24 @@ class TestMissPostPass(unittest.TestCase):
         self.assertEqual(moves[0].classification, "INACCURACY")
         self.assertEqual(moves[2].classification, "BLUNDER")
         self.assertEqual(moves[3].classification, "GOOD")
+
+    def test_mate_allowed_miss(self) -> None:
+        """Verifies that failing to keep an allowed forced mate (loss >= 0.10) is labeled MISS, but BLUNDER stays BLUNDER."""
+        m0 = _make_dummy_move("e4", "white", "BEST", 0.0, 0.0, ep_loss=0.0)
+        # Opponent allows forced mate for White: eval_after = 999.0
+        m1 = _make_dummy_move("e5", "black", "BLUNDER", 0.0, 999.0, ep_loss=0.50)
+
+        # White plays a non-mate move dropping advantage to +1.0 (ep_loss = 0.41 >= 0.10, initially MISTAKE)
+        m2_mistake = _make_dummy_move("Nf3", "white", "MISTAKE", 999.0, 1.0, ep_loss=0.41)
+        moves_a = [m0, m1, m2_mistake]
+        apply_miss_labels(moves_a)
+        self.assertEqual(moves_a[2].classification, "MISS")
+
+        # White blunders (loss >= 0.20, classification BLUNDER): BLUNDER stays BLUNDER
+        m2_blunder = _make_dummy_move("Nf3", "white", "BLUNDER", 999.0, -3.0, ep_loss=0.80)
+        moves_b = [m0, m1, m2_blunder]
+        apply_miss_labels(moves_b)
+        self.assertEqual(moves_b[2].classification, "BLUNDER")
 
 
 class TestCandidateSelector(unittest.TestCase):

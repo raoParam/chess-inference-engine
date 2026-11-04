@@ -593,10 +593,16 @@ class LightweightEngine:
                 else:
                     break
 
-        # Tapered score from White's perspective
-        eval_score = round(best_score / 100.0, 2)
-        if board.turn == chess.BLACK:
-            eval_score = -eval_score
+        if mate_in is not None:
+            if board.turn == chess.BLACK:
+                mate_in = -mate_in
+            dist = min(99, abs(mate_in))
+            eval_score = (999.0 - dist) if mate_in > 0 else -(999.0 - dist)
+        else:
+            # Tapered score from White's perspective
+            eval_score = round(best_score / 100.0, 2)
+            if board.turn == chess.BLACK:
+                eval_score = -eval_score
 
         return best_move, eval_score, pv_list, mate_in
 

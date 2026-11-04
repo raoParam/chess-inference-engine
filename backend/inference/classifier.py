@@ -41,8 +41,11 @@ def classify_move(
     stockfish_before: StockfishResult,
     stockfish_after: StockfishResult,
     fen_before: str = "",
+    player_level: str = "intermediate",
+    is_recapture: bool = False,
+    **kwargs,
 ) -> Tuple[str, str]:
-    """Classifies a move into BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, or BLUNDER.
+    """Classifies a move into BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, BOOK, INACCURACY, MISTAKE, or BLUNDER.
 
     Inputs:
         delta: PositionDelta observations.
@@ -50,6 +53,8 @@ def classify_move(
         stockfish_before: Stockfish evaluation before the move.
         stockfish_after: Stockfish evaluation after the move.
         fen_before: FEN string before the move (used for sacrifice analysis).
+        player_level: Coaching skill level (beginner, intermediate, advanced).
+        is_recapture: Whether this move is a plain recapture.
 
     Outputs:
         Tuple of (classification_label, short_reason).
@@ -62,67 +67,147 @@ def classify_move(
     is_best_move = (
         stockfish_before.best_move == delta.move_san
         or stockfish_before.best_move == delta.move_uci
+        or loss <= 0.001
     )
 
     # 1. BOOK: unchanged
     if delta.move_san == "BOOK" or stockfish_before.best_move == "BOOK":
         return "BOOK", "Move matches known opening theory."
 
-    # 2. BRILLIANT: loss <= 0.02 and sacrifice_points >= 2 and EP(before) < 0.90 and EP(after) >= 0.45
+    # Check recapture and legal moves count
+    if not is_recapture:
+        is_recapture = getattr(delta, "is_recapture", False) or kwargs.get("is_recapture", False)
+
+    legal_moves_count = kwargs.get("legal_moves_count")
+    if legal_moves_count is None:
+        if fen_before:
+            try:
+                b = chess.Board(fen_before)
+                legal_moves_count = b.legal_moves.count()
+            except Exception:
+                legal_moves_count = 2
+        else:
+            legal_moves_count = 2
+
+    # 2. BRILLIANT:
+    # - loss <= 0.02 (best or near-best)
+    # - a real sacrifice: net material given up >= 3 points (piece or exchange); use >= 2 pawns only when playerLevel is beginner
+    # - not a plain recapture
+    # - mover EP after the move >= 0.45 (not in a bad position)
+    # - mover EP of the best line BEFORE the move < 0.90 (not already completely winning)
     sac_pts = (
         sacrifice_points(fen_before, delta.move_uci, stockfish_after.pv)
         if fen_before
-        else 0
+        else getattr(delta, "sacrifice_points", kwargs.get("sacrifice_points", 0))
     )
-    if loss <= 0.02 and sac_pts >= 2 and ep_before < 0.90 and ep_after >= 0.45:
+    is_beginner = str(player_level).lower() == "beginner"
+    is_exchange_sac = (
+        delta.piece_moved == "rook"
+        and delta.captured_piece in ("knight", "bishop")
+        and sac_pts >= 2
+    )
+    is_real_sacrifice = (sac_pts >= 3) or is_exchange_sac or (is_beginner and sac_pts >= 2)
+
+    if (
+        loss <= 0.02
+        and is_real_sacrifice
+        and not is_recapture
+        and ep_after >= 0.45
+        and ep_before < 0.90
+    ):
         return "BRILLIANT", "Extraordinary piece sacrifice creating a decisive tactical advantage."
 
-    # 3. GREAT: (played == best or loss <= 0.005) and alt_evals and EP(best) - EP(second) >= 0.15
-    if (is_best_move or loss <= 0.005) and bool(stockfish_before.alt_evals):
+    # 3. GREAT:
+    # - loss <= 0.02
+    # - only-move: gap between best and 2nd-best alt_evals EP >= 0.15
+    # - mover EP before < 0.95 (not already trivially winning)
+    # - more than one legal move exists, and it is not a simple recapture
+    if (
+        loss <= 0.02
+        and not is_recapture
+        and legal_moves_count > 1
+        and ep_before < 0.95
+        and bool(stockfish_before.alt_evals)
+    ):
         ep_best = expected_points(stockfish_before.eval, mover_is_white)
         ep_second = expected_points(stockfish_before.alt_evals[0], mover_is_white)
         if (ep_best - ep_second) >= 0.15:
             return "GREAT", "The only move that maintains the advantage."
 
-    # 4. BEST: played move == engine's first choice
+    # 4. BEST: engine top move (or loss <= 0.001)
     if is_best_move:
         return "BEST", "Matches the engine's top choice."
 
-    # 5. EXCELLENT: loss < 0.02
-    if loss < 0.02:
+    # 5. EXCELLENT: loss <= 0.02
+    if loss <= 0.02:
         return "EXCELLENT", "An excellent move, nearly matching the best continuation."
 
-    # 6. GOOD: loss < 0.05
-    if loss < 0.05:
+    # 6. GOOD: loss <= 0.05
+    if loss <= 0.05:
         return "GOOD", "A solid move."
 
-    # 7. INACCURACY: loss < 0.10
-    if loss < 0.10:
+    # 7. INACCURACY: loss <= 0.10
+    if loss <= 0.10:
         return "INACCURACY", f"A minor inaccuracy with {loss:.2f} expected points loss."
 
-    # 8. MISTAKE: loss < 0.20
-    if loss < 0.20:
+    # 8. MISTAKE: loss <= 0.20
+    if loss <= 0.20:
         return "MISTAKE", f"A mistake with {loss:.2f} expected points loss."
 
-    # 9. BLUNDER: loss >= 0.20
+    # 9. BLUNDER: loss > 0.20
     return "BLUNDER", f"A serious error with {loss:.2f} expected points loss."
 
 
 def apply_miss_labels(moves: List[MoveAnalysisSchema]) -> List[MoveAnalysisSchema]:
     """Game-level post-pass applying the MISS label.
 
-    For each move i > 0: if opponent's previous move (i-1) had loss >= 0.10
-    AND this move's label is INACCURACY or MISTAKE
-    AND EP(after) >= 0.45 for the mover, set this move's label to MISS.
+    For each move i > 0:
+    1. Standard miss: opponent's previous move lost >= 0.10 EP,
+       this move is INACCURACY or MISTAKE, and mover EP after >= 0.45.
+    2. Forced mate miss: if previous opponent move allowed a forced mate for the mover
+       and this move is not a mate-keeping move (loss >= 0.10).
+    BLUNDER stays BLUNDER.
     """
     for i in range(1, len(moves)):
         prev = moves[i - 1]
         curr = moves[i]
-        if prev.ep_loss >= 0.10 and curr.classification in ("INACCURACY", "MISTAKE"):
-            mover_is_white = curr.position_delta.color == "white"
-            ep_after = expected_points(curr.eval_after, mover_is_white)
-            if ep_after >= 0.45:
-                curr.classification = "MISS"
+
+        if curr.classification == "BLUNDER":
+            continue
+
+        mover_is_white = (curr.position_delta.color == "white")
+        ep_after = expected_points(curr.eval_after, mover_is_white)
+        ep_loss = curr.ep_loss if curr.ep_loss > 0.0 else max(
+            0.0, expected_points(curr.eval_before, mover_is_white) - ep_after
+        )
+        prev_loss = prev.ep_loss if prev.ep_loss > 0.0 else max(
+            0.0, expected_points(prev.eval_before, not mover_is_white) - expected_points(prev.eval_after, not mover_is_white)
+        )
+
+        # Mate score check: forced mate for the mover before curr move was played
+        allowed_forced_mate = (
+            curr.eval_before >= (MATE_EVAL_MAX - 100)
+            if mover_is_white
+            else curr.eval_before <= -(MATE_EVAL_MAX - 100)
+        )
+
+        is_miss = False
+
+        # Case 1: Opponent error missed
+        if (
+            prev_loss >= 0.10
+            and curr.classification in ("INACCURACY", "MISTAKE")
+            and ep_after >= 0.45
+        ):
+            is_miss = True
+
+        # Case 2: Forced mate allowed by opponent, but mover failed to keep mate
+        if allowed_forced_mate and ep_loss >= 0.10:
+            is_miss = True
+
+        if is_miss:
+            curr.classification = "MISS"
+
     return moves
 
 
