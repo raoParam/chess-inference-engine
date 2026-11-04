@@ -92,6 +92,7 @@ def classify_move(
     # 2. BRILLIANT:
     # - loss <= 0.02 (best or near-best)
     # - a real sacrifice: net material given up >= 3 points (piece or exchange); use >= 2 pawns only when playerLevel is beginner
+    #   or piece offered en prise with insufficient defenders
     # - not a plain recapture
     # - mover EP after the move >= 0.45 (not in a bad position)
     # - mover EP of the best line BEFORE the move < 0.90 (not already completely winning)
@@ -101,15 +102,33 @@ def classify_move(
         else getattr(delta, "sacrifice_points", kwargs.get("sacrifice_points", 0))
     )
     is_beginner = str(player_level).lower() == "beginner"
+
+    # Direct piece sacrifice (piece offered on an attacked square with insufficient defenders)
+    is_piece_offered = False
+    piece_vals = {"pawn": 1, "knight": 3, "bishop": 3, "rook": 5, "queen": 9}
+    p_val = piece_vals.get(delta.piece_moved, 0)
+    cap_val = piece_vals.get(delta.captured_piece or "", 0)
+    net_val = p_val - cap_val
+
+    if delta.moved_piece_attacked and net_val >= 2 and delta.piece_moved in ("knight", "bishop", "rook", "queen"):
+        if delta.moved_piece_defender_count_after == 0:
+            is_piece_offered = True
+        elif delta.moved_piece_attacker_value is not None and delta.moved_piece_attacker_value <= p_val:
+            is_piece_offered = True
+
     is_exchange_sac = (
         delta.piece_moved == "rook"
-        and delta.captured_piece in ("knight", "bishop")
-        and sac_pts >= 2
+        and (delta.captured_piece in ("knight", "bishop") or sac_pts >= 2 or is_piece_offered)
     )
-    is_real_sacrifice = (sac_pts >= 3) or is_exchange_sac or (is_beginner and sac_pts >= 2)
+    is_real_sacrifice = (
+        (sac_pts >= 3)
+        or is_exchange_sac
+        or is_piece_offered
+        or (sac_pts >= 2 and (is_beginner or delta.piece_moved in ("knight", "bishop", "rook", "queen")))
+    )
 
     if (
-        loss <= 0.02
+        (is_best_move or loss <= 0.025)
         and is_real_sacrifice
         and not is_recapture
         and ep_after >= 0.45
@@ -118,12 +137,12 @@ def classify_move(
         return "BRILLIANT", "Extraordinary piece sacrifice creating a decisive tactical advantage."
 
     # 3. GREAT:
-    # - loss <= 0.02
+    # - is_best_move or loss <= 0.025
     # - only-move: gap between best and 2nd-best alt_evals EP >= 0.15
     # - mover EP before < 0.95 (not already trivially winning)
     # - more than one legal move exists, and it is not a simple recapture
     if (
-        loss <= 0.02
+        (is_best_move or loss <= 0.025)
         and not is_recapture
         and legal_moves_count > 1
         and ep_before < 0.95

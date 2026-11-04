@@ -8,13 +8,14 @@ export interface PositionEval extends EngineEval {
 export interface ScanPreset {
   fastMs: number;
   deepMs: number;
+  fastMultipv: number;
   deepMultipv: number;
   maxCritical: number;
   minLossCp: number;
 }
 
-export const FAST_PRESET: ScanPreset = { fastMs: 300, deepMs: 1000, deepMultipv: 1, maxCritical: 6, minLossCp: 80 };
-export const DEEP_PRESET: ScanPreset = { fastMs: 500, deepMs: 3000, deepMultipv: 3, maxCritical: 10, minLossCp: 60 };
+export const FAST_PRESET: ScanPreset = { fastMs: 250, deepMs: 800, fastMultipv: 2, deepMultipv: 3, maxCritical: 6, minLossCp: 80 };
+export const DEEP_PRESET: ScanPreset = { fastMs: 400, deepMs: 2500, fastMultipv: 2, deepMultipv: 3, maxCritical: 10, minLossCp: 60 };
 
 export function evalToCp(e: { cp: number | null; mate: number | null }): number {
   if (e.mate !== null && e.mate !== 0) return Math.sign(e.mate) * (10000 - Math.abs(e.mate));
@@ -73,7 +74,7 @@ export async function scanGame(
   for (let i = 0; i < fens.length; i++) {
     if (cancel?.cancelled) throw new Error("cancelled");
     const t = terminalEval(fens[i]);
-    const e = t ?? (await engine.analyze(fens[i], { movetimeMs: preset.fastMs }));
+    const e = t ?? (await engine.analyze(fens[i], { movetimeMs: preset.fastMs, multipv: preset.fastMultipv }));
     evals[i] = { ...e, stage: 1 };
     onProgress({ phase: 1, done: i + 1, total: fens.length }, evals);
   }
