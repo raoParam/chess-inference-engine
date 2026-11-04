@@ -138,6 +138,7 @@ def execute_move_analysis_pipeline(
     eval_source: str = "client",
     llm_for_book: bool = False,
     classification_override: Optional[str] = None,
+    is_recapture: bool = False,
 ) -> MoveAnalysisSchema:
     """Executes the full inferential coaching pipeline for a single move."""
     try:
@@ -203,7 +204,15 @@ def execute_move_analysis_pipeline(
         ]
         best_move_explanation = "This is a recognized theoretical opening move."
     else:
-        classification, _ = classify_move(delta, concepts, sf_before, sf_after, fen_before=fen_before)
+        classification, _ = classify_move(
+            delta,
+            concepts,
+            sf_before,
+            sf_after,
+            fen_before=fen_before,
+            player_level=player_level,
+            is_recapture=is_recapture,
+        )
         if classification_override:
             classification = classification_override
         reasoning_chain = build_reasoning_chain(
@@ -525,6 +534,19 @@ def _analyze_game_internal(
         if positions is not None:
             stage = 2 if positions[i].stage == 2 and positions[i + 1].stage == 2 else 1
 
+        is_recap = False
+        if i > 0 and move_info.get("fen_before"):
+            try:
+                b_prev = chess.Board(moves_data[i - 1]["fen_before"])
+                prev_mv = chess.Move.from_uci(moves_data[i - 1]["uci"])
+                b_curr = chess.Board(move_info["fen_before"])
+                curr_mv = chess.Move.from_uci(move_info["uci"])
+                if b_prev.is_capture(prev_mv) and b_curr.is_capture(curr_mv):
+                    if prev_mv.to_square == curr_mv.to_square:
+                        is_recap = True
+            except Exception:
+                is_recap = False
+
         move_analysis = execute_move_analysis_pipeline(
             fen_before=move_info["fen_before"],
             move_input=move_info["san"],
@@ -537,6 +559,7 @@ def _analyze_game_internal(
             opening_name=op_name,
             opening_book_hit=is_book,
             book_moves=book_moves,
+            is_recapture=is_recap,
         )
         final_moves.append(move_analysis)
 

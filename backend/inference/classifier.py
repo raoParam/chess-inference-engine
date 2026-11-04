@@ -13,8 +13,148 @@ from typing import List, Optional, Tuple
 import chess
 
 from backend.config import MATE_EVAL_MAX
-from backend.explanation.refutation import sacrifice_points
 from backend.models import ConceptMatch, MoveAnalysisSchema, PositionDelta, StockfishResult
+
+PIECE_VALUES = {
+    chess.PAWN: 1,
+    chess.KNIGHT: 3,
+    chess.BISHOP: 3,
+    chess.ROOK: 5,
+    chess.QUEEN: 9,
+    chess.KING: 0,
+}
+
+PIECE_NAME_VALUES = {
+    "pawn": 1,
+    "knight": 3,
+    "bishop": 3,
+    "rook": 5,
+    "queen": 9,
+    "king": 0,
+}
+
+
+def is_minor_or_major_sacrifice(
+    delta: PositionDelta,
+    fen_before: str = "",
+    pv_after: Optional[List[str]] = None,
+    **kwargs,
+) -> bool:
+    """Detects whether a move genuinely sacrifices a minor or major piece.
+
+    A move is a piece sacrifice ONLY IF:
+    - It involves giving up a minor or major piece (knight, bishop, rook, queen — never a pawn).
+    - The net material offered or conceded is at least 2 points (e.g. minor piece for <= 1 pawn,
+      exchange sacrifice of rook for minor piece or <= 1 pawn, queen sacrifice).
+    - Defended equal trades (e.g. knight attacked by bishop where mover can recapture) are strictly excluded.
+    - Verified either:
+      1) By placing the minor/major piece en prise on the board (undefended or attacked by a strictly lower piece with >=2 pt difference).
+      2) In the engine continuation (pv_after) where mover loses a minor/major piece and remains net down >= 2.
+      3) By leaving another friendly minor/major piece en prise on the board as a deliberate sacrifice.
+    """
+    p_val = PIECE_NAME_VALUES.get(delta.piece_moved, 0)
+    cap_val = PIECE_NAME_VALUES.get(delta.captured_piece or "", 0)
+    net_val = p_val - cap_val
+
+    # If fen_before is available, perform full board and move verification
+    if fen_before:
+        try:
+            b_before = chess.Board(fen_before)
+            move_obj = chess.Move.from_uci(delta.move_uci)
+            if move_obj in b_before.legal_moves:
+                mover = b_before.turn
+                opp = not mover
+                b_after = b_before.copy()
+                b_after.push(move_obj)
+
+                # Check 1: The moved piece is a minor or major piece offered en prise
+                if delta.piece_moved in ("knight", "bishop", "rook", "queen") and net_val >= 2:
+                    to_sq = move_obj.to_square
+                    legal_opp_caps = [m for m in b_after.legal_moves if m.to_square == to_sq]
+                    if legal_opp_caps:
+                        my_defs = b_after.attackers(mover, to_sq)
+                        if len(my_defs) == 0:
+                            return True
+                        # Defended: only a sacrifice if an enemy attacker has strictly lower value by >= 2
+                        min_opp_val = min(
+                            PIECE_VALUES.get(b_after.piece_at(m.from_square).piece_type, 0)
+                            for m in legal_opp_caps
+                            if b_after.piece_at(m.from_square)
+                        )
+                        if (p_val - min_opp_val) >= 2:
+                            return True
+
+                # Check 2: PV continuation line verification
+                if pv_after:
+                    curr = b_after.copy()
+                    mover_lost_major = False
+                    for u in pv_after[:8]:
+                        try:
+                            pm = chess.Move.from_uci(u)
+                            if pm not in curr.legal_moves:
+                                break
+                            if curr.turn == opp:
+                                captured = curr.piece_at(pm.to_square)
+                                if (
+                                    captured
+                                    and captured.color == mover
+                                    and captured.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+                                ):
+                                    mover_lost_major = True
+                            curr.push(pm)
+                        except Exception:
+                            break
+
+                    if mover_lost_major:
+                        mover_mat_before = sum(PIECE_VALUES.get(p.piece_type, 0) for p in b_before.piece_map().values() if p.color == mover)
+                        opp_mat_before = sum(PIECE_VALUES.get(p.piece_type, 0) for p in b_before.piece_map().values() if p.color == opp)
+                        mover_mat_settled = sum(PIECE_VALUES.get(p.piece_type, 0) for p in curr.piece_map().values() if p.color == mover)
+                        opp_mat_settled = sum(PIECE_VALUES.get(p.piece_type, 0) for p in curr.piece_map().values() if p.color == opp)
+                        net_deficit = (mover_mat_before - opp_mat_before) - (mover_mat_settled - opp_mat_settled)
+                        if net_deficit >= 2:
+                            return True
+
+                # Check 3: Another friendly minor/major piece left undefended on the board
+                for sq, p in b_after.piece_map().items():
+                    if p.color == mover and p.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+                        legal_opp_caps = [m for m in b_after.legal_moves if m.to_square == sq]
+                        if not legal_opp_caps:
+                            continue
+                        my_defs = b_after.attackers(mover, sq)
+                        p_val_sq = PIECE_VALUES[p.piece_type]
+                        if len(my_defs) == 0:
+                            defs_before = b_before.attackers(mover, sq)
+                            opp_before = b_before.attackers(opp, sq)
+                            if len(defs_before) > 0 or len(opp_before) == 0:
+                                return True
+                        else:
+                            min_opp_val = min(
+                                PIECE_VALUES.get(b_after.piece_at(m.from_square).piece_type, 0)
+                                for m in legal_opp_caps
+                                if b_after.piece_at(m.from_square)
+                            )
+                            if (p_val_sq - min_opp_val) >= 2:
+                                return True
+        except Exception:
+            pass
+
+    # Fallback when fen_before is missing (e.g. mocked/delta-only tests)
+    if delta.piece_moved in ("knight", "bishop", "rook", "queen") and net_val >= 2:
+        if delta.moved_piece_attacked:
+            if delta.moved_piece_defender_count_after == 0:
+                return True
+            if (
+                delta.moved_piece_attacker_value is not None
+                and (p_val - delta.moved_piece_attacker_value) >= 2
+            ):
+                return True
+
+    # Fallback to sacrifice_points if explicitly provided in kwargs or delta
+    sac_pts = getattr(delta, "sacrifice_points", kwargs.get("sacrifice_points", 0))
+    if sac_pts >= 2 and delta.piece_moved in ("knight", "bishop", "rook", "queen"):
+        return True
+
+    return False
 
 
 def expected_points(pawns: float, mover_is_white: bool) -> float:
@@ -90,41 +230,16 @@ def classify_move(
             legal_moves_count = 2
 
     # 2. BRILLIANT:
-    # - loss <= 0.02 (best or near-best)
-    # - a real sacrifice: net material given up >= 3 points (piece or exchange); use >= 2 pawns only when playerLevel is beginner
-    #   or piece offered en prise with insufficient defenders
+    # - (is_best_move or loss <= 0.025): engine top or near-best move; eval did not change drastically
+    # - a genuine sacrifice of a minor or major piece (knight, bishop, rook, queen — never a pawn)
     # - not a plain recapture
-    # - mover EP after the move >= 0.45 (not in a bad position)
-    # - mover EP of the best line BEFORE the move < 0.90 (not already completely winning)
-    sac_pts = (
-        sacrifice_points(fen_before, delta.move_uci, stockfish_after.pv)
-        if fen_before
-        else getattr(delta, "sacrifice_points", kwargs.get("sacrifice_points", 0))
-    )
-    is_beginner = str(player_level).lower() == "beginner"
-
-    # Direct piece sacrifice (piece offered on an attacked square with insufficient defenders)
-    is_piece_offered = False
-    piece_vals = {"pawn": 1, "knight": 3, "bishop": 3, "rook": 5, "queen": 9}
-    p_val = piece_vals.get(delta.piece_moved, 0)
-    cap_val = piece_vals.get(delta.captured_piece or "", 0)
-    net_val = p_val - cap_val
-
-    if delta.moved_piece_attacked and net_val >= 2 and delta.piece_moved in ("knight", "bishop", "rook", "queen"):
-        if delta.moved_piece_defender_count_after == 0:
-            is_piece_offered = True
-        elif delta.moved_piece_attacker_value is not None and delta.moved_piece_attacker_value <= p_val:
-            is_piece_offered = True
-
-    is_exchange_sac = (
-        delta.piece_moved == "rook"
-        and (delta.captured_piece in ("knight", "bishop") or sac_pts >= 2 or is_piece_offered)
-    )
-    is_real_sacrifice = (
-        (sac_pts >= 3)
-        or is_exchange_sac
-        or is_piece_offered
-        or (sac_pts >= 2 and (is_beginner or delta.piece_moved in ("knight", "bishop", "rook", "queen")))
+    # - mover EP after the move >= 0.45 (mover is not in a bad/losing position)
+    # - mover EP before the move < 0.90 (mover was not overwhelmingly winning already)
+    is_real_sacrifice = is_minor_or_major_sacrifice(
+        delta=delta,
+        fen_before=fen_before,
+        pv_after=stockfish_after.pv,
+        **kwargs,
     )
 
     if (
@@ -137,9 +252,10 @@ def classify_move(
         return "BRILLIANT", "Extraordinary piece sacrifice creating a decisive tactical advantage."
 
     # 3. GREAT:
-    # - is_best_move or loss <= 0.025
-    # - only-move: gap between best and 2nd-best alt_evals EP >= 0.15
-    # - mover EP before < 0.95 (not already trivially winning)
+    # - (is_best_move or loss <= 0.025)
+    # - only move that balances/maintains evaluation while all other engine lines lead to a bad position
+    # - gap between best and 2nd-best alt_evals EP >= 0.15, or best maintains balance (>= 0.45) while 2nd-best drops to bad position (<= 0.35)
+    # - mover EP before < 0.95 (not trivially winning already)
     # - more than one legal move exists, and it is not a simple recapture
     if (
         (is_best_move or loss <= 0.025)
@@ -150,7 +266,8 @@ def classify_move(
     ):
         ep_best = expected_points(stockfish_before.eval, mover_is_white)
         ep_second = expected_points(stockfish_before.alt_evals[0], mover_is_white)
-        if (ep_best - ep_second) >= 0.15:
+        gap = ep_best - ep_second
+        if gap >= 0.15 or (ep_best >= 0.45 and ep_second <= 0.35 and gap >= 0.08):
             return "GREAT", "The only move that maintains the advantage."
 
     # 4. BEST: engine top move (or loss <= 0.001)

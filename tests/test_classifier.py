@@ -505,5 +505,69 @@ class TestCandidateSelector(unittest.TestCase):
         self.assertFalse(is_candidate_for_deep_analysis(move))
 
 
+class TestBrilliantAndGreatRefinements(unittest.TestCase):
+    """Specific tests verifying accurate classification of GREAT and BRILLIANT moves."""
+
+    def test_englund_gambit_nc3_is_great_not_brilliant(self) -> None:
+        """6. Nc3 in Englund Gambit is the only move maintaining advantage (GREAT, not BRILLIANT)."""
+        fen = "r1b1kbnr/pppp1ppp/2n5/4P3/8/5N2/PqPBPPPP/RN1QKB1R w KQkq - 0 6"
+        delta = compute_position_delta(fen, "b1c3")
+        sf_before = StockfishResult(eval=+1.8, best_move="Nc3", pv=["b1c3", "f8b4"], depth=18, alt_evals=[-2.5])
+        sf_after = StockfishResult(eval=+1.8, best_move="f8b4", pv=["f8b4", "a1b1"], depth=18)
+
+        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        self.assertEqual(label, "GREAT")
+        self.assertIn("only move", reason)
+
+    def test_englund_gambit_rb1_is_great_not_brilliant(self) -> None:
+        """7. Rb1 in Englund Gambit is the only move maintaining advantage (GREAT, not BRILLIANT)."""
+        fen = "r1b1k1nr/pppp1ppp/2n5/4P3/1b6/2N2N2/PqPBPPPP/R2QKB1R w KQkq - 2 7"
+        delta = compute_position_delta(fen, "a1b1")
+        sf_before = StockfishResult(eval=+2.0, best_move="Rb1", pv=["a1b1", "b2a3"], depth=18, alt_evals=[-2.8])
+        sf_after = StockfishResult(eval=+2.0, best_move="b2a3", pv=["b2a3", "b1b3"], depth=18)
+
+        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        self.assertEqual(label, "GREAT")
+        self.assertIn("only move", reason)
+
+    def test_opera_game_qb8_is_brilliant(self) -> None:
+        """16. Qb8+ in Morphy's Opera Game is a sound queen sacrifice (BRILLIANT)."""
+        fen = "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16"
+        delta = compute_position_delta(fen, "b3b8")
+        sf_before = StockfishResult(eval=+5.0, best_move="Qb8+", pv=["b3b8", "d7b8", "d1d8"], depth=18)
+        sf_after = StockfishResult(eval=+5.0, best_move="d7b8", pv=["d7b8", "d1d8"], depth=18)
+
+        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        self.assertEqual(label, "BRILLIANT")
+        self.assertIn("piece sacrifice", reason)
+
+    def test_greek_gift_bxh7_is_brilliant(self) -> None:
+        """Bxh7+ Greek gift sacrifice is a sound bishop sacrifice (BRILLIANT)."""
+        fen = "r1bq1rk1/ppp2ppp/2n1pn2/3p4/2PP4/2NBPN2/PP3PPP/R1BQK2R w KQ - 0 8"
+        delta = compute_position_delta(fen, "d3h7")
+        sf_before = StockfishResult(eval=+1.5, best_move="Bxh7+", pv=["d3h7", "g8h7", "f3g5"], depth=18)
+        sf_after = StockfishResult(eval=+1.5, best_move="g8h7", pv=["g8h7", "f3g5"], depth=18)
+
+        label, reason = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        self.assertEqual(label, "BRILLIANT")
+        self.assertIn("piece sacrifice", reason)
+
+    def test_defended_piece_attacked_by_equal_piece_not_brilliant(self) -> None:
+        """A defended piece attacked by equal value (e.g. Bishop attacks Knight) is an equal trade, never BRILLIANT."""
+        fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        delta = compute_position_delta(fen, "g1f3")
+        # Pretend delta indicates moved piece attacked by bishop of value 3, but defender count is 1
+        delta.moved_piece_attacked = True
+        delta.moved_piece_attacker_value = 3
+        delta.moved_piece_defender_count_after = 1
+
+        sf_before = StockfishResult(eval=+0.3, best_move="Nf3", pv=["g1f3"], depth=18, alt_evals=[+0.25])
+        sf_after = StockfishResult(eval=+0.3, best_move="b8c6", pv=["b8c6"], depth=18)
+
+        label, _ = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
+        self.assertNotEqual(label, "BRILLIANT")
+        self.assertEqual(label, "BEST")
+
+
 if __name__ == "__main__":
     unittest.main()

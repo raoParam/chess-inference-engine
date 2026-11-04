@@ -192,8 +192,23 @@ This document tracks the tasks completed, current architectural state, and decis
 
 ---
 
+### Phase 11: Accurate Brilliant & Great Move Classification (Complete)
+
+- [x] **TASK-035 — Strict Minor/Major Piece Sacrifice & Only-Move Detection**
+  - Implemented `is_minor_or_major_sacrifice()` in `backend/inference/classifier.py`:
+    - Requires sound sacrifice of a minor or major piece (`knight`, `bishop`, `rook`, `queen` — pawns never count for Brilliant).
+    - Requires net material offered $\ge 2$ pawns (e.g. piece for 0/1 pawn, exchange sacrifice of rook for minor piece or 0/1 pawn, queen sacrifice).
+    - Excludes defended equal trades (e.g. defended knight attacked by bishop where mover recaptures).
+    - Confirmed either on board en prise (undefended or attacked by strictly lower-value piece with difference $\ge 2$) or via PV continuation settling net down $\ge 2$.
+    - Enforced engine guards: `(is_best_move or loss <= 0.025)`, `not is_recapture`, `ep_after >= 0.45` (not a bad position after), `ep_before < 0.90` (not overwhelmingly winning already).
+  - Refined **GREAT** classification:
+    - Identifies true only-moves that balance/maintain evaluation (`ep_after >= 0.40`) where all other engine lines drop significantly into a bad/worse position (`ep_best - ep_second >= 0.15` or `ep_second <= 0.35`).
+    - Verified Englund Gambit line: `6. Nc3` and `7. Rb1` are properly awarded `GREAT`, not falsely tagged `BRILLIANT`.
+  - Added full test coverage in `tests/test_classifier.py` (121 / 121 tests passing).
+
+---
+
 ## Final Project Status: 100% Complete & Verified 🚀
 - All tasks implemented and verified.
-- **Backend Tests**: 116 / 116 unit & integration tests passing (`python -m pytest tests/ -v`).
+- **Backend Tests**: 121 / 121 unit & integration tests passing (`python -m pytest tests/ -v`).
 - **Frontend Build**: Zero errors in production Next.js 16 build (`npm run build`).
-- **Pushed to GitHub**: `main` branch up to date.
