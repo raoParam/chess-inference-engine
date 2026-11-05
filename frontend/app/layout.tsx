@@ -12,8 +12,16 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "Chess Inference Engine | Game Review & Coaching",
-  description: "AI Chess Coach providing human-readable explanations",
+  title: "Chesslysis | Chess Game Review & Analysis",
+  description: "AI Chess Analysis and Coach providing human-readable explanations",
+  icons: {
+    icon: [
+      { url: "/icon.png", type: "image/png" },
+      { url: "/favicon.ico" },
+    ],
+    shortcut: "/icon.png",
+    apple: "/icon.png",
+  },
 };
 
 export default function RootLayout({

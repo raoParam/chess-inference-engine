@@ -50,9 +50,10 @@ LABEL_MEANING = {
 
 
 def build_llm_prompt(
-    delta, concepts, stockfish_before, stockfish_after, classification, player_level,
+    delta, concepts, stockfish_before, stockfish_after, classification,
     fen_before: str = "", opening_name: Optional[str] = None, book_moves: Optional[List[str]] = None,
     cause_facts: Optional[Tuple[List[str], List[str]]] = None,
+    player_level: Optional[str] = None,
 ) -> str:
     color = "White" if delta.color == "white" else "Black"
     sign = 1 if delta.color == "white" else -1

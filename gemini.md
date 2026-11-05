@@ -208,6 +208,46 @@ This document tracks the tasks completed, current architectural state, and decis
 
 ---
 
+### Phase 12: Chesslysis UI Restructure, Navigation Shell & Pre-Scan Architecture (Complete)
+
+- [x] **TASK-036 — Pre-Load Stockfish Evaluation & Zero-Flicker Navigation**
+  - Moved full Stockfish game evaluation to the Home page with a responsive spinner and real-time progress card (`Evaluating move X of Y...`).
+  - Pre-computes 100% of engine positions before routing to the review page, preventing live moves and classifications from changing in front of user's eyes.
+  - Passes complete evaluations to `/analyze/game/evals` once; calls backend only for on-demand LLM explanations.
+- [x] **TASK-037 — Rebranded UI to Chesslysis & Wireframe Alignment**
+  - Restructured home page to strictly match wireframe `home.png`:
+    - Brand name: **Chesslysis**
+    - "Hello, User!" banner card
+    - "Analyze game :" section with 4 interactive cards: Paste PGN, Paste FEN, Sample Games, Live Board.
+    - PGN and FEN input boxes with presets and FEN direct board launcher.
+- [x] **TASK-038 — Responsive NavigationShell & Three Core Routes**
+  - Implemented `NavigationShell`:
+    - Desktop: Collapsible sidebar with hamburger toggle menu, brand header, active item indicators.
+    - Mobile: Clean 3-button bottom navigation bar (Home, Analysis, Profile).
+  - Routes:
+    - `/` $\rightarrow$ Home page (restructured per wireframe).
+    - `/analysis` $\rightarrow$ Plain board interactive analysis with live EvalBar and Stockfish engine lines.
+    - `/analysis/:id` $\rightarrow$ Complete game review page with zero-flicker pre-computed moves.
+    - `/profile` $\rightarrow$ Profile page with "Coming Soon" roadmap card.
+    - `/analyze/:id` $\rightarrow$ Re-exports analysis detail page for backwards compatibility.
+
+---
+
+### Phase 13: Chess.com-Level Interaction Polish & Best-Move Bug Fix (Complete)
+
+- [x] **TASK-039 — Best-Move Classification Bug Fix & Threat Arrow Removal**
+  - Fixed false `BEST` classification bug in `backend/inference/classifier.py` where zero-eval moves were treated as `loss <= 0.001`; now requires true engine top-candidate match and defaults unanalyzed moves to `GOOD` or `BOOK`.
+  - Removed hardcoded `classification: "BEST"` in `frontend/app/analyse/page.tsx` on piece drops; now performs live Stockfish evaluation before assigning real move quality.
+  - Completely removed threat arrows from all analysis routes (`/analyse`, `/analyse/:id`, `/analysis`, `/analysis/:id`); board exclusively renders the clean green arrow for the engine's best move.
+- [x] **TASK-040 — Chess.com-Level Fluid Piece Movement & Visual Micro-Interactions**
+  - Configured `snapToCursor={false}` and `allowDragOutsideBoard={true}` on `<Chessboard />`, eliminating the critical bug where `react-chessboard` clamped dragging coordinates to stale `(0, 0)` container offsets and forcibly jumped pieces to cursor center upon click.
+  - Separated animation timings: `animationDuration={0}` in interactive mode for 1:1 instantaneous piece dragging and placement without drift; `animationDuration={200}` in review mode for smooth move stepping transitions.
+  - Added `@keyframes chesscom-badge-pop` spring bounce animation (`0.2 -> 1.2 -> 0.94 -> 1.0`) for classification symbols on target landing squares.
+  - Added drop-square highlighting (`customDropSquareStyle`), smooth active button press states (`active:scale-95`), and fluid cubic-bezier evaluation bar transitions.
+  - Added full `prefers-reduced-motion` detection disabling animations for accessibility.
+
+---
+
 ## Final Project Status: 100% Complete & Verified 🚀
 - All tasks implemented and verified.
 - **Backend Tests**: 121 / 121 unit & integration tests passing (`python -m pytest tests/ -v`).

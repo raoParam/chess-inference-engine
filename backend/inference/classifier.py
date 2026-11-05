@@ -204,15 +204,27 @@ def classify_move(
     ep_after = expected_points(stockfish_after.eval, mover_is_white)
     loss = max(0.0, ep_before - ep_after)
 
-    is_best_move = (
-        stockfish_before.best_move == delta.move_san
-        or stockfish_before.best_move == delta.move_uci
-        or loss <= 0.001
+    best_candidates = set()
+    if stockfish_before.best_move:
+        best_candidates.add(stockfish_before.best_move.strip())
+    if stockfish_before.pv:
+        best_candidates.add(stockfish_before.pv[0].strip())
+
+    is_best_move = bool(
+        best_candidates
+        and (
+            delta.move_san in best_candidates
+            or delta.move_uci in best_candidates
+        )
     )
+    has_engine_eval = (stockfish_before.depth > 0 or bool(best_candidates))
 
     # 1. BOOK: unchanged
     if delta.move_san == "BOOK" or stockfish_before.best_move == "BOOK":
         return "BOOK", "Move matches known opening theory."
+
+    if not has_engine_eval:
+        return "GOOD", "A standard developing move."
 
     # Check recapture and legal moves count
     if not is_recapture:

@@ -82,7 +82,7 @@ export default function ExplanationPanel({
       <div className="flex-1 min-w-0 h-full bg-[#262522] border border-[#363430] rounded-xl p-2.5 flex flex-col overflow-hidden text-[#e0deda]">
         {hasExplanation ? (
           // After explanation comes: Move header at top, explanation scrollable below
-          <>
+          <div className="flex flex-col h-full animate-in fade-in duration-200">
             <div className="flex items-center justify-between gap-1.5 shrink-0 pb-1 border-b border-[#363430]/40">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className={`shrink-0 text-[10px] font-extrabold px-1.5 py-0.5 rounded ${badge.bg}`}>
@@ -100,7 +100,7 @@ export default function ExplanationPanel({
             <div className="flex-1 min-h-0 overflow-y-auto text-[length:clamp(12px,1.6dvh,14px)] leading-snug text-[#f1f1f1] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-1 pr-0.5">
               <p>{analysis.explanation}</p>
             </div>
-          </>
+          </div>
         ) : isLoading ? (
           // While analyzing: Rolling spinner in explanation box
           <div className="h-full flex items-center justify-center">

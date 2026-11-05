@@ -8,7 +8,7 @@ Layer 3 (Classification), Layer 4 (Explanation), and the API layer.
 
 from dataclasses import dataclass, field
 from typing import Dict, List, Literal, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
 # ==========================================
@@ -175,7 +175,6 @@ class MoveAnalysisSchema(BaseModel):
     explanation: str
     lesson: str
     explanation_source: str
-    player_level: str
     analysis_degraded: bool = False
     analysis_stage: int = 1
     analysis_depth: int = 15
@@ -217,7 +216,7 @@ class ClientPositionEval(BaseModel):
     depth: int = 0
     cp: Optional[int] = None
     mate: Optional[int] = None
-    best_move: str = ""             # UCI
+    best_move: str = Field(default="", validation_alias=AliasChoices("best_move", "bestMove"))
     pv: List[str] = Field(default_factory=list, max_length=20)
     lines: List[ClientLine] = Field(default_factory=list, max_length=5)
     stage: int = 1
@@ -234,7 +233,6 @@ class AnalyzeMoveRequest(BaseModel):
     """Request schema for POST /analyze/move."""
     fen_before: str
     move: str
-    player_level: str = "intermediate"
     use_llm: bool = False
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
@@ -252,7 +250,6 @@ class ExplainMoveRequest(BaseModel):
     pv: List[str] = Field(default_factory=list, max_length=50)  # UCI moves of the best line from the position before the move
     analysis_stage: int = 1
     analysis_depth: int = 0
-    player_level: str = "intermediate"
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
     classification_override: Optional[str] = None
@@ -261,7 +258,6 @@ class ExplainMoveRequest(BaseModel):
 class AnalyzeGameRequest(BaseModel):
     """Request schema for POST /analyze/game."""
     pgn: str
-    player_level: str = "intermediate"
     use_llm: bool = False
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
@@ -270,7 +266,6 @@ class AnalyzeGameRequest(BaseModel):
 
 class AnalyzeGameEvalsRequest(BaseModel):
     pgn: str
-    player_level: str = "intermediate"
     positions: List[ClientPositionEval] = Field(..., max_length=700)
 
 

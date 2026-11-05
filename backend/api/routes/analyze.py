@@ -125,7 +125,6 @@ def client_eval_to_stockfish_result(
 def execute_move_analysis_pipeline(
     fen_before: str,
     move_input: str,
-    player_level: str = "intermediate",
     use_llm: bool = False,
     api_key: Optional[str] = None,
     user_provider: Optional[str] = "gemini",
@@ -139,6 +138,7 @@ def execute_move_analysis_pipeline(
     llm_for_book: bool = False,
     classification_override: Optional[str] = None,
     is_recapture: bool = False,
+    player_level: Optional[str] = None,
 ) -> MoveAnalysisSchema:
     """Executes the full inferential coaching pipeline for a single move."""
     try:
@@ -210,7 +210,6 @@ def execute_move_analysis_pipeline(
             sf_before,
             sf_after,
             fen_before=fen_before,
-            player_level=player_level,
             is_recapture=is_recapture,
         )
         if classification_override:
@@ -246,7 +245,6 @@ def execute_move_analysis_pipeline(
                 stockfish_before=sf_before,
                 stockfish_after=sf_after,
                 classification=classification,
-                player_level=player_level,
                 fen_before=fen_before,
                 opening_name=opening_name if opening_book_hit else None,
                 book_moves=book_moves if opening_book_hit else None,
@@ -276,7 +274,6 @@ def execute_move_analysis_pipeline(
                 concepts=concepts,
                 delta=delta,
                 stockfish=sf_after,
-                player_level=player_level,
                 classification=classification,
                 eval_delta=eval_delta,
                 stockfish_before=sf_before,
@@ -315,7 +312,6 @@ def execute_move_analysis_pipeline(
         explanation=explanation,
         lesson=lesson,
         explanation_source=source,
-        player_level=player_level,
         analysis_stage=analysis_stage,
         analysis_depth=actual_depth,
         analysis_degraded=False,
@@ -434,7 +430,6 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
     return execute_move_analysis_pipeline(
         fen_before=request.fen_before,
         move_input=request.move,
-        player_level=request.player_level,
         use_llm=request.use_llm,
         api_key=request.api_key,
         user_provider=request.user_provider,
@@ -450,8 +445,8 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
 
 def _analyze_game_internal(
     pgn: str,
-    player_level: str,
     positions: Optional[List[ClientPositionEval]] = None,
+    player_level: Optional[str] = None,
 ) -> GameAnalysisResponse:
     try:
         moves_data = parse_pgn(pgn)
@@ -550,7 +545,6 @@ def _analyze_game_internal(
         move_analysis = execute_move_analysis_pipeline(
             fen_before=move_info["fen_before"],
             move_input=move_info["san"],
-            player_level=player_level,
             use_llm=False,
             sf_before=results[i],
             sf_after=results[i + 1],
@@ -587,19 +581,19 @@ def analyze_game_with_client_evals(request: AnalyzeGameEvalsRequest) -> GameAnal
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="positions list exceeds max limit of 800",
         )
-    return _analyze_game_internal(request.pgn, request.player_level, request.positions)
+    return _analyze_game_internal(request.pgn, request.positions)
 
 
 @router.post("/game", response_model=GameAnalysisResponse)
 def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
     """Analyzes a complete chess game. Uses client-provided evaluations if present."""
-    return _analyze_game_internal(request.pgn, request.player_level, request.positions)
+    return _analyze_game_internal(request.pgn, request.positions)
 
 
 @router.post("/fast", response_model=GameAnalysisResponse)
 def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
     """Instant preview pass parsing PGN and tagging opening book moves (<5ms)."""
-    return _analyze_game_internal(request.pgn, request.player_level, request.positions)
+    return _analyze_game_internal(request.pgn, request.positions)
 
 
 @router.post("/explain", response_model=MoveAnalysisSchema)
@@ -624,7 +618,6 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
     cache_key = (
         request.fen_before,
         request.move,
-        request.player_level,
         request.eval_before,
         request.eval_after,
         request.best_move,
@@ -665,7 +658,6 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
     result = execute_move_analysis_pipeline(
         fen_before=request.fen_before,
         move_input=request.move,
-        player_level=request.player_level,
         use_llm=True,
         api_key=request.api_key,
         user_provider=request.user_provider,

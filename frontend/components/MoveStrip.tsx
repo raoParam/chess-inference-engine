@@ -39,7 +39,8 @@ export default function MoveStrip({
       <button
         onClick={onPrev}
         disabled={!canPrev}
-        className="w-8 h-8 shrink-0 rounded-lg bg-[#1b1a17] border border-[#363430] text-white disabled:opacity-30"
+        aria-label="Previous move"
+        className="w-8 h-8 shrink-0 rounded-lg bg-[#1b1a17] hover:bg-[#262522] active:scale-95 border border-[#363430] text-white disabled:opacity-30 transition-all duration-150"
       >
         ‹
       </button>
@@ -50,15 +51,15 @@ export default function MoveStrip({
         {moves.map((m, i) => {
           const badge = getBadgeColor(m.classification);
           return (
-            <React.Fragment key={i}>
+            <React.Fragment key={`${m.move_san}-${i}`}>
               {i % 2 === 0 && <span className="shrink-0 pl-1 text-[11px] text-[#797774]">{i / 2 + 1}.</span>}
               <button
                 ref={(el) => {
                   itemRefs.current[i] = el;
                 }}
                 onClick={() => onSelectMove(i)}
-                className={`shrink-0 flex items-center gap-1 rounded-md px-2 py-1 font-mono text-sm ${
-                  i === selectedMoveIndex ? "bg-[#3d3a36] text-white" : "text-[#c3c1be]"
+                className={`shrink-0 flex items-center gap-1 rounded-md px-2 py-1 font-mono text-sm transition-all duration-150 active:scale-95 ${
+                  i === selectedMoveIndex ? "bg-[#3d3a36] text-white shadow-sm ring-1 ring-[#81b64c]/40 font-bold" : "text-[#c3c1be] hover:bg-[#262522] hover:text-white"
                 }`}
               >
                 {m.move_san}
@@ -71,7 +72,8 @@ export default function MoveStrip({
       <button
         onClick={onNext}
         disabled={!canNext}
-        className="w-8 h-8 shrink-0 rounded-lg bg-[#1b1a17] border border-[#363430] text-white disabled:opacity-30"
+        aria-label="Next move"
+        className="w-8 h-8 shrink-0 rounded-lg bg-[#1b1a17] hover:bg-[#262522] active:scale-95 border border-[#363430] text-white disabled:opacity-30 transition-all duration-150"
       >
         ›
       </button>

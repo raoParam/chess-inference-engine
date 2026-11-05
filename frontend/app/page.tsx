@@ -2,29 +2,12 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Chess } from "chess.js";
-import { analyzeFast, analyzeGame, analyzeMove, toClientPosition } from "../lib/api";
+import NavigationShell from "@/components/NavigationShell";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
+import { parsePgn, scanGame, FAST_PRESET } from "@/lib/engine/gameAnalysis";
+import { analyzeGameWithEvals } from "@/lib/api";
 
 const SAMPLE_PGNS = {
-  qh5_blunder: `[Event "Demonstration Game"]
-[Site "Local"]
-[Date "2026.01.01"]
-[White "White Player"]
-[Black "Black Player"]
-[Result "*"]
-
-1. e4 e5 2. Qh5 Nf6 3. Qxe5+ Be7 *`,
-
-  italian_game: `[Event "Italian Game Opening"]
-[Site "Local"]
-[Date "2026.01.01"]
-[White "White Player"]
-[Black "Black Player"]
-[Result "*"]
-
-1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 *`,
-
   englund_trap: `[Event "Englund Gambit Trap"]
 [Site "Local"]
 [Date "2026.01.01"]
@@ -33,346 +16,264 @@ const SAMPLE_PGNS = {
 [Result "0-1"]
 
 1. d4 e5 2. dxe5 Nc6 3. Nf3 Qe7 4. Bf4 Qb4+ 5. Bd2 Qxb2 6. Bc3 Bb4 7. Qd2 Bxc3 8. Qxc3 Qc1# 0-1`,
+
+  opera_game: `[Event "Morphy's Opera Game"]
+[Site "Paris"]
+[Date "1858.??.??"]
+[White "Paul Morphy"]
+[Black "Duke Karl & Count Isouard"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5 + Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`,
+
+  qh5_blunder: `[Event "Queen Blunder Demo"]
+[Site "Local"]
+[Date "2026.01.01"]
+[White "White Player"]
+[Black "Black Player"]
+[Result "*"]
+
+1. e4 e5 2. Qh5 Nf6 3. Qxe5+ Be7 *`,
+
+  italian_game: `[Event "Italian Game"]
+[Site "Local"]
+[Date "2026.01.01"]
+[White "White Player"]
+[Black "Black Player"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ *`,
 };
 
 export default function HomePage(): React.JSX.Element {
   const router = useRouter();
-  const [pgnText, setPgnText] = useState<string>(SAMPLE_PGNS.qh5_blunder);
-  const [fenText, setFenText] = useState<string>(
-    "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
-  );
-  const [moveText, setMoveText] = useState<string>("Qh5");
-  const [inputMode, setInputMode] = useState<"pgn" | "single_move">("pgn");
-  const [playerLevel, setPlayerLevel] = useState<string>("intermediate");
+
+  const [pgnText, setPgnText] = useState<string>(SAMPLE_PGNS.englund_trap);
   const [useLlm, setUseLlm] = useState<boolean>(true);
   const [userProvider, setUserProvider] = useState<string>("gemini");
   const [apiKey, setApiKey] = useState<string>("");
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  // Analysis progress state
+  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [progressStatus, setProgressStatus] = useState<string>("");
+  const [progressPct, setProgressPct] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
+  // Handle Full PGN Analysis
+  const handleAnalyzePgn = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!pgnText.trim()) {
+      setErrorMsg("Please enter a valid PGN game notation.");
+      return;
+    }
+
+    setIsAnalyzing(true);
     setErrorMsg(null);
+    setProgressStatus("Initializing Stockfish 19 engine in browser...");
+    setProgressPct(5);
+
+    const engine = new StockfishEngine("lite", 16);
 
     try {
-      if (inputMode === "pgn") {
-        if (!pgnText.trim()) {
-          throw new Error("Please enter a valid PGN string.");
-        }
-        // Step 1: Instant response using fast tactical engine (~100ms)
-        let fastAnalysis;
-        try {
-          fastAnalysis = await analyzeFast(pgnText, playerLevel);
-        } catch {
-          // Fallback to direct deep analysis if fast fails
-          fastAnalysis = await analyzeGame(
-            pgnText,
-            playerLevel,
-            useLlm,
-            apiKey || undefined,
-            userProvider
-          );
-        }
-
-        sessionStorage.setItem("current_game_analysis", JSON.stringify(fastAnalysis));
-        sessionStorage.setItem(
-          "analysis_meta",
-          JSON.stringify({
-            pgn: pgnText,
-            playerLevel,
-            useLlm,
-            apiKey: apiKey || undefined,
-            userProvider,
-            isFast: true,
-          })
-        );
-        router.push(`/analyze/${fastAnalysis.game_id}`);
-      } else {
-        if (!fenText.trim() || !moveText.trim()) {
-          throw new Error("Please provide both a valid FEN and move string.");
-        }
-        let clientEvals: { before: ReturnType<typeof toClientPosition>; after: ReturnType<typeof toClientPosition> } | undefined = undefined;
-        try {
-          const chess = new Chess(fenText.trim());
-          const moveRes = chess.move(moveText.trim());
-          if (moveRes) {
-            const fenAfter = chess.fen();
-            const engine = new StockfishEngine("lite");
-            const evalBefore = await engine.analyze(fenText.trim(), { movetimeMs: 300, multipv: 3 });
-            const evalAfter = await engine.analyze(fenAfter, { movetimeMs: 300, multipv: 3 });
-            engine.terminate();
-            clientEvals = {
-              before: toClientPosition(evalBefore, 1),
-              after: toClientPosition(evalAfter, 1),
-            };
-          }
-        } catch (engineErr) {
-          console.warn("Client engine eval failed, falling back to backend defaults:", engineErr);
-        }
-
-        const singleAnalysis = await analyzeMove(
-          fenText.trim(),
-          moveText.trim(),
-          playerLevel,
-          useLlm,
-          apiKey || undefined,
-          userProvider,
-          "deep",
-          undefined,
-          clientEvals
-        );
-        const wrappedGame = {
-          game_id: "single-move",
-          moves: [singleAnalysis],
-          summary: {
-            total_blunders: singleAnalysis.classification === "BLUNDER" ? 1 : 0,
-            total_mistakes: singleAnalysis.classification === "MISTAKE" ? 1 : 0,
-            total_inaccuracies: singleAnalysis.classification === "INACCURACY" ? 1 : 0,
-            key_moments: [singleAnalysis],
-            recurring_weaknesses: singleAnalysis.concepts_matched.map((c) => c.concept_id),
-          },
-        };
-        sessionStorage.setItem("current_game_analysis", JSON.stringify(wrappedGame));
-        router.push("/analyze/single-move");
+      const parsed = parsePgn(pgnText);
+      if (!parsed.fens || parsed.fens.length <= 1) {
+        throw new Error("PGN must contain at least one legal move.");
       }
+
+      const totalPositions = parsed.fens.length;
+      setProgressStatus(`Analyzing ${totalPositions} positions with Stockfish...`);
+
+      // Run complete Stockfish evaluation in client browser
+      const finalEvals = await scanGame(
+        engine,
+        parsed.fens,
+        FAST_PRESET,
+        (p) => {
+          if (p.phase === 1) {
+            const pct = Math.round((p.done / p.total) * 75);
+            setProgressPct(Math.max(10, pct));
+            setProgressStatus(`Stockfish evaluation: move ${p.done} of ${p.total} (${pct}%)`);
+          } else {
+            const pct = 75 + Math.round((p.done / p.total) * 20);
+            setProgressPct(Math.min(95, pct));
+            setProgressStatus(`Deepening critical tactical moments (${p.done}/${p.total})...`);
+          }
+        }
+      );
+
+      setProgressStatus("Computing inferential move classifications...");
+      setProgressPct(98);
+
+      // Send client evaluations to backend inference layer
+      const res = await analyzeGameWithEvals(pgnText, finalEvals);
+
+      // Store complete ready-to-display analysis in sessionStorage
+      sessionStorage.setItem("current_game_analysis", JSON.stringify(res));
+      sessionStorage.setItem(
+        "analysis_meta",
+        JSON.stringify({
+          pgn: pgnText,
+          useLlm,
+          apiKey: apiKey || undefined,
+          userProvider,
+          isFast: false,
+        })
+      );
+
+      setProgressPct(100);
+      setProgressStatus("Analysis complete! Loading review...");
+
+      // Navigate to /analyse/:id as required
+      router.push(`/analyse/${res.game_id}`);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Analysis request failed";
+      console.error("Analysis failed:", err);
+      const msg = err instanceof Error ? err.message : "Analysis failed. Please verify PGN syntax.";
       setErrorMsg(msg);
+      setIsAnalyzing(false);
     } finally {
-      setIsLoading(false);
+      engine.terminate();
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#161512] text-[#e0deda] flex flex-col items-center justify-center p-3 sm:p-6">
-      <div className="w-full max-w-2xl bg-[#262522] border border-[#363430] rounded-2xl p-4 sm:p-8 shadow-2xl">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center gap-2 bg-[#1b1a17] border border-[#363430] px-3.5 py-1.5 rounded-full text-[#81b64c] text-xs font-bold uppercase tracking-wider mb-3">
-            <span className="w-2 h-2 rounded-full bg-[#81b64c]"></span>
-            <span>Game Review &amp; Inference Engine</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mb-2">
-            Understand the <span className="text-[#81b64c]">Why</span> in Chess
-          </h1>
-          <p className="text-[#a8a6a2] text-sm max-w-md mx-auto">
-            Layered chess cognition: Facts &rarr; Tactical Concepts &rarr; Causal Chains &rarr; Actionable Coaching.
-          </p>
-        </div>
-
-        {/* Mode Selector */}
-        <div className="flex gap-2 mb-6 bg-[#1b1a17] p-1.5 rounded-xl border border-[#363430]">
-          <button
-            type="button"
-            onClick={() => setInputMode("pgn")}
-            className={`flex-1 py-2.5 px-4 rounded-lg font-bold text-xs transition ${
-              inputMode === "pgn"
-                ? "bg-[#81b64c] text-white shadow-md"
-                : "text-[#a8a6a2] hover:text-white"
-            }`}
-          >
-            Full PGN Game
-          </button>
-          <button
-            type="button"
-            onClick={() => setInputMode("single_move")}
-            className={`flex-1 py-2.5 px-4 rounded-lg font-bold text-xs transition ${
-              inputMode === "single_move"
-                ? "bg-[#81b64c] text-white shadow-md"
-                : "text-[#a8a6a2] hover:text-white"
-            }`}
-          >
-            Single Move FEN
-          </button>
-        </div>
-
-        {/* Quick Sample Presets */}
-        {inputMode === "pgn" && (
-          <div className="flex flex-wrap items-center gap-2 mb-4">
-            <span className="text-xs text-[#797774] font-medium">Quick Presets:</span>
-            <button
-              type="button"
-              onClick={() => setPgnText(SAMPLE_PGNS.qh5_blunder)}
-              className="text-xs bg-[#1b1a17] hover:bg-[#312f2b] text-[#e0deda] px-3 py-1 rounded border border-[#363430] transition font-medium"
-            >
-              Qh5 Blunder
-            </button>
-            <button
-              type="button"
-              onClick={() => setPgnText(SAMPLE_PGNS.italian_game)}
-              className="text-xs bg-[#1b1a17] hover:bg-[#312f2b] text-[#81b64c] px-3 py-1 rounded border border-[#363430] transition font-medium"
-            >
-              Italian Game
-            </button>
-            <button
-              type="button"
-              onClick={() => setPgnText(SAMPLE_PGNS.englund_trap)}
-              className="text-xs bg-[#1b1a17] hover:bg-[#312f2b] text-[#e0deda] px-3 py-1 rounded border border-[#363430] transition font-medium"
-            >
-              Englund Trap
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  const t = await navigator.clipboard.readText();
-                  if (t.trim()) setPgnText(t);
-                } catch {}
-              }}
-              className="text-xs bg-[#1b1a17] hover:bg-[#312f2b] text-[#e0deda] px-3 py-1 rounded border border-[#363430] transition font-medium"
-            >
-              Paste
-            </button>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Main Input */}
-          {inputMode === "pgn" ? (
+    <NavigationShell>
+      <div className="flex-1 p-4 sm:p-6 md:p-8 max-w-3xl mx-auto w-full flex flex-col gap-5 justify-center">
+        {/* Compact Header */}
+        <div className="flex items-center justify-between pb-3 border-b border-[#2d2b27]">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/icon.png"
+              alt="Chesslysis Logo"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-contain shadow-md"
+            />
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#a8a6a2] mb-1.5">
-                PGN Game Notation
-              </label>
-              <textarea
-                value={pgnText}
-                onChange={(e) => setPgnText(e.target.value)}
-                placeholder="Paste full PGN game text..."
-                rows={6}
-                className="w-full bg-[#1b1a17] border border-[#363430] rounded-xl p-3.5 text-xs font-mono text-white focus:outline-none focus:border-[#81b64c] transition resize-none leading-relaxed"
-              />
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#a8a6a2] mb-1.5">
-                  FEN Position Before Move
-                </label>
-                <input
-                  type="text"
-                  value={fenText}
-                  onChange={(e) => setFenText(e.target.value)}
-                  placeholder="r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
-                  className="w-full bg-[#1b1a17] border border-[#363430] rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-[#81b64c] transition"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#a8a6a2] mb-1.5">
-                  Move Played (UCI or SAN)
-                </label>
-                <input
-                  type="text"
-                  value={moveText}
-                  onChange={(e) => setMoveText(e.target.value)}
-                  placeholder="Qh5 or d1h5"
-                  className="w-full bg-[#1b1a17] border border-[#363430] rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-[#81b64c] transition"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Skill Level & Optional AI Coach Selector */}
-          <div className="bg-[#1b1a17] border border-[#363430] p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-[#a8a6a2] font-semibold">Target Level:</span>
-              <div className="flex gap-1 bg-[#262522] p-1 rounded-lg border border-[#363430]">
-                {(["beginner", "intermediate", "advanced"] as const).map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setPlayerLevel(lvl)}
-                    className={`px-2.5 py-1 rounded capitalize font-bold transition ${
-                      playerLevel === lvl
-                        ? "bg-[#81b64c] text-white"
-                        : "text-[#a8a6a2] hover:text-white"
-                    }`}
-                  >
-                    {lvl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-2 cursor-pointer text-[#c3c1be] font-medium">
-                <input
-                  type="checkbox"
-                  checked={useLlm}
-                  onChange={(e) => setUseLlm(e.target.checked)}
-                  className="rounded bg-[#262522] border-[#363430] text-[#81b64c] focus:ring-0 accent-[#81b64c]"
-                />
-                AI Explanations
-              </label>
-              {useLlm && (
-                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-                  <select
-                    value={userProvider}
-                    onChange={(e) => setUserProvider(e.target.value)}
-                    className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded text-[11px] focus:outline-none focus:border-[#81b64c]"
-                  >
-                    <option value="gemini">Gemini</option>
-                    <option value="groq">Groq</option>
-                    <option value="anthropic">Claude (Anthropic)</option>
-                  </select>
-                  <input
-                    type="password"
-                    placeholder="API Key (optional)"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    className="bg-[#262522] border border-[#363430] text-white px-2 py-1 rounded w-full sm:w-32 text-[11px] focus:outline-none focus:border-[#81b64c]"
-                  />
-                </div>
-              )}
+              <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">Chesslysis</h1>
+              <p className="text-xs text-[#9e9b94]">Chess Analysis & AI Coach</p>
             </div>
           </div>
 
-          {/* Error Alert */}
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#262522] border border-[#363430] text-[#81b64c]">
+              <span className="w-2 h-2 rounded-full bg-[#81b64c] animate-pulse" />
+              Stockfish 19
+            </span>
+          </div>
+        </div>
+
+        {/* Minimal PGN Input Card */}
+        <div className="bg-[#262522] border border-[#363430] rounded-2xl p-5 sm:p-6 shadow-xl flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="pgn-input" className="text-sm font-bold text-white flex items-center gap-2">
+              <span>PGN Game Notation</span>
+            </label>
+
+            {/* Existing PGN Presets */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-[#9e9b94] mr-1">Presets:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPgnText(SAMPLE_PGNS.englund_trap);
+                  setErrorMsg(null);
+                }}
+                disabled={isAnalyzing}
+                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
+              >
+                Englund Trap
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPgnText(SAMPLE_PGNS.opera_game);
+                  setErrorMsg(null);
+                }}
+                disabled={isAnalyzing}
+                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
+              >
+                Opera Game
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPgnText(SAMPLE_PGNS.qh5_blunder);
+                  setErrorMsg(null);
+                }}
+                disabled={isAnalyzing}
+                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
+              >
+                Queen Blunder
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPgnText(SAMPLE_PGNS.italian_game);
+                  setErrorMsg(null);
+                }}
+                disabled={isAnalyzing}
+                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
+              >
+                Italian Game
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            id="pgn-input"
+            value={pgnText}
+            onChange={(e) => {
+              setPgnText(e.target.value);
+              setErrorMsg(null);
+            }}
+            disabled={isAnalyzing}
+            rows={8}
+            placeholder="Paste PGN text here (e.g. 1. e4 e5 2. Nf3 Nc6 3. Bc4...)"
+            className="w-full p-3.5 bg-[#1b1a17] border border-[#363430] rounded-xl text-xs sm:text-sm font-mono text-white placeholder-[#68655e] focus:outline-none focus:border-[#81b64c] transition-colors disabled:opacity-50 resize-y"
+          />
+
           {errorMsg && (
-            <div className="p-3 bg-[#fa412d]/15 border border-[#fa412d]/40 rounded-xl text-[#fa412d] text-xs flex items-center gap-2 font-medium">
+            <div className="p-3 rounded-xl bg-red-900/30 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
               <span>⚠️</span>
               <span>{errorMsg}</span>
             </div>
           )}
 
-          {/* Submit Button */}
+          {/* Progress Card when Analyzing */}
+          {isAnalyzing && (
+            <div className="p-4 rounded-xl bg-[#1b1a17] border border-[#81b64c]/40 flex flex-col gap-2.5 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-white flex items-center gap-2">
+                  <span className="w-3.5 h-3.5 border-2 border-[#81b64c] border-t-transparent rounded-full animate-spin" />
+                  {progressStatus}
+                </span>
+                <span className="font-bold text-[#81b64c]">{progressPct}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-[#262522] overflow-hidden">
+                <div
+                  className="h-full bg-[#81b64c] transition-all duration-200 rounded-full"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Analyze Game Button */}
           <button
-            type="submit"
-            disabled={isLoading}
-            className={`w-full py-3.5 px-6 rounded-xl font-bold text-sm shadow-xl transition flex items-center justify-center gap-2 ${
-              isLoading
-                ? "bg-[#81b64c]/50 text-white/70 cursor-not-allowed border-b-4 border-[#537931]/50"
-                : "bg-[#81b64c] hover:bg-[#95c85b] text-white border-b-4 border-[#68953d] active:border-b-0 active:translate-y-1"
-            }`}
+            type="button"
+            onClick={handleAnalyzePgn}
+            disabled={isAnalyzing || !pgnText.trim()}
+            className="w-full py-3.5 px-6 rounded-xl font-bold text-sm sm:text-base bg-[#81b64c] hover:bg-[#72a342] active:bg-[#638f38] disabled:opacity-50 text-white shadow-lg shadow-[#81b64c]/20 transition-all flex items-center justify-center gap-2"
           >
-            {isLoading ? (
+            {isAnalyzing ? (
               <>
-                <svg
-                  className="animate-spin h-4 w-4 text-white"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  ></circle>
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8v8H4z"
-                  ></path>
-                </svg>
-                Analyzing Cognition Layers...
+                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <span>Analyzing with Stockfish...</span>
               </>
             ) : (
-              <>Start Game Review &rarr;</>
+              <span>Analyze Game</span>
             )}
           </button>
-        </form>
+        </div>
       </div>
-    </div>
+    </NavigationShell>
   );
 }

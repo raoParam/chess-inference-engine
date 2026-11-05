@@ -20,6 +20,117 @@ export const BOARD_THEME = {
 
 export type BoardInteractionMode = "review" | "interactive";
 
+export const CLASSIFICATION_CONFIG: Record<
+  string,
+  { bg: string; border: string; text: string; icon: React.ReactNode }
+> = {
+  BOOK: {
+    bg: "bg-[#d5a47d]",
+    border: "border-[#b8860b]/40",
+    text: "Book Move",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-white">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+      </svg>
+    ),
+  },
+  BRILLIANT: {
+    bg: "bg-[#1baca6]",
+    border: "border-[#148782]/50",
+    text: "Brilliant",
+    icon: <span className="font-black text-white text-[11px] sm:text-xs leading-none tracking-tighter">!!</span>,
+  },
+  GREAT: {
+    bg: "bg-[#5c8bb0]",
+    border: "border-[#406a8e]/50",
+    text: "Great Move",
+    icon: <span className="font-black text-white text-[11px] sm:text-xs leading-none">!</span>,
+  },
+  BEST: {
+    bg: "bg-[#81b64c]",
+    border: "border-[#5e8b32]/50",
+    text: "Best Move",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5 text-white">
+        <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+      </svg>
+    ),
+  },
+  EXCELLENT: {
+    bg: "bg-[#96bc4b]",
+    border: "border-[#729232]/50",
+    text: "Excellent",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.5} className="w-3.5 h-3.5 text-white">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+    ),
+  },
+  GOOD: {
+    bg: "bg-[#8b9982]",
+    border: "border-[#626e5a]/50",
+    text: "Good",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.5} className="w-3.5 h-3.5 text-white">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+    ),
+  },
+  INACCURACY: {
+    bg: "bg-[#f7c631]",
+    border: "border-[#c49b1e]/50",
+    text: "Inaccuracy",
+    icon: <span className="font-black text-black text-[11px] sm:text-xs leading-none">?!</span>,
+  },
+  MISTAKE: {
+    bg: "bg-[#ffa459]",
+    border: "border-[#c9742f]/50",
+    text: "Mistake",
+    icon: <span className="font-black text-white text-[11px] sm:text-xs leading-none">?</span>,
+  },
+  BLUNDER: {
+    bg: "bg-[#fa412d]",
+    border: "border-[#bf2a19]/50",
+    text: "Blunder",
+    icon: <span className="font-black text-white text-[11px] sm:text-xs leading-none tracking-tighter">??</span>,
+  },
+  MISS: {
+    bg: "bg-[#eb6176]",
+    border: "border-[#b8374a]/50",
+    text: "Miss",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.5} className="w-3.5 h-3.5 text-white">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    ),
+  },
+};
+
+function getSquarePixelOffsets(
+  square: string,
+  orientation: "white" | "black",
+  width: number
+): { left: number; top: number; size: number } | null {
+  if (!square || square.length < 2 || width <= 0) return null;
+  const fileChar = square[0].toLowerCase();
+  const rankNum = parseInt(square[1], 10);
+  if (fileChar < "a" || fileChar > "h" || isNaN(rankNum) || rankNum < 1 || rankNum > 8) return null;
+
+  const fileIdx = fileChar.charCodeAt(0) - 97; // 0 (a) to 7 (h)
+  const rankIdx = rankNum - 1; // 0 (rank 1) to 7 (rank 8)
+
+  const col = orientation === "white" ? fileIdx : 7 - fileIdx;
+  const row = orientation === "white" ? 7 - rankIdx : rankIdx;
+  const size = width / 8;
+
+  return {
+    left: col * size,
+    top: row * size,
+    size,
+  };
+}
+
 interface ChessBoardProps {
   position?: string;
   lastMove?: { from: string; to: string };
@@ -30,6 +141,9 @@ interface ChessBoardProps {
   mode?: BoardInteractionMode;
   arrows?: Array<[string, string, string]>;
   lastMoveColor?: string;
+  classification?: string;
+  badgeSquare?: string;
+  bestMoveArrow?: { from: string; to: string } | null;
 }
 
 export default function ChessBoard({
@@ -42,9 +156,24 @@ export default function ChessBoard({
   mode = "review",
   arrows,
   lastMoveColor,
+  classification,
+  badgeSquare,
+  bestMoveArrow,
 }: ChessBoardProps): React.JSX.Element {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [boardWidth, setBoardWidth] = useState<number>(320);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+      setReducedMotion(media.matches);
+      const listener = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+      media.addEventListener("change", listener);
+      return () => media.removeEventListener("change", listener);
+    } catch {}
+  }, []);
+
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -82,8 +211,7 @@ export default function ChessBoard({
     }
   }, [chess, selectedSquare]);
 
-  // Build layered highlight styles according to state priority:
-  // Check > Selected > Last Move > Legal Destinations
+  // Build layered highlight styles
   const customSquareStyles: Record<string, React.CSSProperties> = {};
 
   // 1. Base Layer: Last Move (source and destination)
@@ -111,7 +239,7 @@ export default function ChessBoard({
     }
   }
 
-  // 3. Selected Square Layer (with distinct gold fill + inset ring)
+  // 3. Selected Square Layer
   if (selectedSquare) {
     const existing = customSquareStyles[selectedSquare] || {};
     customSquareStyles[selectedSquare] = {
@@ -123,7 +251,7 @@ export default function ChessBoard({
     };
   }
 
-  // 4. Legal Move Indicators Layer (preserves underlying background tint if present)
+  // 4. Legal Move Indicators Layer
   for (const move of legalMoves) {
     const destSquare = move.to;
     const existing = customSquareStyles[destSquare] || {};
@@ -172,7 +300,6 @@ export default function ChessBoard({
         return false;
       }
 
-      // In review mode, dragging/dropping is read-only for move inspection; moves are not committed
       if (mode === "review") {
         return false;
       }
@@ -181,7 +308,6 @@ export default function ChessBoard({
         return onPieceDrop(sourceSquare, targetSquare);
       }
 
-      // Preserve existing position and snap piece back if no external drop handler
       return false;
     } catch {
       return false;
@@ -189,39 +315,32 @@ export default function ChessBoard({
   };
 
   const handleSquareClick = (square: Square): void => {
-    // If a square is already selected
     if (selectedSquare) {
-      // Clicking the same square deselects it
       if (selectedSquare === square) {
         setSelectedSquare(null);
         return;
       }
 
-      // If clicking another piece belonging to the side to move, switch selection
       const clickedPiece = chess.get(square);
       if (clickedPiece && clickedPiece.color === chess.turn()) {
         setSelectedSquare(square);
         return;
       }
 
-      // If clicking a legal destination square
       const isLegal = legalMoves.some((m) => m.to === square);
       if (isLegal) {
         if (mode === "interactive") {
           handlePieceDrop(selectedSquare, square);
         } else {
-          // In review mode, destination clicks do not commit moves
           setSelectedSquare(null);
         }
         return;
       }
 
-      // Otherwise deselect
       setSelectedSquare(null);
       return;
     }
 
-    // No square currently selected: select piece if it belongs to the active side
     const piece = chess.get(square);
     if (piece && piece.color === chess.turn()) {
       setSelectedSquare(square);
@@ -241,26 +360,49 @@ export default function ChessBoard({
     setSelectedSquare(null);
   };
 
-  // Deduplicate custom arrows to prevent react-chessboard key collisions on `${from}-${to}`
-  const uniqueArrows = useMemo(() => {
-    if (!arrows || arrows.length === 0) return [];
+  // Combine custom arrows: external arrows + best move arrow (green)
+  const combinedArrows = useMemo(() => {
+    const list: Array<[string, string, string]> = [];
+
+    // Best move arrow (green)
+    if (bestMoveArrow && bestMoveArrow.from && bestMoveArrow.to && bestMoveArrow.from !== bestMoveArrow.to) {
+      list.push([bestMoveArrow.from, bestMoveArrow.to, "rgba(129, 182, 76, 0.92)"]);
+    }
+
+    // External arrows
+    if (arrows && arrows.length > 0) {
+      for (const a of arrows) {
+        if (a && a[0] && a[1]) list.push(a);
+      }
+    }
+
+    // Deduplicate custom arrows to prevent react-chessboard key collisions on `${from}-${to}`
     const seen = new Set<string>();
     const res: Array<[string, string, string]> = [];
-    for (const a of arrows) {
-      if (!a || !a[0] || !a[1] || a[0] === a[1]) continue;
-      const key = `${a[0]}-${a[1]}`;
+    for (const a of list) {
+      const key = `${a[0]}-${a[1]}-${a[2]}`;
       if (!seen.has(key)) {
         seen.add(key);
         res.push(a);
       }
     }
     return res;
-  }, [arrows]);
+  }, [arrows, bestMoveArrow]);
+
+  // Compute square coordinates for the move classification badge
+  const badgeTargetSquare = badgeSquare || lastMove?.to;
+  const normalizedClass = classification ? classification.toUpperCase() : null;
+  const badgeConfig = normalizedClass ? CLASSIFICATION_CONFIG[normalizedClass] : null;
+
+  const badgePosition = useMemo(() => {
+    if (!badgeConfig || !badgeTargetSquare || boardWidth <= 0) return null;
+    return getSquarePixelOffsets(badgeTargetSquare, boardOrientation, boardWidth);
+  }, [badgeConfig, badgeTargetSquare, boardOrientation, boardWidth]);
 
   return (
     <div
       ref={wrapRef}
-      className="w-full min-w-0 max-w-none aspect-square rounded-xl overflow-hidden shadow-2xl border border-[#363430] bg-[#161512] flex items-center justify-center"
+      className="relative w-full min-w-0 max-w-none aspect-square rounded-xl overflow-hidden shadow-2xl border border-[#363430] bg-[#161512] flex items-center justify-center select-none"
     >
       <Chessboard
         position={position}
@@ -274,9 +416,38 @@ export default function ChessBoard({
         customSquareStyles={customSquareStyles}
         customDarkSquareStyle={{ backgroundColor: customDarkSquareColor }}
         customLightSquareStyle={{ backgroundColor: customLightSquareColor }}
-        animationDuration={mode === "interactive" ? 0 : 150}
-        customArrows={(uniqueArrows as any) ?? []}
+        animationDuration={mode === "interactive" ? 0 : (reducedMotion ? 0 : 200)}
+        customArrows={(combinedArrows as any) ?? []}
+        snapToCursor={false}
+        allowDragOutsideBoard={true}
+        autoPromoteToQueen={true}
+        customDropSquareStyle={{
+          boxShadow: "inset 0 0 1px 4px rgba(255, 255, 255, 0.75)",
+        }}
       />
+
+      {/* Chess.com-style Animated Move Classification Badge on Top-Right of Landing Square */}
+      {badgePosition && badgeConfig && (
+        <div
+          key={`${badgeTargetSquare}-${normalizedClass}-${position}`}
+          className="absolute pointer-events-none z-30 animate-badge-pop drop-shadow-md"
+          style={{
+            left: `${badgePosition.left + badgePosition.size - Math.max(18, Math.min(28, Math.round(badgePosition.size * 0.36))) - 2}px`,
+            top: `${badgePosition.top + 2}px`,
+          }}
+          title={badgeConfig.text}
+        >
+          <div
+            className={`rounded-full flex items-center justify-center shadow-md border ${badgeConfig.bg} ${badgeConfig.border} ring-1 ring-white/30`}
+            style={{
+              width: `${Math.max(18, Math.min(28, Math.round(badgePosition.size * 0.36)))}px`,
+              height: `${Math.max(18, Math.min(28, Math.round(badgePosition.size * 0.36)))}px`,
+            }}
+          >
+            {badgeConfig.icon}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

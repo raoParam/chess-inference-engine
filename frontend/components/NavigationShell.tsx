@@ -1,0 +1,217 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+interface NavigationShellProps {
+  children: React.ReactNode;
+}
+
+export default function NavigationShell({ children }: NavigationShellProps): React.JSX.Element {
+  const pathname = usePathname();
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+
+  // Load collapsed preference from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("chesslysis_sidebar_collapsed");
+      if (saved !== null) {
+        setIsCollapsed(saved === "true");
+      }
+    } catch {}
+  }, []);
+
+  const toggleSidebar = () => {
+    const next = !isCollapsed;
+    setIsCollapsed(next);
+    try {
+      localStorage.setItem("chesslysis_sidebar_collapsed", String(next));
+    } catch {}
+  };
+
+  const navItems = [
+    {
+      label: "Home",
+      href: "/",
+      isActive: pathname === "/",
+      icon: (
+        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"
+          />
+        </svg>
+      ),
+    },
+    {
+      label: "Analysis",
+      href: "/analyse",
+      isActive: pathname.startsWith("/analyse") || pathname.startsWith("/analysis") || pathname.startsWith("/analyze"),
+      icon: (
+        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+          />
+        </svg>
+      ),
+    },
+    {
+      label: "Profile",
+      href: "/profile",
+      isActive: pathname === "/profile",
+      badge: "Soon",
+      icon: (
+        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+          />
+        </svg>
+      ),
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#161512] text-[#e0deda] flex flex-col md:flex-row">
+      {/* Desktop Sidebar (hidden on mobile) */}
+      <aside
+        className={`hidden md:flex flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
+          isCollapsed ? "w-20" : "w-64"
+        }`}
+      >
+        {/* Brand / Logo Header */}
+        <div className="h-16 flex items-center border-b border-[#2d2b27] px-3">
+          {!isCollapsed ? (
+            <div className="w-full flex items-center justify-between">
+              <Link href="/" className="flex items-center gap-2.5 min-w-0 group">
+                <img
+                  src="/icon.png"
+                  alt="Chesslysis"
+                  className="w-8 h-8 rounded-lg object-contain shrink-0 shadow-sm"
+                />
+                <span className="font-bold text-base tracking-tight text-white group-hover:text-[#81b64c] transition-colors truncate">
+                  Chesslysis
+                </span>
+              </Link>
+              <button
+                onClick={toggleSidebar}
+                className="p-1.5 rounded-lg text-[#9e9b94] hover:text-white hover:bg-[#262522] transition-colors shrink-0"
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+            </div>
+          ) : (
+            <div className="w-full flex items-center justify-center">
+              <button
+                onClick={toggleSidebar}
+                className="p-2 rounded-lg text-[#9e9b94] hover:text-white hover:bg-[#262522] transition-colors flex items-center justify-center"
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Navigation Items */}
+        <nav className="flex-1 py-4 px-3 space-y-1.5 overflow-y-auto">
+          {navItems.map((item) => {
+            const activeClass = item.isActive
+              ? "bg-[#81b64c]/15 text-[#81b64c] font-semibold border-l-4 border-[#81b64c]"
+              : "text-[#9e9b94] hover:text-[#e0deda] hover:bg-[#262522]/80 border-l-4 border-transparent";
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all ${activeClass} ${
+                  isCollapsed ? "justify-center" : ""
+                }`}
+                title={item.label}
+              >
+                {item.icon}
+                {!isCollapsed && (
+                  <div className="flex-1 flex items-center justify-between">
+                    <span className="text-sm">{item.label}</span>
+                    {item.badge && (
+                      <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-[#363430] text-[#c3c0b9]">
+                        {item.badge}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Desktop Sidebar Footer */}
+        <div className="p-3 border-t border-[#2d2b27]">
+          {!isCollapsed ? (
+            <div className="p-3 rounded-xl bg-[#262522] border border-[#363430]/70 flex items-center gap-3">
+              <div className="w-2.5 h-2.5 rounded-full bg-[#81b64c] animate-pulse" />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-white truncate">Client Stockfish 19</p>
+                <p className="text-[10px] text-[#9e9b94] truncate">Browser WebAssembly Engine</p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex justify-center" title="Stockfish Engine Active">
+              <div className="w-3 h-3 rounded-full bg-[#81b64c] animate-pulse" />
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main
+        className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${
+          isCollapsed ? "md:pl-20" : "md:pl-64"
+        } pb-20 md:pb-0`}
+      >
+        {children}
+      </main>
+
+      {/* Mobile Bottom Navigation (fixed at bottom, hidden on desktop) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 py-2 shadow-2xl flex justify-around items-center">
+        {navItems.map((item) => {
+          const active = item.isActive;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex flex-col items-center gap-1 py-1 px-4 rounded-xl transition-all ${
+                active ? "text-[#81b64c]" : "text-[#9e9b94] hover:text-[#e0deda]"
+              }`}
+            >
+              <div className="relative">
+                {item.icon}
+                {item.badge && (
+                  <span className="absolute -top-1 -right-3 text-[9px] font-bold px-1 rounded-full bg-[#363430] text-[#c3c0b9]">
+                    {item.badge}
+                  </span>
+                )}
+              </div>
+              <span className={`text-[11px] ${active ? "font-bold" : "font-medium"}`}>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

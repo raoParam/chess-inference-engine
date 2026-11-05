@@ -31,7 +31,7 @@ interface Explanation {
 interface Options {
   initial: GameAnalysisResponse;
   pgn: string | null;
-  playerLevel: string;
+  playerLevel?: string;
   useLlm: boolean;
   apiKey?: string;
   userProvider?: string;
@@ -60,7 +60,7 @@ function fenBefore(moves: MoveAnalysis[], index: number): string | null {
 }
 
 export function useGameAnalysis(opts: Options) {
-  const { initial, pgn, playerLevel, useLlm, apiKey, userProvider, engineMode = "browser" } = opts;
+  const { initial, pgn, useLlm, apiKey, userProvider, engineMode = "browser" } = opts;
 
   const [rawMoves, setRawMoves] = useState<MoveAnalysis[]>(initial.moves);
   const [summary, setSummary] = useState<GameAnalysisSummary>(initial.summary);
@@ -70,16 +70,28 @@ export function useGameAnalysis(opts: Options) {
   const [explainState, setExplainState] = useState<Record<number, ExplainState>>({});
 
   const rawMovesRef = useRef<MoveAnalysis[]>(rawMoves);
-  rawMovesRef.current = rawMoves;
   const explanationsRef = useRef(explanations);
-  explanationsRef.current = explanations;
   const inFlightRef = useRef<Set<number>>(new Set());
-  const optsRef = useRef({ playerLevel, useLlm, apiKey, userProvider });
-  optsRef.current = { playerLevel, useLlm, apiKey, userProvider };
+  const optsRef = useRef({ useLlm, apiKey, userProvider });
   const statusRef = useRef<StreamStatus>("idle");
-  statusRef.current = status;
   const runIdRef = useRef(0);
   const postSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    rawMovesRef.current = rawMoves;
+  }, [rawMoves]);
+
+  useEffect(() => {
+    explanationsRef.current = explanations;
+  }, [explanations]);
+
+  useEffect(() => {
+    optsRef.current = { useLlm, apiKey, userProvider };
+  }, [useLlm, apiKey, userProvider]);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   // Merge LLM explanations on top of engine data. Keeps them safe from stream updates.
   const moves = useMemo(
@@ -113,7 +125,7 @@ export function useGameAnalysis(opts: Options) {
     setExplainState((s) => ({ ...s, [index]: "loading" }));
     try {
       const o = optsRef.current;
-      const rawRes = await explainMove(move, fen, o.playerLevel, o.apiKey, o.userProvider);
+      const rawRes = await explainMove(move, fen, o.apiKey, o.userProvider);
       const res: Explanation = {
         explanation: rawRes.explanation,
         lesson: rawRes.lesson,
@@ -141,7 +153,6 @@ export function useGameAnalysis(opts: Options) {
   const runServer = (runId: number, controller: AbortController) => {
     streamGame(
       pgn as string,
-      optsRef.current.playerLevel,
       (e) => {
         if (runId !== runIdRef.current) return;
         if (e.type === "move") {
@@ -171,7 +182,7 @@ export function useGameAnalysis(opts: Options) {
       const parsed = parsePgn(pgn as string);
       const post = async (evals: PositionEval[]) => {
         const seq = ++postSeqRef.current;
-        const res = await analyzeGameWithEvals(pgn as string, optsRef.current.playerLevel, evals);
+        const res = await analyzeGameWithEvals(pgn as string, evals);
         if (runId !== runIdRef.current || seq < postSeqRef.current) return null;
         setRawMoves(res.moves);
         setSummary(res.summary);

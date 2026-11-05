@@ -81,10 +81,10 @@ def generate_explanation(
     concepts: List[ConceptMatch],
     delta: PositionDelta,
     stockfish: StockfishResult,
-    player_level: str,
     classification: str,
     eval_delta: float,
     stockfish_before: Optional[StockfishResult] = None,
+    player_level: Optional[str] = None,
 ) -> Tuple[str, str]:
     """Generates a deterministic coaching explanation and actionable lesson.
 
@@ -92,8 +92,8 @@ def generate_explanation(
         concepts: List of ConceptMatch objects sorted by importance and confidence.
         delta: PositionDelta factual observations.
         stockfish: StockfishResult after the move.
-        player_level: 'beginner', 'intermediate', or 'advanced'.
         classification: Move classification label (e.g. 'BLUNDER', 'BEST').
+        eval_delta: Evaluation change in pawns.
         stockfish_before: Optional StockfishResult before the move.
 
     Outputs:
@@ -102,9 +102,9 @@ def generate_explanation(
     templates = load_templates()
     lessons = _load_lessons()
 
-    # Normalize player level
-    level = player_level.lower() if player_level else "intermediate"
-    if level not in ("beginner", "intermediate", "advanced"):
+    if player_level and player_level.lower() in ("beginner", "intermediate", "advanced"):
+        level = player_level.lower()
+    else:
         level = "intermediate"
 
     # Attacker name formatting

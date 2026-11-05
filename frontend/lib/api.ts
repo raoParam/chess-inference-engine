@@ -69,7 +69,7 @@ export interface MoveAnalysis {
   explanation: string;
   lesson: string;
   explanation_source: "template" | "llm" | string;
-  player_level: "beginner" | "intermediate" | "advanced" | string;
+  player_level?: string;
   eval_source?: "book" | "lichess" | "stockfish" | "local" | string;
   analysis_stage?: number;
   analysis_depth?: number;
@@ -187,7 +187,12 @@ export function toClientPosition(e: EngineEval, stage: 1 | 2) {
   };
 }
 
-export async function analyzeGameWithEvals(pgn: string, playerLevel: string, positions: PositionEval[]): Promise<GameAnalysisResponse> {
+export async function analyzeGameWithEvals(
+  pgn: string,
+  positionsOrLevel: PositionEval[] | string,
+  maybePositions?: PositionEval[]
+): Promise<GameAnalysisResponse> {
+  const positions = Array.isArray(positionsOrLevel) ? positionsOrLevel : (maybePositions || []);
   const res = await requestWithRetry(
     "/analyze/game/evals",
     {
@@ -195,7 +200,6 @@ export async function analyzeGameWithEvals(pgn: string, playerLevel: string, pos
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         pgn,
-        player_level: playerLevel,
         positions: positions.map((p) => toClientPosition(p, p.stage)),
       }),
     },
@@ -310,14 +314,13 @@ export async function analyzeMove(
 
 export async function streamGame(
   pgn: string,
-  playerLevel: string,
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
   const res = await fetch(`${getApiBaseUrl()}/analyze/game/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pgn, player_level: playerLevel }),
+    body: JSON.stringify({ pgn }),
     signal,
   });
   if (!res.ok || !res.body) throw new Error("Stream failed to start");
@@ -343,11 +346,25 @@ export async function streamGame(
 export async function explainMove(
   moveAnalysis: MoveAnalysis,
   fen_before: string,
-  player_level: string = "intermediate",
-  api_key?: string,
-  user_provider: string = "gemini",
-  signal?: AbortSignal
+  arg3?: string,
+  arg4?: string,
+  arg5?: string | AbortSignal,
+  arg6?: AbortSignal
 ): Promise<MoveAnalysis> {
+  let apiKey: string | undefined = undefined;
+  let user_provider = "gemini";
+  let signal: AbortSignal | undefined = undefined;
+
+  if (arg3 === "beginner" || arg3 === "intermediate" || arg3 === "advanced") {
+    apiKey = arg4;
+    user_provider = typeof arg5 === "string" ? arg5 : "gemini";
+    signal = arg5 instanceof AbortSignal ? arg5 : arg6;
+  } else {
+    apiKey = arg3;
+    user_provider = typeof arg4 === "string" ? arg4 : "gemini";
+    signal = arg5 instanceof AbortSignal ? arg5 : undefined;
+  }
+
   const res = await requestWithRetry(
     "/analyze/explain",
     {
@@ -363,8 +380,7 @@ export async function explainMove(
         pv: (moveAnalysis.continuation || []).slice(0, 20),
         analysis_stage: moveAnalysis.analysis_stage ?? 1,
         analysis_depth: moveAnalysis.analysis_depth ?? 0,
-        player_level,
-        api_key,
+        api_key: apiKey,
         user_provider,
         classification_override: moveAnalysis.classification,
       }),
@@ -382,8 +398,7 @@ export async function explainMove(
 }
 
 export async function analyzeFast(
-  pgn: string,
-  playerLevel: string = "intermediate"
+  pgn: string
 ): Promise<GameAnalysisResponse> {
   const res = await requestWithRetry(
     "/analyze/fast",
@@ -392,7 +407,6 @@ export async function analyzeFast(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         pgn: pgn,
-        player_level: playerLevel,
       }),
     },
     1,
@@ -409,7 +423,6 @@ export async function analyzeFast(
 
 export async function analyzeGame(
   pgn: string,
-  playerLevel: string = "intermediate",
   useLlm: boolean = false,
   apiKey?: string,
   userProvider: string = "gemini"
@@ -421,7 +434,6 @@ export async function analyzeGame(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         pgn: pgn,
-        player_level: playerLevel,
         use_llm: useLlm,
         api_key: apiKey,
         user_provider: userProvider,
