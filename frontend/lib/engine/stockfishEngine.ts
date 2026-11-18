@@ -1,9 +1,12 @@
+import { Chess } from "chess.js";
+
 export interface EngineLine {
   multipv: number;
   depth: number;
-  cp: number | null;   // centipawns, White's point of view
-  mate: number | null; // moves to mate, positive = White mates
-  pv: string[];        // UCI moves
+  cp: number | null;
+  mate: number | null;
+  pv: string[];
+  sans: string[];
 }
 
 export interface EngineEval {
@@ -33,11 +36,20 @@ const SCRIPT: Record<EngineKind, string> = {
   full: "/engines/stockfish-19-single.js",
 };
 
+interface ActiveSearch {
+  id: number;
+  fen: string;
+  resolve: (line: string) => void;
+  settled: boolean;
+}
+
 export class StockfishEngine {
   private worker: Worker | null = null;
-  private listeners = new Set<(line: string) => void>();
-  private queue: Promise<unknown> = Promise.resolve();
   private initPromise: Promise<void> | null = null;
+  private queue: Promise<void> = Promise.resolve();
+  private activeSearch: ActiveSearch | null = null;
+  private searchSequence = 0;
+  private updateRafId: number | null = null;
 
   constructor(private kind: EngineKind = "lite", private hashMb: number = 16) {}
 
@@ -45,93 +57,250 @@ export class StockfishEngine {
     this.worker?.postMessage(cmd);
   }
 
-  private waitFor(prefix: string, onLine?: (line: string) => void): Promise<string> {
-    return new Promise((resolve) => {
-      const listener = (line: string) => {
-        onLine?.(line);
-        if (line.startsWith(prefix)) {
-          this.listeners.delete(listener);
-          resolve(line);
-        }
-      };
-      this.listeners.add(listener);
-    });
+  private resetWorker(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    this.initPromise = null;
   }
 
-  init(): Promise<void> {
+  private init(): Promise<void> {
     if (this.initPromise) return this.initPromise;
     this.initPromise = (async () => {
       this.worker = new Worker(SCRIPT[this.kind]);
-      this.worker.onmessage = (e: MessageEvent) => {
-        const line = typeof e.data === "string" ? e.data : String(e.data);
-        this.listeners.forEach((l) => l(line));
+      this.worker.onmessage = (event: MessageEvent) => {
+        const line = typeof event.data === "string" ? event.data : String(event.data);
+        const search = this.activeSearch;
+        if (!search) return;
+        search.fen;
+        if (line.startsWith("bestmove")) {
+          search.resolve(line);
+        }
       };
-      let p = this.waitFor("uciok");
-      this.send("uci");
-      await p;
+
+      await new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("Stockfish UCI initialization timed out")), 10000);
+        const listener = (event: MessageEvent) => {
+          const line = typeof event.data === "string" ? event.data : String(event.data);
+          if (line === "uciok") {
+            window.clearTimeout(timeout);
+            this.worker?.removeEventListener("message", listener);
+            resolve();
+          }
+        };
+        this.worker?.addEventListener("message", listener);
+        this.send("uci");
+      }).catch((error) => {
+        this.resetWorker();
+        throw error;
+      });
+
       this.send(`setoption name Hash value ${this.hashMb}`);
-      p = this.waitFor("readyok");
-      this.send("isready");
-      await p;
+      await new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("Stockfish ready timed out")), 10000);
+        const listener = (event: MessageEvent) => {
+          const line = typeof event.data === "string" ? event.data : String(event.data);
+          if (line === "readyok") {
+            window.clearTimeout(timeout);
+            this.worker?.removeEventListener("message", listener);
+            resolve();
+          }
+        };
+        this.worker?.addEventListener("message", listener);
+        this.send("isready");
+      }).catch((error) => {
+        this.resetWorker();
+        throw error;
+      });
+
       this.send("ucinewgame");
     })();
     return this.initPromise;
   }
 
+  private parsePvs(fen: string, infoLines: string[]): Map<number, EngineLine> {
+    const sign = fen.split(" ")[1] === "b" ? -1 : 1;
+    const lines = new Map<number, EngineLine>();
+
+    for (const line of infoLines) {
+      if (!line.startsWith("info ")) continue;
+      const tokens = line.split(/\s+/);
+      const scoreIndex = tokens.indexOf("score");
+      const depthIndex = tokens.indexOf("depth");
+      if (scoreIndex < 0 || depthIndex < 0) continue;
+      const bound = tokens[scoreIndex + 3];
+      if (bound === "lowerbound" || bound === "upperbound") continue;
+
+      const kind = tokens[scoreIndex + 1];
+      const value = Number(tokens[scoreIndex + 2]);
+      const multipvIndex = tokens.indexOf("multipv");
+      const pvIndex = tokens.indexOf("pv");
+      if (pvIndex < 0) continue;
+
+      const multipv = multipvIndex >= 0 ? Number(tokens[multipvIndex + 1]) : 1;
+      const pv = tokens.slice(pvIndex + 1).filter(Boolean);
+      if (pv.length === 0) continue;
+
+      const chess = new Chess(fen);
+      const sans: string[] = [];
+      let valid = true;
+      for (const uci of pv) {
+        if (uci.length < 4) {
+          valid = false;
+          break;
+        }
+        try {
+          const move = chess.move({
+            from: uci.slice(0, 2),
+            to: uci.slice(2, 4),
+            promotion: uci.length > 4 ? uci[4] : undefined,
+          });
+          if (!move) {
+            valid = false;
+            break;
+          }
+          sans.push(move.san);
+        } catch {
+          valid = false;
+          break;
+        }
+      }
+      if (!valid) continue;
+
+      lines.set(multipv, {
+        multipv,
+        depth: Number(tokens[depthIndex + 1]),
+        cp: kind === "cp" ? value * sign : null,
+        mate: kind === "mate" ? value * sign : null,
+        pv,
+        sans,
+      });
+    }
+
+    return lines;
+  }
+
+  private stopActiveSearch(): Promise<void> {
+    const search = this.activeSearch;
+    if (!search) return Promise.resolve();
+    if (search.settled) {
+      this.activeSearch = null;
+      return Promise.resolve();
+    }
+
+    this.send("stop");
+    return new Promise<void>((resolve) => {
+      const timeout = window.setTimeout(() => {
+        if (!search.settled) {
+          search.settled = true;
+          search.resolve("");
+        }
+        this.resetWorker();
+        resolve();
+      }, 500);
+
+      const originalResolve = search.resolve;
+      search.resolve = (line: string) => {
+        window.clearTimeout(timeout);
+        originalResolve(line);
+        resolve();
+      };
+    }).finally(() => {
+      if (this.activeSearch === search) this.activeSearch = null;
+    });
+  }
+
   analyze(fen: string, opts: AnalyzeOptions): Promise<EngineEval> {
-    const p = this.queue.then(() => this.run(fen, opts));
-    this.queue = p.catch(() => undefined);
-    return p;
+    const task = this.queue.then(async () => {
+      await this.init();
+      await this.stopActiveSearch();
+      if (opts.isStale?.()) return this.emptyResult(fen);
+      return this.run(fen, opts);
+    });
+    this.queue = task.then(() => undefined, () => undefined);
+    return task;
+  }
+
+  private emptyResult(fen: string): EngineEval {
+    return {
+      fen,
+      bestMove: "",
+      depth: 0,
+      cp: null,
+      mate: null,
+      pv: [],
+      lines: [],
+      nps: 0,
+      ms: 0,
+    };
   }
 
   private async run(fen: string, opts: AnalyzeOptions): Promise<EngineEval> {
     await this.init();
-    if (opts.isStale?.()) return { fen, bestMove: "", depth: 0, cp: null, mate: null, pv: [], lines: [], nps: 0, ms: 0 };
+    if (opts.isStale?.()) return this.emptyResult(fen);
+
+    const id = ++this.searchSequence;
     const multipv = opts.multipv ?? 1;
-    const sign = fen.split(" ")[1] === "b" ? -1 : 1; // UCI scores are from the side to move
-    const lines = new Map<number, EngineLine>();
+    const infoLines: string[] = [];
     let nps = 0;
     const t0 = performance.now();
 
+    const bestmovePromise = new Promise<string>((resolve) => {
+      const search: ActiveSearch = {
+        id,
+        fen,
+        settled: false,
+        resolve: (line: string) => {
+          if (search.settled) return;
+          search.settled = true;
+          resolve(line);
+        },
+      };
+      this.activeSearch = search;
+
+      this.worker!.onmessage = (event: MessageEvent) => {
+        if (this.activeSearch !== search || search.settled) return;
+        const line = typeof event.data === "string" ? event.data : String(event.data);
+        if (line.startsWith("info ")) {
+          infoLines.push(line);
+          const npsIndex = line.split(/\s+/).indexOf("nps");
+          if (npsIndex >= 0) {
+            const tokens = line.split(/\s+/);
+            nps = Number(tokens[npsIndex + 1]) || nps;
+          }
+          if (!opts.isStale?.()) {
+            const lines = this.parsePvs(fen, infoLines);
+            const ordered = [...lines.values()].sort((a, b) => a.multipv - b.multipv);
+            if (ordered.length > 0) {
+              opts.onUpdate?.(ordered, ordered[0].depth);
+            }
+          }
+        } else if (line.startsWith("bestmove")) {
+          search.resolve(line);
+        }
+      };
+    });
+
     this.send(`setoption name MultiPV value ${multipv}`);
     this.send(`position fen ${fen}`);
-    const done = this.waitFor("bestmove", (line) => {
-      if (!line.startsWith("info ")) return;
-      const t = line.split(" ");
-      const si = t.indexOf("score");
-      const di = t.indexOf("depth");
-      if (si < 0 || di < 0) return;
-      const kind = t[si + 1];
-      const val = Number(t[si + 2]);
-      const bound = t[si + 3];
-      if (bound === "lowerbound" || bound === "upperbound") return;
-      const mi = t.indexOf("multipv");
-      const mpv = mi >= 0 ? Number(t[mi + 1]) : 1;
-      const ni = t.indexOf("nps");
-      if (ni >= 0) nps = Number(t[ni + 1]) || nps;
-      const pi = t.indexOf("pv");
-      lines.set(mpv, {
-        multipv: mpv,
-        depth: Number(t[di + 1]),
-        cp: kind === "cp" ? val * sign : null,
-        mate: kind === "mate" ? val * sign : null,
-        pv: pi >= 0 ? t.slice(pi + 1) : [],
-      });
-      if (opts.onUpdate && mpv === multipv) opts.onUpdate([...lines.values()].sort((a, b) => a.multipv - b.multipv), Number(t[di + 1]));
-    });
-    let go = `go movetime ${opts.movetimeMs}`;
-    if (opts.depth) go += ` depth ${opts.depth}`;
-    this.send(go);
-    const bestLine = await done;
+    this.send(`go movetime ${opts.multipv ? opts.movetimeMs : opts.movetimeMs}${opts.depth ? ` depth ${opts.depth}` : ""}`);
 
+    const bestLine = await bestmovePromise;
+    if (this.activeSearch?.id === id) this.activeSearch = null;
+    this.cancelUpdateRaf();
+
+    if (opts.isStale?.() || !bestLine.startsWith("bestmove")) return this.emptyResult(fen);
+
+    const lines = this.parsePvs(fen, infoLines);
     const ordered = [...lines.values()].sort((a, b) => a.multipv - b.multipv);
     const main = ordered[0];
+    if (ordered.length > 0) opts.onUpdate?.(ordered, main?.depth ?? 0);
+
     return {
       fen,
-      bestMove: bestLine.split(" ")[1] ?? "",
+      bestMove: bestLine.split(/\s+/)[1] ?? "",
       depth: main?.depth ?? 0,
-      cp: main ? main.cp : 0,
-      mate: main ? main.mate : null,
+      cp: main?.cp ?? 0,
+      mate: main?.mate ?? null,
       pv: main?.pv ?? [],
       lines: ordered,
       nps,
@@ -139,14 +308,26 @@ export class StockfishEngine {
     };
   }
 
+  private cancelUpdateRaf(): void {
+    if (this.updateRafId !== null && typeof cancelAnimationFrame !== "undefined") {
+      cancelAnimationFrame(this.updateRafId);
+      this.updateRafId = null;
+    }
+  }
+
   stop(): void {
-    this.send("stop");
+    void this.stopActiveSearch();
   }
 
   terminate(): void {
+    if (this.activeSearch) {
+      this.activeSearch.settled = true;
+      this.activeSearch.resolve("");
+      this.activeSearch = null;
+    }
+    this.cancelUpdateRaf();
     this.worker?.terminate();
     this.worker = null;
     this.initPromise = null;
-    this.listeners.clear();
   }
 }

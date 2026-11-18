@@ -81,7 +81,7 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertIn("Illegal or invalid move", response.json()["detail"])
 
     def test_post_analyze_game_pgn(self) -> None:
-        """Tests POST /analyze/game parses PGN and returns full review and summary."""
+        """Tests POST /analyze/game rejects raw PGN without evals (422) and accepts with evals (200)."""
         pgn_text = '[Event "Casual Game"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *'
 
         payload = {
@@ -90,15 +90,29 @@ class TestAPIEndpoints(unittest.TestCase):
             "use_llm": False,
         }
 
+        # Raw PGN without evaluations returns 422 per architectural decision 2
         response = self.client.post("/analyze/game", json=payload)
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Client engine evaluations required", response.json()["detail"])
 
-        data = response.json()
+        # When evaluations are supplied, returns 200 with full review
+        fens = [
+            chess.STARTING_FEN,
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+            "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+        ]
+        payload["positions"] = [{"fen": f, "depth": 10, "cp": 20, "stage": 1} for f in fens]
+        res_with_evals = self.client.post("/analyze/game", json=payload)
+        self.assertEqual(res_with_evals.status_code, 200)
+        data = res_with_evals.json()
         self.assertIn("game_id", data)
-        self.assertEqual(len(data["moves"]), 6)  # 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5
+        self.assertEqual(len(data["moves"]), 6)
         self.assertIn("summary", data)
         self.assertIn("total_blunders", data["summary"])
-        self.assertIn("key_moments", data["summary"])
 
     def test_post_analyze_fast_preview(self) -> None:
         """Tests POST /analyze/fast returns instant preview with opening book recognition."""
@@ -308,7 +322,7 @@ class TestAPIEndpoints(unittest.TestCase):
 
     @patch("backend.api.routes.analyze.get_explanation", return_value={"explanation": "Test text.", "lesson": "Test lesson."})
     def test_post_analyze_explain_rate_limit(self, mock_get_explanation: MagicMock) -> None:
-        """With EXPLAIN_MAX_PER_HOUR patched to 2, the 3rd request from same IP returns 429."""
+        """With EXPLAIN_MAX_PER_HOUR patched to 2, the 3rd request falls back gracefully to template with rate_limited=True."""
         fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
         moves = ["Qh5", "Qf3", "Qe2"]
 
@@ -326,11 +340,15 @@ class TestAPIEndpoints(unittest.TestCase):
                     "player_level": "intermediate",
                 }
                 res = self.client.post("/analyze/explain", json=payload)
+                self.assertEqual(res.status_code, 200)
+                data = res.json()
                 if i < 2:
-                    self.assertEqual(res.status_code, 200)
+                    self.assertFalse(data.get("rate_limited", False))
                 else:
-                    self.assertEqual(res.status_code, 429)
-                    self.assertIn("Rate limit exceeded", res.json()["detail"])
+                    # 3rd request exceeds limit: gracefully degraded to template without 429
+                    self.assertTrue(data.get("rate_limited", False))
+                    self.assertEqual(data["explanation_source"], "template")
+                    self.assertTrue(len(data["explanation"]) > 0)
 
     @patch("backend.api.routes.analyze.get_explanation", return_value={"explanation": "Book explanation.", "lesson": "Book lesson."})
     def test_post_analyze_explain_book_move_with_llm(self, mock_get_explanation: MagicMock) -> None:

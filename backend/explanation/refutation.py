@@ -169,3 +169,45 @@ def refutation_facts(fen_before: str, played_uci: str, pv_after: List[str],
             elif b0["captured"] is not None:
                 best.append(f"{b0['san']} captures a {NAMES[b0['captured'].piece_type]}.")
     return why, best
+
+
+def continuation_facts(fen_before: str, played_uci: str, pv_after: List[str]) -> List[str]:
+    """Generates deterministic continuation facts for positive moves (BEST, GREAT, BRILLIANT, EXCELLENT).
+
+    Explains what the move accomplished against the opponent's best response:
+    - Opponent's required defense
+    - Checkmate delivery or forced mating sequence
+    - Material gained in settled line
+    - Pins, forks, or checks delivered
+    """
+    try:
+        board = chess.Board(fen_before)
+        played = chess.Move.from_uci(played_uci)
+        if played not in board.legal_moves:
+            return []
+    except ValueError:
+        return []
+
+    mover = board.turn
+    after = board.copy()
+    after.push(played)
+    facts: List[str] = []
+
+    if after.is_checkmate():
+        facts.append("Delivers an immediate checkmate on the board.")
+        return facts
+
+    steps = _walk(after, pv_after)
+    if steps:
+        s0 = steps[0]
+        mate_i = next((i for i, s in enumerate(steps) if s["mate"] and s["side"] == mover), None)
+        if mate_i is not None:
+            facts.append(f"Opponent's best reply is {s0['san']}, but mover forces checkmate in about {mate_i // 2 + 1} moves.")
+        else:
+            gain = _settled_balance(steps, mover) - _material(board, mover)
+            if gain >= 1:
+                facts.append(f"Opponent's best reply is {s0['san']}, after which mover secures a net advantage of about {gain} pawns.")
+            else:
+                facts.append(f"Opponent's best defense is {s0['san']}.")
+
+    return facts

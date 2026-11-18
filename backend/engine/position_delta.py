@@ -434,6 +434,57 @@ def extract_tactical_flags(
                     discovered_attack = True
                     break
 
+    # Skewers: slider moved attacks through enemy piece to a piece behind it
+    skewers_created: List[str] = []
+    moved_slider = board_after.piece_at(move.to_square)
+    if moved_slider and moved_slider.piece_type in (chess.BISHOP, chess.ROOK, chess.QUEEN):
+        f = chess.square_file(move.to_square)
+        r = chess.square_rank(move.to_square)
+        dirs = []
+        if moved_slider.piece_type in (chess.BISHOP, chess.QUEEN):
+            dirs.extend([(1, 1), (1, -1), (-1, 1), (-1, -1)])
+        if moved_slider.piece_type in (chess.ROOK, chess.QUEEN):
+            dirs.extend([(1, 0), (-1, 0), (0, 1), (0, -1)])
+
+        for df, dr in dirs:
+            p1_sq = None
+            p1_piece = None
+            p2_sq = None
+            p2_piece = None
+            cur_f = f + df
+            cur_r = r + dr
+            while 0 <= cur_f <= 7 and 0 <= cur_r <= 7:
+                sq = chess.square(cur_f, cur_r)
+                p = board_after.piece_at(sq)
+                if p:
+                    if p.color == my_color:
+                        break
+                    if p1_sq is None:
+                        p1_sq = sq
+                        p1_piece = p
+                    else:
+                        p2_sq = sq
+                        p2_piece = p
+                        break
+                cur_f += df
+                cur_r += dr
+
+            if p1_sq is not None and p2_sq is not None and p1_piece and p2_piece:
+                if p2_piece.piece_type != chess.KING:
+                    v1 = PIECE_VALUES.get(p1_piece.piece_type, 0)
+                    v2 = PIECE_VALUES.get(p2_piece.piece_type, 0)
+                    is_skewer = False
+                    if p1_piece.piece_type == chess.KING:
+                        is_skewer = True
+                    elif v1 > v2:
+                        attacker_defs = bool(board_after.attackers(my_color, move.to_square))
+                        p1_can_capture = move.to_square in board_after.attacks(p1_sq)
+                        v_slider = PIECE_VALUES.get(moved_slider.piece_type, 0)
+                        if not p1_can_capture or attacker_defs or v_slider < v1:
+                            is_skewer = True
+                    if is_skewer:
+                        skewers_created.append(f"{chess.square_name(p1_sq)}_skewer_{chess.square_name(p2_sq)}")
+
     return {
         "pins_on_board_before": pins_before,
         "pins_on_board_after": pins_after,
@@ -442,6 +493,7 @@ def extract_tactical_flags(
         "is_check": is_check,
         "is_double_check": is_double_check,
         "discovered_attack_created": discovered_attack,
+        "skewers_created": skewers_created,
     }
 
 
@@ -594,6 +646,7 @@ def compute_position_delta(fen_before: str, move_uci: str) -> PositionDelta:
         pins_created=tactics["new_pins_created"],
         forks_created=tactics["forks_available_after"],
         discoveries_created=["discovered_attack"] if tactics["discovered_attack_created"] else [],
+        skewers_created=tactics["skewers_created"],
         checks_available=checks_available,
         moved_piece_attacked=attacks["moved_piece_attacked"],
         moved_piece_attacker_value=attacks["moved_piece_attacker_value"],
@@ -604,6 +657,7 @@ def compute_position_delta(fen_before: str, move_uci: str) -> PositionDelta:
         new_passed_pawns=pawns["new_passed_pawns"],
         castling_rights_changed=castling_changed,
         is_check=tactics["is_check"],
+        is_checkmate=board_after.is_checkmate(),
         is_castling=movement["is_castling"],
         is_en_passant=movement["is_en_passant"],
         is_promotion=movement["is_promotion"],

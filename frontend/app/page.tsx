@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import NavigationShell from "@/components/NavigationShell";
+import AnalysisProgressModal from "@/components/AnalysisProgressModal";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 import { parsePgn, scanGame, FAST_PRESET } from "@/lib/engine/gameAnalysis";
 import { analyzeGameWithEvals } from "@/lib/api";
@@ -69,8 +70,8 @@ export default function HomePage(): React.JSX.Element {
 
     setIsAnalyzing(true);
     setErrorMsg(null);
-    setProgressStatus("Initializing Stockfish 19 engine in browser...");
-    setProgressPct(5);
+    setProgressStatus("Initializing engine in browser...");
+    setProgressPct(0);
 
     const engine = new StockfishEngine("lite", 16);
 
@@ -90,19 +91,17 @@ export default function HomePage(): React.JSX.Element {
         FAST_PRESET,
         (p) => {
           if (p.phase === 1) {
-            const pct = Math.round((p.done / p.total) * 75);
-            setProgressPct(Math.max(10, pct));
-            setProgressStatus(`Stockfish evaluation: move ${p.done} of ${p.total} (${pct}%)`);
+            setProgressPct(Math.round((p.done / p.total) * 100));
+            setProgressStatus(`Stockfish evaluation: move ${p.done} of ${p.total}`);
           } else {
-            const pct = 75 + Math.round((p.done / p.total) * 20);
-            setProgressPct(Math.min(95, pct));
-            setProgressStatus(`Deepening critical tactical moments (${p.done}/${p.total})...`);
+            setProgressPct(Math.round((p.done / p.total) * 100));
+            setProgressStatus(`Deepening critical tactical moments (${p.done}/${p.total})`);
           }
         }
       );
 
-      setProgressStatus("Computing inferential move classifications...");
-      setProgressPct(98);
+      setProgressPct(100);
+      setProgressStatus("Analysis complete — preparing your review...");
 
       // Send client evaluations to backend inference layer
       const res = await analyzeGameWithEvals(pgnText, finalEvals);
@@ -150,13 +149,6 @@ export default function HomePage(): React.JSX.Element {
               <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">Chesslysis</h1>
               <p className="text-xs text-[#9e9b94]">Chess Analysis & AI Coach</p>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#262522] border border-[#363430] text-[#81b64c]">
-              <span className="w-2 h-2 rounded-full bg-[#81b64c] animate-pulse" />
-              Stockfish 19
-            </span>
           </div>
         </div>
 
@@ -237,25 +229,6 @@ export default function HomePage(): React.JSX.Element {
             </div>
           )}
 
-          {/* Progress Card when Analyzing */}
-          {isAnalyzing && (
-            <div className="p-4 rounded-xl bg-[#1b1a17] border border-[#81b64c]/40 flex flex-col gap-2.5 animate-in fade-in duration-200">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-white flex items-center gap-2">
-                  <span className="w-3.5 h-3.5 border-2 border-[#81b64c] border-t-transparent rounded-full animate-spin" />
-                  {progressStatus}
-                </span>
-                <span className="font-bold text-[#81b64c]">{progressPct}%</span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-[#262522] overflow-hidden">
-                <div
-                  className="h-full bg-[#81b64c] transition-all duration-200 rounded-full"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-            </div>
-          )}
-
           {/* Analyze Game Button */}
           <button
             type="button"
@@ -263,17 +236,13 @@ export default function HomePage(): React.JSX.Element {
             disabled={isAnalyzing || !pgnText.trim()}
             className="w-full py-3.5 px-6 rounded-xl font-bold text-sm sm:text-base bg-[#81b64c] hover:bg-[#72a342] active:bg-[#638f38] disabled:opacity-50 text-white shadow-lg shadow-[#81b64c]/20 transition-all flex items-center justify-center gap-2"
           >
-            {isAnalyzing ? (
-              <>
-                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                <span>Analyzing with Stockfish...</span>
-              </>
-            ) : (
-              <span>Analyze Game</span>
-            )}
+            <span>Analyze Game</span>
           </button>
         </div>
       </div>
+      {isAnalyzing && (
+        <AnalysisProgressModal status={progressStatus} progress={progressPct} />
+      )}
     </NavigationShell>
   );
 }

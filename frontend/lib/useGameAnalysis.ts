@@ -7,9 +7,11 @@ import {
   GameAnalysisSummary,
   MoveAnalysis,
   analyzeGameWithEvals,
-  explainMove,
-  streamGame,
+  analyzeGame,
+  explainEvidenceMove,
+  normalizeMoveAnalysis,
 } from "@/lib/api";
+import type { MoveEvidence, PositionEvalEvidence } from "@/lib/types/evidence";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 import {
   parsePgn,
@@ -59,10 +61,73 @@ function fenBefore(moves: MoveAnalysis[], index: number): string | null {
   return chess.fen();
 }
 
+function evidenceEval(
+  score: number,
+  depth: number,
+  pv: string[],
+  bestMove: string
+): PositionEvalEvidence {
+  const bestMoveUci = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(bestMove)
+    ? bestMove
+    : (pv[0] || "");
+  return {
+    score_cp: Math.round(score * 100),
+    mate_in: null,
+    depth,
+    best_move_uci: bestMoveUci,
+    pv: pv.slice(0, 20),
+    alt_lines: [],
+  };
+}
+
+function moveEvidence(moves: MoveAnalysis[], index: number): MoveEvidence | null {
+  const move = moves[index];
+  const before = fenBefore(moves, index);
+  if (!move || !before) return null;
+
+  const board = new Chess(before);
+  try {
+    const played = move.move_uci
+      ? board.move({
+          from: move.move_uci.slice(0, 2),
+          to: move.move_uci.slice(2, 4),
+          promotion: move.move_uci.length > 4 ? move.move_uci[4] : undefined,
+        })
+      : board.move(move.move_san);
+    if (!played) return null;
+
+    return {
+      index,
+      turn: before.split(" ")[1] === "b" ? "b" : "w",
+      san: move.move_san,
+      uci: move.move_uci,
+      fen_before: before,
+      fen_after: board.fen(),
+      eval_before: evidenceEval(
+        move.eval_before,
+        move.analysis_depth ?? 0,
+        move.continuation || [],
+        move.best_move || ""
+      ),
+      eval_after: evidenceEval(
+        move.eval_after,
+        move.analysis_depth ?? 0,
+        [],
+        ""
+      ),
+      stage: move.analysis_stage === 2 ? 2 : 1,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function useGameAnalysis(opts: Options) {
   const { initial, pgn, useLlm, apiKey, userProvider, engineMode = "browser" } = opts;
 
-  const [rawMoves, setRawMoves] = useState<MoveAnalysis[]>(initial.moves);
+  const [rawMoves, setRawMoves] = useState<MoveAnalysis[]>(() =>
+    initial.moves.map((move) => normalizeMoveAnalysis(move))
+  );
   const [summary, setSummary] = useState<GameAnalysisSummary>(initial.summary);
   const [status, setStatus] = useState<StreamStatus>("idle");
   const [scan, setScan] = useState<ScanProgress | null>(null);
@@ -116,26 +181,41 @@ export function useGameAnalysis(opts: Options) {
     if (explanationsRef.current[index]) return true;
     if (inFlightRef.current.has(index)) return true;
     const isFinal = !!move.eval_source && move.eval_source !== "local" && (move.eval_source !== "client" || statusRef.current === "done");
-    if (!isFinal && statusRef.current !== "done") return true; // not ready yet, not a failure
-    const fen = fenBefore(list, index);
-    if (!fen) return false;
+    if (!isFinal && statusRef.current !== "done" && pgn) {
+      setExplainState((s) => ({ ...s, [index]: "failed" }));
+      return false;
+    }
+    const evidence = moveEvidence(list, index);
+    if (!evidence) {
+      setExplainState((s) => ({ ...s, [index]: "failed" }));
+      return false;
+    }
 
     const runId = runIdRef.current;
     inFlightRef.current.add(index);
     setExplainState((s) => ({ ...s, [index]: "loading" }));
     try {
       const o = optsRef.current;
-      const rawRes = await explainMove(move, fen, o.apiKey, o.userProvider);
+      const rawRes = await explainEvidenceMove(
+        evidence,
+        "intermediate",
+        o.apiKey,
+        o.userProvider
+      );
       const res: Explanation = {
         explanation: rawRes.explanation,
         lesson: rawRes.lesson,
         explanation_source: rawRes.explanation_source,
       };
       if (runId !== runIdRef.current) return true;
-      if (res && res.explanation && res.explanation_source === "llm") {
+      if (res && res.explanation) {
         setExplanations((s) => ({
           ...s,
-          [index]: { explanation: res.explanation, lesson: res.lesson, explanation_source: res.explanation_source },
+          [index]: {
+            explanation: res.explanation,
+            lesson: res.lesson,
+            explanation_source: res.explanation_source || "llm",
+          },
         }));
         setExplainState((s) => ({ ...s, [index]: "done" }));
         return true;
@@ -150,30 +230,18 @@ export function useGameAnalysis(opts: Options) {
     }
   }, []);
 
-  const runServer = (runId: number, controller: AbortController) => {
-    streamGame(
-      pgn as string,
-      (e) => {
-        if (runId !== runIdRef.current) return;
-        if (e.type === "move") {
-          setRawMoves((prev) => {
-            const next = prev.slice();
-            next[e.index] = e.move;
-            return next;
-          });
-        } else if (e.type === "done") {
-          const finalMoves = e.moves ?? rawMovesRef.current;
-          setRawMoves(finalMoves);
-          setSummary(e.summary);
-          setStatus("done");
-        } else if (e.type === "error") {
-          setStatus("error");
-        }
-      },
-      controller.signal
-    ).catch(() => {
-      if (runId === runIdRef.current) setStatus((s) => (s === "done" ? s : "error"));
-    });
+  const runServer = async (runId: number, controller: AbortController) => {
+    try {
+      const res = await analyzeGame(pgn as string, useLlm, apiKey, userProvider);
+      if (runId !== runIdRef.current || controller.signal.aborted) return;
+      setRawMoves(res.moves.map((move) => normalizeMoveAnalysis(move)));
+      setSummary(res.summary);
+      setStatus("done");
+    } catch (err: unknown) {
+      if (runId !== runIdRef.current) return;
+      console.error("Server analysis fallback failed:", err);
+      setStatus("error");
+    }
   };
 
   const runBrowser = async (runId: number, cancel: { cancelled: boolean }, controller: AbortController) => {
@@ -184,7 +252,7 @@ export function useGameAnalysis(opts: Options) {
         const seq = ++postSeqRef.current;
         const res = await analyzeGameWithEvals(pgn as string, evals);
         if (runId !== runIdRef.current || seq < postSeqRef.current) return null;
-        setRawMoves(res.moves);
+        setRawMoves(res.moves.map((move) => normalizeMoveAnalysis(move)));
         setSummary(res.summary);
         return res;
       };

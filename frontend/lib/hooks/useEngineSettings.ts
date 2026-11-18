@@ -1,0 +1,69 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+
+const STORAGE_KEY = "mw_engine_settings";
+const VALID_MOVETIMES = [1000, 3000, 5000, 10000];
+
+export function useEngineSettings(initialLlm = true) {
+  const [multipv, setMultipvState] = useState<number>(3);
+  const [movetimeMs, setMovetimeMsState] = useState<number>(3000);
+  const [analysisOn, setAnalysisOnState] = useState<boolean>(true);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [useLlm, setUseLlm] = useState<boolean>(initialLlm);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const parsedMpv = Math.min(3, Math.max(1, Number(parsed.multipv) || 3));
+        setMultipvState(parsedMpv);
+        const parsedMs = VALID_MOVETIMES.includes(Number(parsed.movetimeMs))
+          ? Number(parsed.movetimeMs)
+          : 3000;
+        setMovetimeMsState(parsedMs);
+        if (typeof parsed.analysisOn === "boolean") {
+          setAnalysisOnState(parsed.analysisOn);
+        }
+      }
+    } catch {}
+  }, []);
+
+  const setMultipv = useCallback((n: number) => {
+    setMultipvState(n);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, multipv: n }));
+    } catch {}
+  }, []);
+
+  const setMovetimeMs = useCallback((ms: number) => {
+    setMovetimeMsState(ms);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, movetimeMs: ms }));
+    } catch {}
+  }, []);
+
+  const setAnalysisOn = useCallback((v: boolean) => {
+    setAnalysisOnState(v);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, analysisOn: v }));
+    } catch {}
+  }, []);
+
+  return {
+    multipv,
+    setMultipv,
+    movetimeMs,
+    setMovetimeMs,
+    analysisOn,
+    setAnalysisOn,
+    showSettings,
+    setShowSettings,
+    useLlm,
+    setUseLlm,
+  };
+}

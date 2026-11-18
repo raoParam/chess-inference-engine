@@ -10,6 +10,7 @@ interface EvalBarProps {
   classification?: string;
   pending?: boolean;
   orientation?: "horizontal" | "vertical";
+  boardOrientation?: "white" | "black";
   fen?: string;
   gameResult?: string;
   liveMate?: number | null;
@@ -22,6 +23,7 @@ export default function EvalBar({
   classification,
   pending = false,
   orientation = "vertical",
+  boardOrientation = "white",
   fen,
   gameResult,
   liveMate,
@@ -56,27 +58,60 @@ export default function EvalBar({
     whitePct = 50 + (clamped / 5) * 50;
   }
 
-  const whiteLeads = label === "1-0" ? true : label === "0-1" ? false : label === "1/2-1/2" ? true : currentEval >= 0;
+  const whiteLeads =
+    label === "1-0" ? true : label === "0-1" ? false : label === "1/2-1/2" ? true : currentEval >= 0;
   const horizontal = orientation === "horizontal";
+  const isFlipped = boardOrientation === "black";
+
+  // Position label on the side of the leading player with high contrast
+  let labelPositionClass = "";
+  if (horizontal) {
+    if (!isFlipped) {
+      labelPositionClass = whiteLeads
+        ? "left-2 text-[#161512]"
+        : "right-2 text-white";
+    } else {
+      labelPositionClass = whiteLeads
+        ? "right-2 text-[#161512]"
+        : "left-2 text-white";
+    }
+  } else {
+    if (!isFlipped) {
+      labelPositionClass = whiteLeads
+        ? "bottom-1.5 text-[#161512]"
+        : "top-1.5 text-white";
+    } else {
+      labelPositionClass = whiteLeads
+        ? "top-1.5 text-[#161512]"
+        : "bottom-1.5 text-white";
+    }
+  }
 
   return (
     <div
-      className={`relative overflow-hidden rounded-md border bg-[#1b1a17] shadow-xl transition-colors duration-300 flex ${
-        horizontal ? "w-full h-5 flex-row" : "w-7 self-stretch flex-col-reverse"
+      className={`relative overflow-hidden rounded-md border bg-[#1b1a17] shadow-lg transition-colors duration-300 flex ${
+        horizontal ? "w-full h-5 flex-row" : "w-7 self-stretch flex-col"
       } ${flash ? "border-[#fa412d] ring-2 ring-[#fa412d]/50" : "border-[#363430]"} ${
         pending ? "opacity-60 animate-pulse" : ""
       }`}
     >
+      {/* White bar fill */}
       <div
-        className="bg-gradient-to-r from-white to-[#f0f0ea] transition-[width,height] duration-300 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none"
-        style={horizontal ? { width: `${whitePct}%`, height: "100%" } : { height: `${whitePct}%`, width: "100%" }}
-      />
-      <span
-        className={`absolute text-[10px] font-mono font-extrabold px-1 rounded transition-all duration-200 select-none ${
+        className={`bg-gradient-to-r from-white to-[#f0f0ea] transition-[width,height] duration-350 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none absolute ${
           horizontal
-            ? `top-1/2 -translate-y-1/2 ${whiteLeads ? "left-1 text-[#161512]" : "right-1 text-white"}`
-            : `left-1/2 -translate-x-1/2 ${whiteLeads ? "bottom-1 text-[#161512]" : "top-1 text-white"}`
+            ? isFlipped
+              ? "right-0 top-0 bottom-0"
+              : "left-0 top-0 bottom-0"
+            : isFlipped
+            ? "top-0 left-0 right-0"
+            : "bottom-0 left-0 right-0"
         }`}
+        style={horizontal ? { width: `${whitePct}%` } : { height: `${whitePct}%` }}
+      />
+
+      {/* Numeric score label */}
+      <span
+        className={`absolute top-1/2 -translate-y-1/2 text-[10px] font-mono font-black tracking-tight select-none z-10 transition-all duration-200 ${labelPositionClass}`}
       >
         {label}
       </span>

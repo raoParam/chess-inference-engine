@@ -23,6 +23,7 @@ LIST_FIELDS: Set[str] = {
     "pins_created",
     "forks_created",
     "discoveries_created",
+    "skewers_created",
     "opened_files",
     "closed_files",
     "new_isolated_pawns",

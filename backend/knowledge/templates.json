@@ -74,6 +74,26 @@
     "intermediate": "Classical Greek Gift: The bishop sacrifice shatters king shelter, opening unstoppable attack vectors.",
     "advanced": "Grandmaster Greek Gift: Uncompensated tactical demolition of the kingside pawn barrier leading to decisive king hunt."
   },
+  "skewer": {
+    "beginner": "Your {piece} skewers the enemy pieces in a line, forcing the front piece to move!",
+    "intermediate": "You created a skewer on {square}, attacking a valuable piece and exposing the target behind it.",
+    "advanced": "Tactical skewer creates an x-ray attack along the ray, compelling the front piece to yield and winning material."
+  },
+  "passed_pawn": {
+    "beginner": "You pushed your pawn and created a passed pawn with a clear path to promote!",
+    "intermediate": "Passed pawn created: with no opposing pawns to block it, this pawn is a major endgame threat.",
+    "advanced": "Creation of an outside or protected passed pawn establishes significant positional leverage."
+  },
+  "isolated_pawn": {
+    "beginner": "This move leaves you with an isolated pawn that cannot be protected by other pawns.",
+    "intermediate": "Isolated pawn created: this pawn lacks pawn support and will require piece defense.",
+    "advanced": "Structural concession: the isolated pawn yields a chronic static weakness that opponent pieces can target."
+  },
+  "weakened_king_shelter": {
+    "beginner": "Moving pawns near your king leaves your king exposed to attack.",
+    "intermediate": "Your king's protective shield was weakened, giving the opponent attacking avenues.",
+    "advanced": "Compromising king shelter without dynamic compensation invites pawn storms and direct attacking lines."
+  },
   "fallback": {
     "beginner": "Playing {piece} to {square} shifted the evaluation. A stronger continuation was {best_move}: {best_move_explanation}",
     "intermediate": "This move led to an evaluation shift of {eval_delta}. The optimal choice was {best_move} ({best_move_explanation}).",

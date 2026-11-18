@@ -35,16 +35,24 @@ from backend.inference.classifier import (
 )
 from backend.inference.concept_matcher import match_concepts
 from backend.models import (
+    AnalysisEvidenceSchema,
     AnalyzeGameEvalsRequest,
     AnalyzeGameRequest,
     AnalyzeMoveRequest,
     ClientPositionEval,
     ConceptMatchSchema,
+    EngineCandidateLineSchema,
+    ExplainEvidenceRequest,
     ExplainMoveRequest,
+    ExplanationResponseSchema,
     GameAnalysisResponse,
     GameAnalysisSummarySchema,
+    MoveAnalysisEvidenceRequest,
     MoveAnalysisSchema,
+    MoveEvidenceSchema,
+    MoveExplanationItemSchema,
     PositionDeltaSchema,
+    PositionEvalEvidenceSchema,
     StockfishResult,
 )
 
@@ -54,6 +62,72 @@ router = APIRouter(prefix="/analyze", tags=["analyze"])
 
 _EXPLAIN_RATE_LIMIT: Dict[str, List[float]] = {}
 _EXPLAIN_CACHE: Dict[tuple, MoveAnalysisSchema] = {}
+
+
+def evidence_eval_to_stockfish_result(
+    pos: Optional[PositionEvalEvidenceSchema],
+    board: chess.Board,
+) -> StockfishResult:
+    """Converts a PositionEvalEvidenceSchema into a normalized StockfishResult."""
+    if pos is None:
+        if board.is_checkmate():
+            eval_val = -MATE_EVAL_MAX if board.turn == chess.WHITE else MATE_EVAL_MAX
+            mate_in = 0
+        elif board.is_stalemate() or board.is_insufficient_material():
+            eval_val = 0.0
+            mate_in = None
+        else:
+            eval_val = 0.0
+            mate_in = None
+        return StockfishResult(eval=eval_val, best_move="", pv=[], depth=0, mate_in=mate_in)
+
+    best_uci = pos.best_move_uci.strip() if pos.best_move_uci else ""
+    if not best_uci and pos.pv:
+        best_uci = pos.pv[0].strip()
+
+    best_move_san = pos.best_move_san or ""
+    if not best_move_san and best_uci:
+        try:
+            move_obj = chess.Move.from_uci(best_uci)
+            best_move_san = board.san(move_obj)
+        except Exception:
+            best_move_san = best_uci
+
+    # Evaluation in pawns from White's perspective
+    if pos.mate_in is not None and pos.mate_in != 0:
+        mate_in = pos.mate_in
+        dist = min(99, abs(pos.mate_in))
+        sign = 1.0 if pos.mate_in > 0 else -1.0
+        eval_val = sign * (MATE_EVAL_MAX - dist)
+    elif board.is_checkmate():
+        mate_in = 0
+        eval_val = -MATE_EVAL_MAX if board.turn == chess.WHITE else MATE_EVAL_MAX
+    elif board.is_stalemate() or board.is_insufficient_material():
+        mate_in = None
+        eval_val = 0.0
+    else:
+        mate_in = None
+        eval_val = round((pos.score_cp if pos.score_cp is not None else 0) / 100.0, 2)
+
+    alt_evals: List[float] = []
+    if pos.alt_lines:
+        for line in pos.alt_lines:
+            if line.mate_in is not None and line.mate_in != 0:
+                alt_dist = min(99, abs(line.mate_in))
+                alt_sign = 1.0 if line.mate_in > 0 else -1.0
+                alt_val = alt_sign * (MATE_EVAL_MAX - alt_dist)
+            else:
+                alt_val = round((line.score_cp if line.score_cp is not None else 0) / 100.0, 2)
+            alt_evals.append(alt_val)
+
+    return StockfishResult(
+        eval=eval_val,
+        best_move=best_move_san,
+        pv=list(pos.pv),
+        depth=pos.depth,
+        mate_in=mate_in,
+        alt_evals=alt_evals,
+    )
 
 
 def client_eval_to_stockfish_result(
@@ -139,6 +213,7 @@ def execute_move_analysis_pipeline(
     classification_override: Optional[str] = None,
     is_recapture: bool = False,
     player_level: Optional[str] = None,
+    rate_limited: bool = False,
 ) -> MoveAnalysisSchema:
     """Executes the full inferential coaching pipeline for a single move."""
     try:
@@ -214,8 +289,16 @@ def execute_move_analysis_pipeline(
         )
         if classification_override:
             classification = classification_override
+        cause = refutation_facts(fen_before, move_uci, sf_after.pv, sf_before.pv)
         reasoning_chain = build_reasoning_chain(
-            delta, concepts, classification, sf_before, sf_after, eval_delta
+            delta,
+            concepts,
+            classification,
+            sf_before,
+            sf_after,
+            eval_delta,
+            fen_before=fen_before,
+            cause_facts=cause,
         )
         best_move_explanation = get_best_move_explanation(
             sf_before.best_move,
@@ -237,8 +320,8 @@ def execute_move_analysis_pipeline(
         lesson = "Playing recognized opening moves ensures efficient piece development and solid king safety."
         source = "book"
     else:
+        cause = refutation_facts(fen_before, move_uci, sf_after.pv, sf_before.pv)
         if use_llm:
-            cause = refutation_facts(fen_before, move_uci, sf_after.pv, sf_before.pv)
             prompt = build_llm_prompt(
                 delta=delta,
                 concepts=concepts,
@@ -277,6 +360,9 @@ def execute_move_analysis_pipeline(
                 classification=classification,
                 eval_delta=eval_delta,
                 stockfish_before=sf_before,
+                player_level=player_level,
+                fen_before=fen_before,
+                cause_facts=cause,
             )
             source = "template"
 
@@ -312,6 +398,7 @@ def execute_move_analysis_pipeline(
         explanation=explanation,
         lesson=lesson,
         explanation_source=source,
+        rate_limited=rate_limited,
         analysis_stage=analysis_stage,
         analysis_depth=actual_depth,
         analysis_degraded=False,
@@ -385,14 +472,14 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
             client_board_before = parse_fen(request.eval_before.fen)
             if client_board_before.epd() != board_before.epd():
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="position mismatch",
                 )
         except HTTPException:
             raise
         except Exception:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="position mismatch",
             )
 
@@ -401,14 +488,14 @@ def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
             client_board_after = parse_fen(request.eval_after.fen)
             if client_board_after.epd() != board_after.epd():
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="position mismatch",
                 )
         except HTTPException:
             raise
         except Exception:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="position mismatch",
             )
 
@@ -447,7 +534,13 @@ def _analyze_game_internal(
     pgn: str,
     positions: Optional[List[ClientPositionEval]] = None,
     player_level: Optional[str] = None,
+    allow_book_only: bool = False,
 ) -> GameAnalysisResponse:
+    if not allow_book_only and (positions is None or len(positions) == 0):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Client engine evaluations required. Raw PGN analysis without evaluations is not supported.",
+        )
     try:
         moves_data = parse_pgn(pgn)
     except ValueError as ve:
@@ -468,7 +561,7 @@ def _analyze_game_internal(
     if positions is not None:
         if len(positions) != n_expected:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"positions length mismatch: {len(positions)} != expected {n_expected}",
             )
         for i in range(n_expected):
@@ -477,14 +570,14 @@ def _analyze_game_internal(
                 client_board = chess.Board(positions[i].fen)
                 if client_board.epd() != expected_board.epd():
                     raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail=f"position mismatch at {i}",
                     )
             except HTTPException:
                 raise
             except Exception:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"position mismatch at {i}",
                 )
 
@@ -578,7 +671,7 @@ def analyze_game_with_client_evals(request: AnalyzeGameEvalsRequest) -> GameAnal
     """Analyzes a game using full sequence of evaluations computed by client browser engine."""
     if len(request.positions) > 800:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="positions list exceeds max limit of 800",
         )
     return _analyze_game_internal(request.pgn, request.positions)
@@ -586,14 +679,14 @@ def analyze_game_with_client_evals(request: AnalyzeGameEvalsRequest) -> GameAnal
 
 @router.post("/game", response_model=GameAnalysisResponse)
 def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
-    """Analyzes a complete chess game. Uses client-provided evaluations if present."""
+    """Analyzes a complete chess game. Requires client-provided evaluations."""
     return _analyze_game_internal(request.pgn, request.positions)
 
 
 @router.post("/fast", response_model=GameAnalysisResponse)
 def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
     """Instant preview pass parsing PGN and tagging opening book moves (<5ms)."""
-    return _analyze_game_internal(request.pgn, request.positions)
+    return _analyze_game_internal(request.pgn, request.positions, allow_book_only=True)
 
 
 @router.post("/explain", response_model=MoveAnalysisSchema)
@@ -607,13 +700,12 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
     now = time.time()
     hour_ago = now - 3600.0
     history = [t for t in _EXPLAIN_RATE_LIMIT.get(client_ip, []) if t > hour_ago]
+    is_rate_limited = False
     if len(history) >= EXPLAIN_MAX_PER_HOUR:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Rate limit exceeded: maximum {EXPLAIN_MAX_PER_HOUR} explanation requests per hour.",
-        )
-    history.append(now)
-    _EXPLAIN_RATE_LIMIT[client_ip] = history
+        is_rate_limited = True
+    else:
+        history.append(now)
+        _EXPLAIN_RATE_LIMIT[client_ip] = history
 
     cache_key = (
         request.fen_before,
@@ -624,7 +716,7 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
         tuple(request.pv),
         request.classification_override,
     )
-    if cache_key in _EXPLAIN_CACHE:
+    if not is_rate_limited and cache_key in _EXPLAIN_CACHE:
         return _EXPLAIN_CACHE[cache_key]
 
     eval_b = request.eval_before if request.eval_before is not None else 0.0
@@ -658,7 +750,7 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
     result = execute_move_analysis_pipeline(
         fen_before=request.fen_before,
         move_input=request.move,
-        use_llm=True,
+        use_llm=not is_rate_limited,
         api_key=request.api_key,
         user_provider=request.user_provider,
         sf_before=sf_before,
@@ -668,9 +760,383 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
         book_moves=rec_moves,
         llm_for_book=True,
         classification_override=request.classification_override,
+        rate_limited=is_rate_limited,
     )
 
-    if result.explanation_source == "llm":
+    if result.explanation_source == "llm" and not is_rate_limited:
         _EXPLAIN_CACHE[cache_key] = result
 
     return result
+
+
+# ==========================================
+# Canonical Versioned Evidence Endpoints (v1.0)
+# ==========================================
+
+@router.post("/evidence/game", response_model=ExplanationResponseSchema)
+def analyze_game_evidence(evidence: AnalysisEvidenceSchema) -> ExplanationResponseSchema:
+    """Analyzes a complete game using structured client engine evidence report."""
+    if not evidence.moves:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Evidence must contain at least one move.",
+        )
+
+    # 1. Opening book detection
+    book_hits: Dict[int, OpeningBookEntry] = {}
+    game_opening_name: Optional[str] = None
+    game_opening_eco: Optional[str] = None
+    consecutive_misses = 0
+
+    for idx, move in enumerate(evidence.moves):
+        entry = lookup_opening(move.fen_before)
+        if entry:
+            consecutive_misses = 0
+            book_hits[idx] = entry
+            if entry.name:
+                game_opening_name = entry.name
+            if entry.eco:
+                game_opening_eco = entry.eco
+        else:
+            consecutive_misses += 1
+            if consecutive_misses >= 3:
+                break
+
+    if evidence.game_metadata:
+        if not game_opening_name and evidence.game_metadata.get("opening_name"):
+            game_opening_name = evidence.game_metadata["opening_name"]
+        if not game_opening_eco and evidence.game_metadata.get("opening_eco"):
+            game_opening_eco = evidence.game_metadata["opening_eco"]
+
+    # 2. Sequential move analysis
+    analysis_items: List[MoveExplanationItemSchema] = []
+    moves_for_summary: List[MoveAnalysisSchema] = []
+
+    for i, m in enumerate(evidence.moves):
+        # Validate FEN & move with python-chess
+        try:
+            board_b = parse_fen(m.fen_before)
+        except ValueError as ve:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Invalid FEN before at move index {i}: {ve}",
+            ) from ve
+
+        try:
+            move_obj = chess.Move.from_uci(m.uci)
+            if move_obj not in board_b.legal_moves:
+                move_obj = board_b.parse_san(m.san)
+        except Exception:
+            try:
+                move_obj = board_b.parse_san(m.san)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Illegal move '{m.san}' at move index {i}: {exc}",
+                ) from exc
+
+        board_a = board_b.copy()
+        board_a.push(move_obj)
+        try:
+            expected_a = parse_fen(m.fen_after)
+            if board_a.epd() != expected_a.epd():
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"FEN after mismatch at move index {i}",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Invalid FEN after at move index {i}",
+            )
+
+        sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
+        sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
+
+        book_entry = book_hits.get(i)
+        is_book = False
+        op_name = None
+        book_moves: List[str] = []
+        if book_entry:
+            op_name = book_entry.name
+            book_moves = book_entry.moves
+            if m.san in book_entry.moves or m.uci in book_entry.moves:
+                is_book = True
+
+        is_recap = False
+        if i > 0:
+            try:
+                prev_m = evidence.moves[i - 1]
+                b_prev = parse_fen(prev_m.fen_before)
+                mv_prev = chess.Move.from_uci(prev_m.uci)
+                if b_prev.is_capture(mv_prev) and board_b.is_capture(move_obj):
+                    if mv_prev.to_square == move_obj.to_square:
+                        is_recap = True
+            except Exception:
+                is_recap = False
+
+        move_analysis = execute_move_analysis_pipeline(
+            fen_before=m.fen_before,
+            move_input=m.san,
+            use_llm=False,
+            sf_before=sf_before,
+            sf_after=sf_after,
+            analysis_stage=m.stage,
+            eval_source="client",
+            opening_name=op_name,
+            opening_book_hit=is_book,
+            book_moves=book_moves,
+            is_recapture=is_recap,
+        )
+        moves_for_summary.append(move_analysis)
+
+    # Post-pass for miss labels
+    apply_miss_labels(moves_for_summary)
+
+    for i, (m, res) in enumerate(zip(evidence.moves, moves_for_summary)):
+        best_uci = m.eval_before.best_move_uci or ""
+        if not best_uci and m.eval_before.pv:
+            best_uci = m.eval_before.pv[0]
+
+        item = MoveExplanationItemSchema(
+            index=m.index,
+            san=res.move_san,
+            uci=res.move_uci,
+            fen_before=m.fen_before,
+            fen_after=m.fen_after,
+            classification=res.classification,
+            classification_reason=res.best_move_explanation,
+            eval_before=res.eval_before,
+            eval_after=res.eval_after,
+            eval_delta=res.eval_delta,
+            ep_loss=res.ep_loss,
+            best_move=res.best_move,
+            best_move_uci=best_uci,
+            continuation_san=res.continuation_san,
+            position_delta=res.position_delta,
+            concepts_matched=res.concepts_matched,
+            reasoning_chain=res.reasoning_chain,
+            explanation=res.explanation,
+            lesson=res.lesson,
+            explanation_source=res.explanation_source,
+            rate_limited=res.rate_limited,
+        )
+        analysis_items.append(item)
+
+    summary = generate_game_summary(
+        moves_for_summary,
+        opening_name=game_opening_name,
+        opening_eco=game_opening_eco,
+    )
+
+    return ExplanationResponseSchema(
+        schema_version="1.0",
+        game_id=uuid.uuid4().hex[:8],
+        summary=summary,
+        moves=analysis_items,
+        opening_name=game_opening_name,
+        opening_eco=game_opening_eco,
+    )
+
+
+@router.post("/evidence/move", response_model=MoveExplanationItemSchema)
+def analyze_move_evidence(request: MoveAnalysisEvidenceRequest) -> MoveExplanationItemSchema:
+    """Analyzes a single move from structured client evidence."""
+    m = request.move_evidence
+    try:
+        board_b = parse_fen(m.fen_before)
+        move_obj = chess.Move.from_uci(m.uci)
+        if move_obj not in board_b.legal_moves:
+            move_obj = board_b.parse_san(m.san)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Illegal move '{m.san}': {exc}",
+        ) from exc
+
+    board_a = board_b.copy()
+    board_a.push(move_obj)
+    sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
+    sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
+
+    book_entry = lookup_opening(m.fen_before)
+    is_book = False
+    op_name = None
+    book_moves: List[str] = []
+    if book_entry:
+        op_name = book_entry.name
+        book_moves = book_entry.moves
+        if m.san in book_entry.moves or m.uci in book_entry.moves:
+            is_book = True
+
+    res = execute_move_analysis_pipeline(
+        fen_before=m.fen_before,
+        move_input=m.san,
+        use_llm=request.use_llm,
+        api_key=request.api_key,
+        user_provider=request.user_provider,
+        sf_before=sf_before,
+        sf_after=sf_after,
+        analysis_stage=m.stage,
+        eval_source="client",
+        opening_name=op_name,
+        opening_book_hit=is_book,
+        book_moves=book_moves,
+    )
+
+    best_uci = m.eval_before.best_move_uci or (m.eval_before.pv[0] if m.eval_before.pv else "")
+
+    return MoveExplanationItemSchema(
+        index=m.index,
+        san=res.move_san,
+        uci=res.move_uci,
+        fen_before=m.fen_before,
+        fen_after=m.fen_after,
+        classification=res.classification,
+        classification_reason=res.best_move_explanation,
+        eval_before=res.eval_before,
+        eval_after=res.eval_after,
+        eval_delta=res.eval_delta,
+        ep_loss=res.ep_loss,
+        best_move=res.best_move,
+        best_move_uci=best_uci,
+        continuation_san=res.continuation_san,
+        position_delta=res.position_delta,
+        concepts_matched=res.concepts_matched,
+        reasoning_chain=res.reasoning_chain,
+        explanation=res.explanation,
+        lesson=res.lesson,
+        explanation_source=res.explanation_source,
+        rate_limited=res.rate_limited,
+    )
+
+
+@router.post("/evidence/explain", response_model=MoveExplanationItemSchema)
+def explain_move_evidence(request: ExplainEvidenceRequest, raw_req: Request) -> MoveExplanationItemSchema:
+    """Produces contextual coaching for a move, falling back gracefully to deterministic templates on rate limit or LLM failure."""
+    m = request.move_evidence
+    client_ip = (
+        raw_req.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or (raw_req.client.host if raw_req.client else "unknown")
+    )
+
+    now = time.time()
+    hour_ago = now - 3600.0
+    history = [t for t in _EXPLAIN_RATE_LIMIT.get(client_ip, []) if t > hour_ago]
+    is_rate_limited = False
+    if len(history) >= EXPLAIN_MAX_PER_HOUR:
+        is_rate_limited = True
+    else:
+        history.append(now)
+        _EXPLAIN_RATE_LIMIT[client_ip] = history
+
+    try:
+        board_b = parse_fen(m.fen_before)
+        move_obj = chess.Move.from_uci(m.uci)
+        if move_obj not in board_b.legal_moves:
+            move_obj = board_b.parse_san(m.san)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Illegal move '{m.san}': {exc}",
+        ) from exc
+
+    board_a = board_b.copy()
+    board_a.push(move_obj)
+    sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
+    sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
+
+    book_entry = lookup_opening(m.fen_before)
+    is_book = False
+    op_name = None
+    book_moves: List[str] = []
+    if book_entry:
+        op_name = book_entry.name
+        book_moves = book_entry.moves
+        if m.san in book_entry.moves or m.uci in book_entry.moves:
+            is_book = True
+
+    best_uci = m.eval_before.best_move_uci or (m.eval_before.pv[0] if m.eval_before.pv else "")
+
+    cache_key = (
+        m.fen_before,
+        m.san,
+        sf_before.eval,
+        sf_after.eval,
+        sf_before.best_move,
+        tuple(sf_before.pv),
+        request.classification_override,
+    )
+
+    if not is_rate_limited and cache_key in _EXPLAIN_CACHE:
+        cached_res = _EXPLAIN_CACHE[cache_key]
+        return MoveExplanationItemSchema(
+            index=m.index,
+            san=cached_res.move_san,
+            uci=cached_res.move_uci,
+            fen_before=m.fen_before,
+            fen_after=m.fen_after,
+            classification=cached_res.classification,
+            classification_reason=cached_res.best_move_explanation,
+            eval_before=cached_res.eval_before,
+            eval_after=cached_res.eval_after,
+            eval_delta=cached_res.eval_delta,
+            ep_loss=cached_res.ep_loss,
+            best_move=cached_res.best_move,
+            best_move_uci=best_uci,
+            continuation_san=cached_res.continuation_san,
+            position_delta=cached_res.position_delta,
+            concepts_matched=cached_res.concepts_matched,
+            reasoning_chain=cached_res.reasoning_chain,
+            explanation=cached_res.explanation,
+            lesson=cached_res.lesson,
+            explanation_source=cached_res.explanation_source,
+            rate_limited=False,
+        )
+
+    res = execute_move_analysis_pipeline(
+        fen_before=m.fen_before,
+        move_input=m.san,
+        use_llm=not is_rate_limited,
+        api_key=request.api_key,
+        user_provider=request.user_provider,
+        sf_before=sf_before,
+        sf_after=sf_after,
+        analysis_stage=m.stage,
+        eval_source="client",
+        opening_name=op_name,
+        opening_book_hit=is_book,
+        book_moves=book_moves,
+        llm_for_book=True,
+        classification_override=request.classification_override,
+        rate_limited=is_rate_limited,
+    )
+
+    if res.explanation_source == "llm" and not is_rate_limited:
+        _EXPLAIN_CACHE[cache_key] = res
+
+    return MoveExplanationItemSchema(
+        index=m.index,
+        san=res.move_san,
+        uci=res.move_uci,
+        fen_before=m.fen_before,
+        fen_after=m.fen_after,
+        classification=res.classification,
+        classification_reason=res.best_move_explanation,
+        eval_before=res.eval_before,
+        eval_after=res.eval_after,
+        eval_delta=res.eval_delta,
+        ep_loss=res.ep_loss,
+        best_move=res.best_move,
+        best_move_uci=best_uci,
+        continuation_san=res.continuation_san,
+        position_delta=res.position_delta,
+        concepts_matched=res.concepts_matched,
+        reasoning_chain=res.reasoning_chain,
+        explanation=res.explanation,
+        lesson=res.lesson,
+        explanation_source=res.explanation_source,
+        rate_limited=is_rate_limited,
+    )

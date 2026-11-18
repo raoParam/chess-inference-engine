@@ -3,7 +3,13 @@
  */
 
 import type { EngineEval } from "@/lib/engine/stockfishEngine";
-import type { PositionEval } from "@/lib/engine/gameAnalysis";
+import { type PositionEval, buildAnalysisEvidence } from "@/lib/engine/gameAnalysis";
+import type {
+  AnalysisEvidence,
+  ExplanationResponse,
+  MoveEvidence,
+  MoveExplanationItem,
+} from "@/lib/types/evidence";
 
 export interface PositionDelta {
   move_uci: string;
@@ -54,6 +60,9 @@ export interface ConceptMatch {
 export interface MoveAnalysis {
   move_san: string;
   move_uci: string;
+  san?: string;
+  uci?: string;
+  best_move_uci?: string;
   classification: "BRILLIANT" | "GREAT" | "BEST" | "EXCELLENT" | "GOOD" | "BOOK" | "INACCURACY" | "MISS" | "MISTAKE" | "BLUNDER" | string;
   eval_before: number;
   eval_after: number;
@@ -88,6 +97,20 @@ export interface GameAnalysisResponse {
   game_id: string;
   moves: MoveAnalysis[];
   summary: GameAnalysisSummary;
+}
+
+export function normalizeMoveAnalysis(move: MoveAnalysis | (MoveAnalysis & { san?: string; uci?: string })): MoveAnalysis {
+  const source = move as MoveAnalysis & {
+    san?: string;
+    uci?: string;
+    best_move_uci?: string;
+  };
+  return {
+    ...source,
+    move_san: source.move_san || source.san || "",
+    move_uci: source.move_uci || source.uci || "",
+    best_move: source.best_move || source.best_move_uci || "",
+  };
 }
 
 export type StreamEvent =
@@ -187,28 +210,22 @@ export function toClientPosition(e: EngineEval, stage: 1 | 2) {
   };
 }
 
-export async function analyzeGameWithEvals(
-  pgn: string,
-  positionsOrLevel: PositionEval[] | string,
-  maybePositions?: PositionEval[]
-): Promise<GameAnalysisResponse> {
-  const positions = Array.isArray(positionsOrLevel) ? positionsOrLevel : (maybePositions || []);
+export async function analyzeEvidenceGame(
+  evidence: AnalysisEvidence
+): Promise<ExplanationResponse> {
   const res = await requestWithRetry(
-    "/analyze/game/evals",
+    "/analyze/evidence/game",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pgn,
-        positions: positions.map((p) => toClientPosition(p, p.stage)),
-      }),
+      body: JSON.stringify(evidence),
     },
     1,
     30000
   );
 
   if (!res.ok) {
-    let detail = "Failed to analyze game with evals";
+    let detail = "Failed to analyze game evidence";
     try {
       const data = await res.json();
       detail = data.detail || detail;
@@ -217,6 +234,122 @@ export async function analyzeGameWithEvals(
   }
 
   return res.json();
+}
+
+export async function analyzeEvidenceMove(
+  evidence: MoveEvidence,
+  playerLevel: string = "intermediate",
+  useLlm: boolean = false,
+  apiKey?: string,
+  userProvider: string = "gemini"
+): Promise<MoveExplanationItem> {
+  const res = await requestWithRetry(
+    "/analyze/evidence/move",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        schema_version: "1.0",
+        move_evidence: evidence,
+        player_level: playerLevel,
+        use_llm: useLlm,
+        api_key: apiKey,
+        user_provider: userProvider,
+      }),
+    },
+    0,
+    30000
+  );
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(errorData.detail || "Failed to analyze move evidence");
+  }
+
+  return res.json();
+}
+
+export async function explainEvidenceMove(
+  evidence: MoveEvidence,
+  playerLevel: string = "intermediate",
+  apiKey?: string,
+  userProvider: string = "gemini",
+  signal?: AbortSignal
+): Promise<MoveExplanationItem> {
+  const res = await requestWithRetry(
+    "/analyze/evidence/explain",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        schema_version: "1.0",
+        move_evidence: evidence,
+        player_level: playerLevel,
+        api_key: apiKey,
+        user_provider: userProvider,
+      }),
+    },
+    0,
+    30000
+  );
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(errorData.detail || "Failed to explain move evidence");
+  }
+
+  return res.json();
+}
+
+export async function analyzeGameWithEvals(
+  pgn: string,
+  positionsOrLevel: PositionEval[] | string,
+  maybePositions?: PositionEval[]
+): Promise<GameAnalysisResponse> {
+  const positions = Array.isArray(positionsOrLevel) ? positionsOrLevel : (maybePositions || []);
+
+  // Prefer canonical versioned evidence pipeline
+  try {
+    const evidence = buildAnalysisEvidence(pgn, positions);
+    const result = await analyzeEvidenceGame(evidence);
+    const normalized = result as unknown as ExplanationResponse;
+    return {
+      game_id: normalized.game_id,
+      summary: normalized.summary as unknown as GameAnalysisSummary,
+      moves: normalized.moves.map((move) => normalizeMoveAnalysis(move as unknown as MoveAnalysis)),
+    };
+  } catch {
+    // Seamless fallback to legacy /analyze/game/evals adapter
+    const res = await requestWithRetry(
+      "/analyze/game/evals",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pgn,
+          positions: positions.map((p) => toClientPosition(p, p.stage)),
+        }),
+      },
+      1,
+      30000
+    );
+
+    if (!res.ok) {
+      let detail = "Failed to analyze game with evals";
+      try {
+        const data = await res.json();
+        detail = data.detail || detail;
+      } catch {}
+      throw new Error(detail);
+    }
+
+    const fallback = await res.json();
+    return {
+      ...fallback,
+      moves: (fallback.moves || []).map((move: MoveAnalysis) => normalizeMoveAnalysis(move)),
+    };
+  }
 }
 
 export async function analyzeMove(
@@ -317,29 +450,14 @@ export async function streamGame(
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
-  const res = await fetch(`${getApiBaseUrl()}/analyze/game/stream`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pgn }),
-    signal,
-  });
-  if (!res.ok || !res.body) throw new Error("Stream failed to start");
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const parts = buf.split("\n\n");
-    buf = parts.pop() ?? "";
-    for (const part of parts) {
-      const line = part.trim();
-      if (!line.startsWith("data:")) continue;
-      try {
-        onEvent(JSON.parse(line.slice(5).trim()));
-      } catch {}
-    }
+  // Safe client adapter for backward compatibility with streaming consumers
+  try {
+    const res = await analyzeGame(pgn);
+    if (signal?.aborted) return;
+    onEvent({ type: "done", moves: res.moves, summary: res.summary });
+  } catch (err: unknown) {
+    if (signal?.aborted) return;
+    onEvent({ type: "error", message: err instanceof Error ? err.message : "Analysis failed" });
   }
 }
 
@@ -450,5 +568,3 @@ export async function analyzeGame(
 
   return res.json();
 }
-
-

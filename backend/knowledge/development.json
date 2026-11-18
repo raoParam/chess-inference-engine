@@ -167,5 +167,61 @@
       "advanced": "Castling harmonizes the heavy artillery and completes the initial opening phase."
     },
     "lesson": "Castle early to protect your king and connect your rooks across the back rank."
+  },
+  {
+    "id": "isolated_pawn",
+    "category": "development",
+    "name": "Isolated Pawn",
+    "conditions": {
+      "required": [
+        "new_isolated_pawns > 0"
+      ],
+      "supporting": [
+        "mobility_delta < 0"
+      ],
+      "disqualifiers": [
+        "material_delta > 0"
+      ]
+    },
+    "confidence_rules": {
+      "high": "all required + at least 1 supporting + no disqualifiers",
+      "medium": "all required + no disqualifiers",
+      "low": "required met but disqualifiers present"
+    },
+    "importance": "medium",
+    "templates": {
+      "beginner": "This move leaves you with an isolated pawn that cannot be protected by other pawns.",
+      "intermediate": "Isolated pawn created: this pawn lacks pawn support and will require piece defense.",
+      "advanced": "Structural concession: the isolated pawn yields a chronic static weakness that opponent pieces can target."
+    },
+    "lesson": "Be cautious when accepting isolated pawns unless you get open files and active piece play in return."
+  },
+  {
+    "id": "weakened_king_shelter",
+    "category": "development",
+    "name": "Weakened King Shelter",
+    "conditions": {
+      "required": [
+        "king_safety_delta < 0"
+      ],
+      "supporting": [
+        "is_castling == false"
+      ],
+      "disqualifiers": [
+        "material_delta > 0"
+      ]
+    },
+    "confidence_rules": {
+      "high": "all required + at least 1 supporting + no disqualifiers",
+      "medium": "all required + no disqualifiers",
+      "low": "required met but disqualifiers present"
+    },
+    "importance": "high",
+    "templates": {
+      "beginner": "Moving pawns near your king leaves your king exposed to attack.",
+      "intermediate": "Your king's protective shield was weakened, giving the opponent attacking avenues.",
+      "advanced": "Compromising king shelter without dynamic compensation invites pawn storms and direct attacking lines."
+    },
+    "lesson": "Keep the pawn shield in front of your castled king intact unless advancing with concrete tactical justification."
   }
 ]

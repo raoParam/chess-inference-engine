@@ -17,9 +17,9 @@ interface SettingsSheetProps {
 export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element | null {
   if (!p.open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-end lg:items-center justify-center bg-black/60" onClick={p.onClose}>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 [padding-top:calc(1rem+env(safe-area-inset-top))] [padding-bottom:calc(1rem+env(safe-area-inset-bottom))]" onClick={p.onClose}>
       <div
-        className="w-full max-w-md bg-[#262522] border border-[#363430] rounded-t-2xl lg:rounded-2xl p-4 flex flex-col gap-4"
+        className="w-full max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto bg-[#262522] border border-[#363430] rounded-2xl p-4 [padding-bottom:calc(1rem+env(safe-area-inset-bottom))] flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

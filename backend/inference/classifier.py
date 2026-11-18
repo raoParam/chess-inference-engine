@@ -116,6 +116,8 @@ def is_minor_or_major_sacrifice(
 
                 # Check 3: Another friendly minor/major piece left undefended on the board
                 for sq, p in b_after.piece_map().items():
+                    if sq == move_obj.to_square:
+                        continue
                     if p.color == mover and p.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
                         legal_opp_caps = [m for m in b_after.legal_moves if m.to_square == sq]
                         if not legal_opp_caps:
@@ -390,6 +392,10 @@ def get_best_move_explanation(
             "connecting_rooks": "It completes castling, secures the king, and coordinates the rooks.",
             "premature_queen_movement": "It develops minor pieces first before committing heavy pieces.",
             "repeated_piece_movement": "It mobilizes fresh pieces instead of making redundant moves.",
+            "skewer": "It executes a tactical skewer, attacking two aligned enemy pieces.",
+            "passed_pawn": "It creates and advances a passed pawn toward promotion.",
+            "isolated_pawn": "It avoids isolated pawn weaknesses and preserves structure.",
+            "weakened_king_shelter": "It safeguards the king's pawn shelter against enemy threats.",
         }
 
         if cid in concept_reasons:

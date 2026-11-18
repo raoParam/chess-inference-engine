@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 import { MoveAnalysis } from "../lib/api";
-import { getBadgeColor } from "./MoveList";
+import { getBadgeColor } from "@/lib/constants/chessTokens";
 
 interface MoveStripProps {
   moves: MoveAnalysis[];
@@ -51,7 +51,7 @@ export default function MoveStrip({
         {moves.map((m, i) => {
           const badge = getBadgeColor(m.classification);
           return (
-            <React.Fragment key={`${m.move_san}-${i}`}>
+            <React.Fragment key={`${m.move_san || m.move_uci || i}-${i}`}>
               {i % 2 === 0 && <span className="shrink-0 pl-1 text-[11px] text-[#797774]">{i / 2 + 1}.</span>}
               <button
                 ref={(el) => {
@@ -62,7 +62,7 @@ export default function MoveStrip({
                   i === selectedMoveIndex ? "bg-[#3d3a36] text-white shadow-sm ring-1 ring-[#81b64c]/40 font-bold" : "text-[#c3c1be] hover:bg-[#262522] hover:text-white"
                 }`}
               >
-                {m.move_san}
+                {m.move_san || m.move_uci || ""}
                 <span className={`rounded px-1 text-[9px] ${badge.bg}`}>{badge.label}</span>
               </button>
             </React.Fragment>

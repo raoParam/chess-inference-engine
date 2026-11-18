@@ -11,6 +11,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.explanation.level_adapter import adapt_lesson
+from backend.explanation.refutation import continuation_facts, refutation_facts
 from backend.inference.classifier import get_best_move_explanation
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
 
@@ -85,6 +86,8 @@ def generate_explanation(
     eval_delta: float,
     stockfish_before: Optional[StockfishResult] = None,
     player_level: Optional[str] = None,
+    fen_before: Optional[str] = None,
+    cause_facts: Optional[Tuple[List[str], List[str]]] = None,
 ) -> Tuple[str, str]:
     """Generates a deterministic coaching explanation and actionable lesson.
 
@@ -95,6 +98,9 @@ def generate_explanation(
         classification: Move classification label (e.g. 'BLUNDER', 'BEST').
         eval_delta: Evaluation change in pawns.
         stockfish_before: Optional StockfishResult before the move.
+        player_level: Coaching tier ('beginner', 'intermediate', 'advanced').
+        fen_before: Optional FEN string prior to the move.
+        cause_facts: Optional verified refutation and best move facts.
 
     Outputs:
         Tuple of (explanation_text, lesson_text).
@@ -141,11 +147,13 @@ def generate_explanation(
         "premature_queen_movement",
         "repeated_piece_movement",
         "failure_to_develop",
+        "isolated_pawn",
+        "weakened_king_shelter",
     }
 
     # Select concept and lesson aligned with classification
-    is_suboptimal = classification.upper() in ("BLUNDER", "MISTAKE", "INACCURACY")
-    
+    is_suboptimal = classification.upper() in ("BLUNDER", "MISTAKE", "INACCURACY", "MISS")
+
     if is_suboptimal:
         # Prioritize negative diagnostic concepts
         neg_candidates = [c for c in concepts if c.concept_id in NEGATIVE_CONCEPTS]
@@ -169,6 +177,25 @@ def generate_explanation(
     import re
     explanation = re.sub(r"\s*(?:Better was|Preferred was|Safer was|The engine recommends)\s+[^\.\n]+\.?", "", explanation, flags=re.IGNORECASE).strip()
 
+    # Causal refutation: explain what opponent can do next
+    if is_suboptimal:
+        if cause_facts is None and fen_before and stockfish.pv:
+            cause_facts = refutation_facts(fen_before, delta.move_uci, stockfish.pv, stockfish_before.pv if stockfish_before else [])
+        if cause_facts and cause_facts[0]:
+            ref_parts = [cause_facts[0][0]]
+            if len(cause_facts[0]) > 1:
+                second = cause_facts[0][1]
+                if "wins material" in second or "forced checkmate" in second:
+                    ref_parts.append(second)
+            ref_text = " ".join(ref_parts).strip()
+            if ref_text and ref_text.lower() not in explanation.lower():
+                explanation = f"{explanation.rstrip('.')} {ref_text.rstrip('.')}."
+    elif classification.upper() in ("BRILLIANT", "GREAT", "BEST", "EXCELLENT"):
+        if fen_before and stockfish.pv:
+            c_facts = continuation_facts(fen_before, delta.move_uci, stockfish.pv)
+            if c_facts and c_facts[0].lower() not in explanation.lower():
+                explanation = f"{explanation.rstrip('.')} {c_facts[0].rstrip('.')}."
+
     # For inaccurate, mistaken, or blundering moves, append the concrete alternative without contradiction
     played_san = delta.move_san.strip().lower() if delta.move_san else ""
     played_uci = delta.move_uci.strip().lower() if delta.move_uci else ""
@@ -186,6 +213,9 @@ def generate_explanation(
             if not why_clean.endswith("."):
                 why_clean += "."
             explanation = f"{explanation.rstrip('.')} Instead, {best_move_clean} was stronger because {why_clean}"
+
+    lesson = adapt_lesson(raw_lesson, level)
+    return explanation, lesson
 
     lesson = adapt_lesson(raw_lesson, level)
     return explanation, lesson

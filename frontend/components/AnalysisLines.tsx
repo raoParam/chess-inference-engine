@@ -16,7 +16,11 @@ const HIDE_SCROLL = "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 export default function AnalysisLines(p: Props): React.JSX.Element {
   const rows = useMemo(
-    () => p.lines.map((l) => ({ key: l.multipv, ev: formatEval(l), san: uciLineToSan(p.fen, l.pv, 10) })),
+    () => p.lines.map((l) => ({
+      key: l.multipv,
+      ev: formatEval(l),
+      san: l.sans?.length ? l.sans.join(" ") : uciLineToSan(p.fen, l.pv, 10),
+    })),
     [p.lines, p.fen]
   );
   return (

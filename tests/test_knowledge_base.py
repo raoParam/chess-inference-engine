@@ -32,6 +32,7 @@ ALLOWED_FIELDS: Set[str] = {
     "pins_created",
     "forks_created",
     "discoveries_created",
+    "skewers_created",
     "checks_available",
     "moved_piece_attacked",
     "moved_piece_attacker_value",
@@ -41,6 +42,7 @@ ALLOWED_FIELDS: Set[str] = {
     "new_doubled_pawns",
     "new_passed_pawns",
     "is_check",
+    "is_checkmate",
     "is_castling",
     "is_en_passant",
     "is_promotion",
@@ -121,8 +123,12 @@ class TestKnowledgeBase(unittest.TestCase):
         )
 
         right_val = match.group(3).strip()
-        # If right side is another field name (letters and underscores only, not numbers/bools/None)
-        if re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", right_val) and right_val not in ["true", "false", "None", "queen", "king", "rook", "bishop", "knight", "pawn"]:
+        # If right side is another field name (letters and underscores only, not numbers/bools/None/piece/square)
+        if (
+            re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", right_val)
+            and right_val not in ["true", "false", "None", "queen", "king", "rook", "bishop", "knight", "pawn"]
+            and not re.match(r"^[a-h][1-8]$", right_val)
+        ):
             self.assertIn(
                 right_val,
                 ALLOWED_FIELDS,

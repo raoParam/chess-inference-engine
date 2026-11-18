@@ -1,5 +1,11 @@
 import { Chess } from "chess.js";
 import { EngineEval, StockfishEngine } from "./stockfishEngine";
+import type {
+  AnalysisEvidence,
+  MoveEvidence,
+  PositionEvalEvidence,
+  EngineCandidateLine,
+} from "@/lib/types/evidence";
 
 export interface PositionEval extends EngineEval {
   stage: 1 | 2;
@@ -110,4 +116,84 @@ export async function scanGame(
     onProgress({ phase: 2, done, total: todo.length }, evals);
   }
   return evals as PositionEval[];
+}
+
+export function toPositionEvalEvidence(e: PositionEval): PositionEvalEvidence {
+  const alt_lines: EngineCandidateLine[] = (e.lines || []).slice(1).map((l) => ({
+    multipv: l.multipv,
+    depth: l.depth,
+    score_cp: l.cp,
+    mate_in: l.mate,
+    best_move_uci: l.pv[0] || "",
+    pv: l.pv.slice(0, 20),
+  }));
+
+  return {
+    score_cp: e.cp,
+    mate_in: e.mate,
+    depth: e.depth,
+    best_move_uci: e.bestMove || (e.pv[0] || ""),
+    pv: (e.pv || []).slice(0, 20),
+    alt_lines,
+  };
+}
+
+export function buildAnalysisEvidence(
+  pgn: string,
+  evals: PositionEval[],
+  totalTimeMs: number = 0
+): AnalysisEvidence {
+  const parsed = parsePgn(pgn);
+  const moves: MoveEvidence[] = [];
+
+  const headers = new Chess();
+  try {
+    headers.loadPgn(pgn);
+  } catch {}
+  const meta = headers.getHeaders();
+
+  for (let i = 0; i < parsed.sans.length; i++) {
+    const fenBefore = parsed.fens[i];
+    const fenAfter = parsed.fens[i + 1];
+    const evalBefore = evals[i]
+      ? toPositionEvalEvidence(evals[i])
+      : { depth: 0, best_move_uci: "", pv: [] };
+    const evalAfter = evals[i + 1]
+      ? toPositionEvalEvidence(evals[i + 1])
+      : { depth: 0, best_move_uci: "", pv: [] };
+    const stage = (evals[i]?.stage === 2 && evals[i + 1]?.stage === 2) ? 2 : 1;
+
+    moves.push({
+      index: i,
+      turn: (i % 2 === 0) ? "w" : "b",
+      san: parsed.sans[i],
+      uci: parsed.ucis[i],
+      fen_before: fenBefore,
+      fen_after: fenAfter,
+      eval_before: evalBefore,
+      eval_after: evalAfter,
+      stage,
+      time_spent_ms: (evals[i]?.ms || 0) + (evals[i + 1]?.ms || 0),
+    });
+  }
+
+  return {
+    schema_version: "1.0",
+    client_engine: {
+      name: "Stockfish 19 Lite",
+      version: "19.0.0",
+      build: "wasm-single-threaded",
+      hash_mb: 16,
+      total_time_ms: totalTimeMs,
+    },
+    game_metadata: {
+      event: meta.Event || undefined,
+      site: meta.Site || undefined,
+      date: meta.Date || undefined,
+      white: meta.White || undefined,
+      black: meta.Black || undefined,
+      result: meta.Result || undefined,
+    },
+    moves,
+  };
 }

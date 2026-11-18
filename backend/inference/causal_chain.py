@@ -5,8 +5,9 @@ Responsibility: Transforms objective position delta observations, matched concep
 and evaluation shifts into a sequential, causal chain of human-readable reasoning steps.
 """
 
-from typing import List
+from typing import List, Optional, Tuple
 
+from backend.explanation.refutation import continuation_facts, refutation_facts
 from backend.models import ConceptMatch, PositionDelta, StockfishResult
 
 
@@ -29,6 +30,8 @@ def build_reasoning_chain(
     stockfish_before: StockfishResult,
     stockfish_after: StockfishResult,
     eval_delta: float,
+    fen_before: Optional[str] = None,
+    cause_facts: Optional[Tuple[List[str], List[str]]] = None,
 ) -> List[str]:
     """Builds an ordered list of human-readable causal reasoning steps.
 
@@ -38,12 +41,16 @@ def build_reasoning_chain(
         classification: Move classification string (e.g. 'BLUNDER', 'BEST').
         stockfish_before: Stockfish metrics prior to move.
         stockfish_after: Stockfish metrics after move.
+        eval_delta: Evaluation change in pawns.
+        fen_before: Optional FEN string prior to the move.
+        cause_facts: Optional verified refutation and best move facts.
 
     Outputs:
         List[str]: Ordered causal reasoning steps (capped at 10 items).
 
     Design rules:
         - Plain English, one sentence per step.
+        - Articulates what changed, why the move worked or failed, and what opponent can do next.
         - Derived strictly from factual data without speculation.
         - Never mention centipawns; always format as pawns.
         - Never use raw UCI move strings in explanations.
@@ -72,24 +79,51 @@ def build_reasoning_chain(
         item = delta.pieces_losing_defenders[0]
         steps.append(f"This move left {item['piece']} on {item['square']} with fewer defenders")
 
-    # 6. Forks created
-    if delta.forks_created:
+    # 6. Tactical patterns created: Skewers, Forks, Pins
+    skewers = getattr(delta, "skewers_created", [])
+    if skewers:
+        steps.append(f"The {delta.piece_moved} skewers aligned enemy pieces")
+    elif delta.forks_created:
         steps.append(f"The {delta.piece_moved} now attacks multiple targets simultaneously")
-
-    # 7. Pins created
     if delta.pins_created:
         steps.append("A pin was created restricting enemy piece movement")
 
-    # 8. Check delivered
+    # 7. Check delivered
     if delta.is_check:
         steps.append("The move delivers check")
 
-    # 9. Evaluation Shift (always included)
-    steps.append(
+    # 8. Pawn structure impact
+    if delta.new_passed_pawns:
+        steps.append(f"Created a passed pawn on {delta.new_passed_pawns[0]}")
+    elif delta.new_isolated_pawns:
+        steps.append(f"Leaves an isolated pawn on {delta.new_isolated_pawns[0]}")
+
+    # 9. Opponent's refutation / What opponent can do next
+    is_suboptimal = classification.upper() in ("BLUNDER", "MISTAKE", "INACCURACY", "MISS")
+    if is_suboptimal:
+        if cause_facts is None and fen_before and stockfish_after.pv:
+            cause_facts = refutation_facts(fen_before, delta.move_uci, stockfish_after.pv, stockfish_before.pv)
+        if cause_facts and cause_facts[0]:
+            # Add up to 2 key refutation facts
+            for ref_fact in cause_facts[0][:2]:
+                steps.append(ref_fact)
+    elif classification.upper() in ("BRILLIANT", "GREAT", "BEST", "EXCELLENT"):
+        if fen_before and stockfish_after.pv:
+            c_facts = continuation_facts(fen_before, delta.move_uci, stockfish_after.pv)
+            if c_facts:
+                steps.append(c_facts[0])
+
+    # Truncate intermediate observations to 8 steps to ensure evaluation and classification fit in <= 10 steps
+    final_steps = steps[:8]
+
+    # Evaluation Shift (always included)
+    final_steps.append(
         f"Evaluation: {stockfish_before.eval:+.1f} → {stockfish_after.eval:+.1f} ({eval_delta:+.1f} pawns)"
     )
 
-    # 10. Classification Result (always included)
-    steps.append(f"Classification: {classification}")
+    # Classification Result (always included)
+    final_steps.append(f"Classification: {classification}")
+
+    return final_steps
 
     return steps[:10]

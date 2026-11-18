@@ -2,8 +2,8 @@
 
 import React from "react";
 import { MoveAnalysis } from "../lib/api";
-import { getBadgeColor } from "./MoveList";
 import { formatPawns } from "@/lib/engine/format";
+import { CLASSIFICATION_CONFIG, getBadgeColor } from "@/lib/constants/chessTokens";
 
 interface ExplanationPanelProps {
   analysis: MoveAnalysis | null;
@@ -15,32 +15,6 @@ interface ExplanationPanelProps {
   gameResult?: string;
   liveMate?: number | null;
 }
-
-const TITLE: Record<string, string> = {
-  BRILLIANT: "is brilliant",
-  GREAT: "is a great move",
-  BEST: "is the best move",
-  EXCELLENT: "is excellent",
-  GOOD: "is a good move",
-  BOOK: "is a book move",
-  INACCURACY: "is an inaccuracy",
-  MISS: "is a miss",
-  MISTAKE: "is a mistake",
-  BLUNDER: "is a blunder",
-};
-
-const TITLE_COLOR: Record<string, string> = {
-  BRILLIANT: "text-[#26c2a3]",
-  GREAT: "text-[#5c8bb0]",
-  BEST: "text-[#81b64c]",
-  EXCELLENT: "text-[#81b64c]",
-  GOOD: "text-[#95bb4a]",
-  BOOK: "text-[#c9a46c]",
-  INACCURACY: "text-[#f5ba31]",
-  MISS: "text-[#ff7769]",
-  MISTAKE: "text-[#e6912c]",
-  BLUNDER: "text-[#fa412d]",
-};
 
 export default function ExplanationPanel({
   analysis,
@@ -70,26 +44,34 @@ export default function ExplanationPanel({
   }
 
   const badge = getBadgeColor(analysis.classification);
-  const cls = analysis.classification.toUpperCase();
-  const isLlm = analysis.explanation_source === "llm";
-  const isFailed = explainState === "failed";
-  const hasExplanation = isLlm || isFailed;
+  const cls = analysis.classification ? analysis.classification.toUpperCase() : "GOOD";
   const isLoading = aiWaiting || explainState === "loading";
+  const isFailed = explainState === "failed";
+  const isDone = explainState === "done" || analysis.explanation_source === "llm";
+  const hasExplanation = isDone && Boolean(analysis.explanation);
 
   return (
     <div className="h-full w-full flex items-center gap-2.5">
       {/* Explanation Box (Card) */}
       <div className="flex-1 min-w-0 h-full bg-[#262522] border border-[#363430] rounded-xl p-2.5 flex flex-col overflow-hidden text-[#e0deda]">
-        {hasExplanation ? (
-          // After explanation comes: Move header at top, explanation scrollable below
+        {isLoading ? (
+          // 1. While analyzing / waiting for response: Spinner inside explanation box
+          <div className="h-full flex flex-col items-center justify-center gap-2 animate-in fade-in duration-150">
+            <span className="h-7 w-7 rounded-full border-[2.5px] border-[#81b64c] border-t-transparent animate-spin shrink-0" />
+            <span className="text-[11px] font-semibold text-[#a8a6a2] tracking-wide animate-pulse">
+              Coach is analyzing...
+            </span>
+          </div>
+        ) : hasExplanation ? (
+          // 2. When explanation has arrived: Header at top, explanation scrollable below
           <div className="flex flex-col h-full animate-in fade-in duration-200">
             <div className="flex items-center justify-between gap-1.5 shrink-0 pb-1 border-b border-[#363430]/40">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className={`shrink-0 text-[10px] font-extrabold px-1.5 py-0.5 rounded ${badge.bg}`}>
                   {badge.label}
                 </span>
-                <span className={`text-[length:clamp(12px,1.7dvh,14px)] font-bold truncate ${TITLE_COLOR[cls] ?? "text-white"}`}>
-                  {analysis.move_san} {TITLE[cls] ?? ""}
+                <span className={`text-[length:clamp(12px,1.7dvh,14px)] font-bold truncate ${CLASSIFICATION_CONFIG[cls]?.titleColor ?? "text-white"}`}>
+                  {analysis.move_san} {CLASSIFICATION_CONFIG[cls]?.title ?? ""}
                 </span>
               </div>
               <span className="font-mono text-[11px] bg-[#1b1a17] border border-[#363430] rounded px-1.5 py-0.5 text-white shrink-0">
@@ -97,24 +79,25 @@ export default function ExplanationPanel({
               </span>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto text-[length:clamp(12px,1.6dvh,14px)] leading-snug text-[#f1f1f1] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-1 pr-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto text-[length:clamp(12px,1.6dvh,14px)] leading-snug text-[#f1f1f1] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-1.5 pr-0.5">
               <p>{analysis.explanation}</p>
             </div>
           </div>
-        ) : isLoading ? (
-          // While analyzing: Rolling spinner in explanation box
-          <div className="h-full flex items-center justify-center">
-            <span className="h-7 w-7 rounded-full border-[2.5px] border-[#81b64c] border-t-transparent animate-spin shrink-0" />
+        ) : isFailed ? (
+          // 3. When explanation failed to generate
+          <div className="h-full flex flex-col items-center justify-center text-center gap-1 px-2 animate-in fade-in duration-150">
+            <span className="text-xs text-[#fa412d] font-semibold">Could not generate coaching explanation</span>
+            <span className="text-[11px] text-[#a8a6a2]">Click Retry to try again</span>
           </div>
         ) : (
-          // When explanation is not there: Move is best/good/bad at CENTER of the box
-          <div className="h-full flex flex-col items-center justify-center text-center gap-1.5 px-2">
+          // 4. Initial state before clicking explain: Move summary in center of box
+          <div className="h-full flex flex-col items-center justify-center text-center gap-1.5 px-2 animate-in fade-in duration-150">
             <div className="flex items-center justify-center gap-1.5 flex-wrap">
               <span className={`text-[11px] font-extrabold px-1.5 py-0.5 rounded ${badge.bg}`}>
                 {badge.label}
               </span>
-              <span className={`text-[length:clamp(14px,2dvh,16px)] font-bold ${TITLE_COLOR[cls] ?? "text-white"}`}>
-                {analysis.move_san} {TITLE[cls] ?? ""}
+              <span className={`text-[length:clamp(14px,2dvh,16px)] font-bold ${CLASSIFICATION_CONFIG[cls]?.titleColor ?? "text-white"}`}>
+                {analysis.move_san || "Move"} {CLASSIFICATION_CONFIG[cls]?.title ?? ""}
               </span>
               <span className="font-mono text-[11px] bg-[#1b1a17] border border-[#363430] rounded px-1.5 py-0.5 text-white/90">
                 {formatPawns(analysis.eval_after, fen, gameResult, liveMate, analysis.continuation)}
@@ -132,13 +115,25 @@ export default function ExplanationPanel({
           className="w-full aspect-square object-cover rounded-2xl shadow-md"
         />
         {isLoading ? (
-          <div className="h-5 flex items-center justify-center mt-0.5">
-            <span className="h-3.5 w-3.5 rounded-full border-2 border-[#81b64c] border-t-transparent animate-spin" />
-          </div>
-        ) : !hasExplanation && onExplain ? (
+          // Temporarily disable explain button when clicked once and response has not arrived
+          <button
+            disabled
+            className="text-[#727a6f] text-[11px] font-semibold tracking-wide py-0.5 opacity-50 cursor-not-allowed select-none flex items-center gap-1"
+            title="Analysis in progress"
+          >
+            <span>Thinking...</span>
+          </button>
+        ) : isFailed && onExplain ? (
           <button
             onClick={onExplain}
-            className="text-[#81b64c] hover:text-[#9fe258] text-[12px] font-black tracking-wide py-0.5 transition active:scale-95 leading-none"
+            className="text-[#fa412d] hover:text-[#ff6b5c] text-[12px] font-bold tracking-wide py-0.5 transition active:scale-95 leading-none cursor-pointer"
+          >
+            Retry
+          </button>
+        ) : !hasExplanation && onExplain && analysis.move_san ? (
+          <button
+            onClick={onExplain}
+            className="text-[#81b64c] hover:text-[#9fe258] text-[12px] font-black tracking-wide py-0.5 transition active:scale-95 leading-none cursor-pointer"
           >
             Explain
           </button>

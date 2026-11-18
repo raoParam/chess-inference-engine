@@ -2,39 +2,15 @@
 
 import React, { useEffect, useRef } from "react";
 import { MoveAnalysis } from "../lib/api";
+import { getBadgeColor } from "@/lib/constants/chessTokens";
+
+export { getBadgeColor };
 
 interface MoveListProps {
   moves: MoveAnalysis[];
   selectedMoveIndex: number;
   onSelectMove: (index: number) => void;
 }
-
-export const getBadgeColor = (classification?: string): { bg: string; text: string; label: string } => {
-  switch (classification?.toUpperCase()) {
-    case "BRILLIANT":
-      return { bg: "bg-[#1baca6] text-white", text: "text-[#1baca6]", label: "!!" };
-    case "GREAT":
-      return { bg: "bg-[#5c8bb0] text-white", text: "text-[#5c8bb0]", label: "!" };
-    case "BEST":
-      return { bg: "bg-[#81b64c] text-white", text: "text-[#81b64c]", label: "★" };
-    case "GOOD":
-      return { bg: "bg-[#81b64c]/70 text-white font-medium", text: "text-[#81b64c]", label: "✓" };
-    case "INACCURACY":
-      return { bg: "bg-[#f5ba31] text-[#161512] font-bold", text: "text-[#f5ba31]", label: "?!" };
-    case "MISTAKE":
-      return { bg: "bg-[#e6912c] text-white", text: "text-[#e6912c]", label: "?" };
-    case "BLUNDER":
-      return { bg: "bg-[#fa412d] text-white", text: "text-[#fa412d]", label: "??" };
-    case "BOOK":
-      return { bg: "bg-[#a88b58] text-white font-bold", text: "text-[#a88b58]", label: "📖" };
-    case "EXCELLENT":
-      return { bg: "bg-[#81b64c]/85 text-white", text: "text-[#81b64c]", label: "👍" };
-    case "MISS":
-      return { bg: "bg-[#ff7769] text-white", text: "text-[#ff7769]", label: "✕" };
-    default:
-      return { bg: "bg-[#363430] text-[#a8a6a2]", text: "text-[#797774]", label: "-" };
-  }
-};
 
 export default function MoveList({
   moves = [],
@@ -43,7 +19,7 @@ export default function MoveList({
 }: MoveListProps): React.JSX.Element {
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
 
-  // Auto-scroll active move into view
+  // Auto-scroll active move into view smoothly
   useEffect(() => {
     if (activeMoveRef.current) {
       activeMoveRef.current.scrollIntoView({
@@ -74,17 +50,19 @@ export default function MoveList({
   }
 
   return (
-    <div className="w-full bg-[#262522] border border-[#363430] rounded-xl p-3 flex-1 flex flex-col min-h-[220px] max-h-[300px] shadow-md">
+    <div className="w-full bg-[#262522] border border-[#363430] rounded-xl p-3 flex-1 flex flex-col min-h-[220px] max-h-[300px] shadow-md select-none">
       <div className="flex items-center justify-between pb-2 mb-1.5 border-b border-[#363430] px-1">
-        <h3 className="text-xs font-bold text-[#a8a6a2] uppercase tracking-wider">
-          Moves &amp; Quality
-        </h3>
+        <div className="flex items-center gap-3">
+          <h3 className="text-xs font-bold text-[#a8a6a2] uppercase tracking-wider">
+            Moves &amp; Quality
+          </h3>
+        </div>
         <span className="text-[11px] text-[#797774] font-mono font-semibold">
           {moves.length} {moves.length === 1 ? "half-move" : "half-moves"}
         </span>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-0.5 pr-1 font-mono text-xs">
+      <div className="flex-1 overflow-y-auto space-y-0.5 pr-1 font-mono text-xs [scrollbar-width:thin] scrollbar-thumb-[#363430]">
         {rows.length === 0 ? (
           <div className="text-[#797774] text-center py-8 text-xs italic">
             No moves loaded.
@@ -113,16 +91,17 @@ export default function MoveList({
                     <button
                       ref={isWhiteSelected ? activeMoveRef : null}
                       onClick={() => onSelectMove(row.whiteIndex!)}
-                      className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition ${
+                      aria-current={isWhiteSelected ? "step" : undefined}
+                      className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition cursor-pointer ${
                         isWhiteSelected
-                          ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm"
+                          ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm ring-1 ring-white/10"
                           : "hover:bg-[#312f2b] text-[#c3c1be] hover:text-white"
                       }`}
                     >
-                      <span className="font-semibold">{row.whiteMove.move_san}</span>
+                      <span className="font-semibold">{row.whiteMove.move_san || row.whiteMove.move_uci}</span>
                       {whiteBadge && (
                         <span
-                          className={`text-[9px] px-1 py-0.2 rounded font-bold tracking-tight ${whiteBadge.bg}`}
+                          className={`text-[9px] px-1.5 py-[2px] leading-none rounded font-extrabold tracking-tight ${whiteBadge.bg}`}
                           title={row.whiteMove.classification}
                         >
                           {whiteBadge.label}
@@ -138,16 +117,17 @@ export default function MoveList({
                     <button
                       ref={isBlackSelected ? activeMoveRef : null}
                       onClick={() => onSelectMove(row.blackIndex!)}
-                      className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition ${
+                      aria-current={isBlackSelected ? "step" : undefined}
+                      className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition cursor-pointer ${
                         isBlackSelected
-                          ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm"
+                          ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm ring-1 ring-white/10"
                           : "hover:bg-[#312f2b] text-[#c3c1be] hover:text-white"
                       }`}
                     >
-                      <span className="font-semibold">{row.blackMove.move_san}</span>
+                      <span className="font-semibold">{row.blackMove.move_san || row.blackMove.move_uci}</span>
                       {blackBadge && (
                         <span
-                          className={`text-[9px] px-1 py-0.2 rounded font-bold tracking-tight ${blackBadge.bg}`}
+                          className={`text-[9px] px-1.5 py-[2px] leading-none rounded font-extrabold tracking-tight ${blackBadge.bg}`}
                           title={row.blackMove.classification}
                         >
                           {blackBadge.label}

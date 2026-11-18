@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, Suspense, useEffect } from "react";
+import React, { useState, useMemo, useCallback, Suspense, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Chess, Square } from "chess.js";
+import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
 import EvalBar from "@/components/EvalBar";
 import AnalysisLines from "@/components/AnalysisLines";
@@ -12,11 +12,42 @@ import MoveList from "@/components/MoveList";
 import MoveStrip from "@/components/MoveStrip";
 import SettingsSheet from "@/components/SettingsSheet";
 import NavigationShell from "@/components/NavigationShell";
-import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
-import { MoveAnalysis, explainMove, analyzeMove, toClientPosition } from "@/lib/api";
-import { getSharedEngine } from "@/lib/engine/shared";
+import { useLiveAnalysis, type PositionAnalysisSnapshot } from "@/lib/useLiveAnalysis";
+import { MoveAnalysis, explainEvidenceMove } from "@/lib/api";
+import { playMoveSound } from "@/lib/audio";
+import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
+import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
+import type { EngineLine } from "@/lib/engine/stockfishEngine";
+import type { MoveEvidence, PositionEvalEvidence } from "@/lib/types/evidence";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+interface PlayedMoveItem extends MoveAnalysis {
+  beforeFen: string;
+  afterFen: string;
+  fromSquare: string;
+  toSquare: string;
+  beforeEvalEvidence: PositionEvalEvidence;
+}
+
+function linesToEvidence(lines: EngineLine[], fallbackDepth = 0): PositionEvalEvidence {
+  const first = lines[0];
+  return {
+    score_cp: first?.cp ?? 0,
+    mate_in: first?.mate ?? null,
+    depth: first?.depth ?? fallbackDepth,
+    best_move_uci: first?.pv?.[0] || "",
+    pv: (first?.pv || []).slice(0, 20),
+    alt_lines: lines.slice(1, 5).map((line) => ({
+      multipv: line.multipv,
+      depth: line.depth,
+      score_cp: line.cp ?? null,
+      mate_in: line.mate ?? null,
+      best_move_uci: line.pv?.[0] || "",
+      pv: (line.pv || []).slice(0, 20),
+    })),
+  };
+}
 
 export default function AnalyseInteractivePage(): React.JSX.Element {
   return (
@@ -38,59 +69,111 @@ function AnalyseInteractiveContent(): React.JSX.Element {
   const searchParams = useSearchParams();
   const initialFenParam = searchParams.get("fen");
 
-  const [game, setGame] = useState<Chess>(() => {
-    const c = new Chess();
-    if (initialFenParam) {
-      try {
-        c.load(initialFenParam);
-      } catch {}
-    }
-    return c;
-  });
-
-  const [currentFen, setCurrentFen] = useState<string>(() => game.fen());
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
-  const [lastMoveSquares, setLastMoveSquares] = useState<{ from: string; to: string } | undefined>(undefined);
-  const [playedMoves, setPlayedMoves] = useState<MoveAnalysis[]>([]);
+  const [playedMoves, setPlayedMoves] = useState<PlayedMoveItem[]>([]);
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number>(-1);
+  const [positionRevision, setPositionRevision] = useState(0);
+  const selectedMoveIndexRef = useRef(selectedMoveIndex);
+  selectedMoveIndexRef.current = selectedMoveIndex;
 
-  // Engine settings
-  const [multipv, setMultipv] = useState<number>(3);
-  const [movetimeMs, setMovetimeMs] = useState<number>(3000);
-  const [analysisOn, setAnalysisOn] = useState<boolean>(true);
-  const [showSettings, setShowSettings] = useState<boolean>(false);
-  const [useLlm, setUseLlm] = useState<boolean>(true);
+  // Centralized engine settings
+  const {
+    multipv,
+    setMultipv,
+    movetimeMs,
+    setMovetimeMs,
+    analysisOn,
+    setAnalysisOn,
+    showSettings,
+    setShowSettings,
+    useLlm,
+    setUseLlm,
+  } = useEngineSettings(true);
 
   // Explain state
   const [explaining, setExplaining] = useState<"idle" | "loading" | "done" | "failed">("idle");
   const [currentExplanation, setCurrentExplanation] = useState<{ text: string; lesson?: string } | null>(null);
 
-  // Live Stockfish analysis hook
-  const { lines, depth } = useLiveAnalysis(currentFen, {
-    enabled: analysisOn,
-    multipv,
-    movetimeMs,
-  });
+  // Active move item based on selection
+  const activeMove = useMemo<PlayedMoveItem | null>(() => {
+    if (selectedMoveIndex >= 0 && selectedMoveIndex < playedMoves.length) {
+      return playedMoves[selectedMoveIndex];
+    }
+    return null;
+  }, [playedMoves, selectedMoveIndex]);
 
-  // Handle piece drop on board
+  // Derived board presentation states
+  const activeFen = useMemo(() => {
+    if (activeMove) return activeMove.afterFen;
+    return initialFenParam || START_FEN;
+  }, [activeMove, initialFenParam]);
+  const activeFenRef = useRef(activeFen);
+  activeFenRef.current = activeFen;
+  const positionSnapshot = useMemo<PositionAnalysisSnapshot>(() => {
+    let turn: "w" | "b" = "w";
+    try {
+      turn = new Chess(activeFen).turn();
+    } catch {}
+    return {
+      revision: positionRevision,
+      fen: activeFen,
+      turn,
+      multipv,
+      movetimeMs,
+    };
+  }, [activeFen, positionRevision, multipv, movetimeMs]);
+
+  const activeLastMove = useMemo(() => {
+    if (activeMove) {
+      return { from: activeMove.fromSquare, to: activeMove.toSquare };
+    }
+    return undefined;
+  }, [activeMove]);
+
+  const activeClassification = useMemo(() => {
+    return activeMove?.classification;
+  }, [activeMove]);
+
+  const activeBadgeSquare = useMemo(() => {
+    return activeMove?.toSquare;
+  }, [activeMove]);
+
+  const activeLastMoveColor = useMemo(() => {
+    if (!activeClassification) return undefined;
+    return LAST_MOVE_TINT[String(activeClassification).toUpperCase()];
+  }, [activeClassification]);
+
+  // Live Stockfish analysis hook runs on the active board position
+  const { lines, depth, snapshot: analyzedSnapshot } = useLiveAnalysis(
+    analysisOn ? positionSnapshot : null
+  );
+
+  // Handle piece drop on board with interactive branching and sound feedback
   const handlePieceDrop = useCallback(
-    (sourceSquare: string, targetSquare: string): boolean => {
-      const beforeFen = game.fen();
+    (sourceSquare: string, targetSquare: string, promotion: "q" | "r" | "b" | "n" = "q"): boolean => {
+      const beforeFen = activeFenRef.current;
+
       const nextGame = new Chess(beforeFen);
       try {
         const move = nextGame.move({
           from: sourceSquare,
           to: targetSquare,
-          promotion: "q",
+          promotion,
         });
 
         if (move) {
-          setGame(nextGame);
           const newFen = nextGame.fen();
-          setCurrentFen(newFen);
-          setLastMoveSquares({ from: sourceSquare, to: targetSquare });
+          activeFenRef.current = newFen;
+          setPositionRevision((revision) => revision + 1);
           setCurrentExplanation(null);
           setExplaining("idle");
+
+          // Play tactile synthesized audio feedback
+          const isCap = Boolean(move.captured);
+          const isChkMate = nextGame.isCheckmate();
+          const isChk = nextGame.inCheck() && !isChkMate;
+          const isCastle = move.san.startsWith("O-O");
+          playMoveSound(isCap, isChk, isChkMate, isCastle);
 
           const moveUci = sourceSquare + targetSquare + (move.promotion || "");
           const topMoveUci = lines[0]?.pv?.[0] || "";
@@ -106,7 +189,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             provisionalClass = "GOOD";
           }
 
-          const moveObj: MoveAnalysis = {
+          const moveObj: PlayedMoveItem = {
             move_san: move.san,
             move_uci: moveUci,
             classification: provisionalClass,
@@ -122,58 +205,22 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             explanation: `Played ${move.san}. Controls key squares and develops tactical activity.`,
             lesson: "Maintain coordination between pieces as you develop.",
             explanation_source: "template",
+            beforeFen,
+            afterFen: newFen,
+            fromSquare: sourceSquare,
+            toSquare: targetSquare,
+            beforeEvalEvidence: linesToEvidence(lines, depth),
           };
 
-          const moveIdx = playedMoves.length;
-          setPlayedMoves((prev) => [...prev, moveObj]);
-          setSelectedMoveIndex(moveIdx);
-
-          // Asynchronously compute exact classification and concepts via engine & backend
-          (async () => {
-            try {
-              const engine = getSharedEngine();
-              engine.stop();
-              const before = await engine.analyze(beforeFen, { movetimeMs: 300 });
-              const after = await engine.analyze(newFen, { movetimeMs: 300 });
-              const res = await analyzeMove(
-                beforeFen,
-                move.san,
-                undefined,
-                false,
-                undefined,
-                "gemini",
-                "deep",
-                undefined,
-                {
-                  before: toClientPosition(before, 1),
-                  after: toClientPosition(after, 1),
-                }
-              );
-              if (res && res.classification) {
-                setPlayedMoves((prev) => {
-                  const next = [...prev];
-                  if (next[moveIdx]) {
-                    next[moveIdx] = {
-                      ...next[moveIdx],
-                      ...res,
-                      classification: res.classification,
-                      eval_before: res.eval_before,
-                      eval_after: res.eval_after,
-                      eval_delta: res.eval_delta,
-                      best_move: res.best_move || next[moveIdx].best_move,
-                      best_move_explanation: res.best_move_explanation || next[moveIdx].best_move_explanation,
-                      explanation: res.explanation || next[moveIdx].explanation,
-                      lesson: res.lesson || next[moveIdx].lesson,
-                      reasoning_chain: res.reasoning_chain || next[moveIdx].reasoning_chain,
-                    };
-                  }
-                  return next;
-                });
-              }
-            } catch (err) {
-              console.warn("Async move classification failed:", err);
-            }
-          })();
+          // Slice forward history if player made a move from a previous move
+          setPlayedMoves((prev) => {
+            const selectedIndex = selectedMoveIndexRef.current;
+            const baseHistory = selectedIndex >= 0 ? prev.slice(0, selectedIndex + 1) : [];
+            const newIndex = baseHistory.length;
+            selectedMoveIndexRef.current = newIndex;
+            setSelectedMoveIndex(newIndex);
+            return [...baseHistory, moveObj];
+          });
 
           return true;
         }
@@ -182,34 +229,109 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       }
       return false;
     },
-    [game, lines, playedMoves.length]
+    [activeMove, initialFenParam, lines, depth, playedMoves, selectedMoveIndex]
   );
 
   const handleReset = () => {
-    const fresh = new Chess(START_FEN);
-    setGame(fresh);
-    setCurrentFen(START_FEN);
-    setLastMoveSquares(undefined);
+    activeFenRef.current = initialFenParam || START_FEN;
+    setPositionRevision((revision) => revision + 1);
     setPlayedMoves([]);
     setSelectedMoveIndex(-1);
     setCurrentExplanation(null);
     setExplaining("idle");
   };
 
-  const handleTakeBack = () => {
-    const history = game.history();
-    if (history.length === 0) return;
-    const fresh = new Chess();
-    for (let i = 0; i < history.length - 1; i++) {
-      fresh.move(history[i]);
-    }
-    setGame(fresh);
-    setCurrentFen(fresh.fen());
-    setPlayedMoves((prev) => prev.slice(0, -1));
-    setSelectedMoveIndex((prev) => Math.max(-1, prev - 1));
+  const handleTakeBack = useCallback(() => {
+    if (playedMoves.length === 0) return;
+    const targetIdx = selectedMoveIndex >= 0 ? selectedMoveIndex : playedMoves.length - 1;
+    const nextMoves = playedMoves.slice(0, targetIdx);
+    const nextFen = nextMoves.length > 0
+      ? nextMoves[nextMoves.length - 1].afterFen
+      : (initialFenParam || START_FEN);
+    activeFenRef.current = nextFen;
+    setPositionRevision((revision) => revision + 1);
+    setPlayedMoves(nextMoves);
+    setSelectedMoveIndex(nextMoves.length - 1);
     setCurrentExplanation(null);
     setExplaining("idle");
-  };
+  }, [playedMoves, selectedMoveIndex, initialFenParam]);
+
+  const handleSelectMove = useCallback(
+    (idx: number) => {
+      if (idx >= 0 && idx < playedMoves.length) {
+        const m = playedMoves[idx];
+        const san = m.move_san || "";
+        const uci = m.move_uci || "";
+        const isCap = san.includes("x");
+        const isChkMate = san.includes("#");
+        const isChk = san.includes("+") && !isChkMate;
+        const isCastle = san.startsWith("O-O") || uci === "e1g1" || uci === "e1c1" || uci === "e8g8" || uci === "e8c8";
+        playMoveSound(isCap, isChk, isChkMate, isCastle);
+        activeFenRef.current = m.afterFen;
+        setPositionRevision((revision) => revision + 1);
+        setSelectedMoveIndex(idx);
+        setCurrentExplanation(null);
+        setExplaining("idle");
+      }
+    },
+    [playedMoves]
+  );
+
+  const handlePrev = useCallback(() => {
+    if (selectedMoveIndex > 0) {
+      handleSelectMove(selectedMoveIndex - 1);
+    } else if (selectedMoveIndex === 0) {
+      activeFenRef.current = initialFenParam || START_FEN;
+      setPositionRevision((revision) => revision + 1);
+      setSelectedMoveIndex(-1);
+      setCurrentExplanation(null);
+      setExplaining("idle");
+    }
+  }, [selectedMoveIndex, handleSelectMove, initialFenParam]);
+
+  const handleNext = useCallback(() => {
+    if (selectedMoveIndex < playedMoves.length - 1) {
+      handleSelectMove(selectedMoveIndex + 1);
+    }
+  }, [selectedMoveIndex, playedMoves.length, handleSelectMove]);
+
+  const handleFirst = useCallback(() => {
+    activeFenRef.current = initialFenParam || START_FEN;
+    setPositionRevision((revision) => revision + 1);
+    setSelectedMoveIndex(-1);
+    setCurrentExplanation(null);
+    setExplaining("idle");
+  }, [initialFenParam]);
+
+  const handleLast = useCallback(() => {
+    if (playedMoves.length > 0) {
+      handleSelectMove(playedMoves.length - 1);
+    }
+  }, [playedMoves.length, handleSelectMove]);
+
+  // Keyboard navigation with ArrowLeft / ArrowRight / Home / End / f
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        handlePrev();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        handleNext();
+      } else if (e.key === "Home" || e.key === "ArrowUp") {
+        e.preventDefault();
+        handleFirst();
+      } else if (e.key === "End" || e.key === "ArrowDown") {
+        e.preventDefault();
+        handleLast();
+      } else if (e.key === "f" || e.key === "F") {
+        toggleOrientation();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handlePrev, handleNext, handleFirst, handleLast]);
 
   const toggleOrientation = () => {
     setBoardOrientation((prev) => (prev === "white" ? "black" : "white"));
@@ -227,33 +349,42 @@ function AnalyseInteractiveContent(): React.JSX.Element {
 
   // Only show the best move green arrow
   const bestMoveArrow = useMemo(() => {
+    if (
+      !analyzedSnapshot ||
+      analyzedSnapshot.revision !== positionRevision ||
+      analyzedSnapshot.fen !== activeFen
+    ) return null;
     try {
-      const g = new Chess(currentFen);
+      const g = new Chess(activeFen);
       if (g.isGameOver()) return null;
 
       if (lines && lines.length > 0 && lines[0]?.pv && lines[0].pv.length > 0) {
         const uci = lines[0].pv[0];
         if (uci && uci.length >= 4) {
-          return { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+          const move = g.move({
+            from: uci.slice(0, 2),
+            to: uci.slice(2, 4),
+            promotion: uci.length > 4 ? uci[4] : undefined,
+          });
+          if (move) return { from: move.from, to: move.to };
         }
       }
     } catch {}
     return null;
-  }, [currentFen, lines]);
+  }, [activeFen, lines, analyzedSnapshot, positionRevision]);
 
   // Current analysis display for Coach Card
   const activeAnalysis = useMemo<MoveAnalysis>(() => {
-    if (selectedMoveIndex >= 0 && playedMoves[selectedMoveIndex]) {
-      const pm = playedMoves[selectedMoveIndex];
+    if (activeMove) {
       if (currentExplanation) {
         return {
-          ...pm,
+          ...activeMove,
           explanation: currentExplanation.text,
-          lesson: currentExplanation.lesson || pm.lesson,
+          lesson: currentExplanation.lesson || activeMove.lesson,
           explanation_source: "llm",
         };
       }
-      return pm;
+      return activeMove;
     }
 
     const topMove = lines[0]?.pv?.[0] || "";
@@ -275,26 +406,57 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       explanation_source: "template",
     };
     return base;
-  }, [selectedMoveIndex, playedMoves, lines, currentEvalVal, currentExplanation]);
+  }, [activeMove, currentExplanation, lines, currentEvalVal]);
 
+  // On-demand AI move explanation using grounded pre-move position
   const handleExplain = async () => {
+    if (explaining === "loading") return;
+    if (!activeMove || !activeMove.beforeFen || !activeMove.move_san) return;
+
+    const moveIndex = selectedMoveIndex;
     setExplaining("loading");
     try {
-      const res = await explainMove(activeAnalysis, currentFen, undefined, "gemini");
+      const evidence: MoveEvidence = {
+        index: selectedMoveIndex,
+        turn: activeMove.beforeFen.split(" ")[1] === "b" ? "b" : "w",
+        san: activeMove.move_san,
+        uci: activeMove.move_uci,
+        fen_before: activeMove.beforeFen,
+        fen_after: activeMove.afterFen,
+        eval_before: activeMove.beforeEvalEvidence,
+        eval_after: linesToEvidence(lines, depth),
+        stage: 2,
+      };
+      const res = await explainEvidenceMove(evidence, "intermediate", undefined, "gemini");
       if (res && res.explanation) {
         setCurrentExplanation({ text: res.explanation, lesson: res.lesson });
         setExplaining("done");
+
+        // Persist explanation in playedMoves state so navigating back preserves it
+        setPlayedMoves((prev) => {
+          const next = [...prev];
+          if (next[moveIndex]) {
+            next[moveIndex] = {
+              ...next[moveIndex],
+              explanation: res.explanation,
+              lesson: res.lesson || next[moveIndex].lesson,
+              explanation_source: "llm",
+            };
+          }
+          return next;
+        });
       } else {
         setExplaining("failed");
       }
-    } catch {
+    } catch (err) {
+      console.warn("Explain move failed:", err);
       setExplaining("failed");
     }
   };
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 max-w-7xl mx-auto w-full gap-3">
-      {/* Top Header matching Screenshot 7 & 8 */}
+      {/* Top Header */}
       <header className="px-3 py-2 flex items-center justify-between border-b border-[#363430] bg-[#1b1a17] rounded-xl shadow-md">
         <div className="flex items-center gap-2">
           <Link
@@ -352,128 +514,86 @@ function AnalyseInteractiveContent(): React.JSX.Element {
         </div>
       </header>
 
-      {/* Desktop Layout matching Screenshot 7 */}
-      <div className="hidden lg:grid grid-cols-12 gap-5 items-start flex-1 min-h-0">
-        {/* Left Column: Horizontal EvalBar above Chessboard */}
-        <section className="col-span-7 xl:col-span-8 flex flex-col items-center gap-2">
+      {/* Unified Responsive Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start flex-1 min-h-0 w-full max-w-[540px] lg:max-w-none mx-auto">
+        {/* Left Column on Desktop / Bottom Block on Mobile: EvalBar + Chessboard + MoveStrip */}
+        <section className="order-2 lg:order-1 col-span-1 lg:col-span-7 xl:col-span-8 flex flex-col items-center gap-2 w-full">
           <div className="w-full max-w-[540px]">
             <EvalBar
               orientation="horizontal"
+              boardOrientation={boardOrientation}
+              evalBefore={currentEvalVal}
               evalAfter={currentEvalVal}
               evaluation={currentEvalVal}
-              fen={currentFen}
+              classification={activeClassification}
+              fen={activeFen}
               liveMate={lines[0]?.mate}
-              continuation={lines[0]?.pv}
+              continuation={activeMove?.continuation || lines[0]?.pv}
             />
           </div>
 
-          <div className="w-full max-w-[540px] aspect-square rounded-xl overflow-hidden border border-[#363430] shadow-2xl bg-[#262522]">
+          <div className="w-full max-w-[540px]">
             <ChessBoard
-              position={currentFen}
+              id="analysis-board"
+              position={activeFen}
               boardOrientation={boardOrientation}
               onPieceDrop={handlePieceDrop}
-              lastMove={lastMoveSquares}
+              lastMove={activeLastMove}
+              lastMoveColor={activeLastMoveColor}
+              classification={activeClassification}
+              badgeSquare={activeBadgeSquare}
               bestMoveArrow={bestMoveArrow}
               mode="interactive"
             />
           </div>
+
+          {/* MoveStrip for mobile viewports */}
+          <div className="w-full max-w-[540px] h-11 lg:hidden">
+            <MoveStrip
+              moves={playedMoves}
+              selectedMoveIndex={selectedMoveIndex}
+              onSelectMove={handleSelectMove}
+              onPrev={handlePrev}
+              onNext={handleNext}
+              canPrev={selectedMoveIndex >= 0}
+              canNext={selectedMoveIndex < playedMoves.length - 1}
+            />
+          </div>
         </section>
 
-        {/* Right Column: Coach Card + Engine Lines + MOVES & QUALITY */}
-        <section className="col-span-5 xl:col-span-4 flex flex-col gap-3">
-          {/* Top Panel: Coach / Recommendation Card */}
-          <ExplanationPanel
-            analysis={activeAnalysis}
-            onExplain={handleExplain}
-            explainState={explaining === "idle" ? undefined : explaining}
-            aiWaiting={explaining === "loading"}
-            emptyText="Explore moves freely on the board"
-            fen={currentFen}
-            liveMate={lines[0]?.mate}
-          />
+        {/* Right Column on Desktop / Top Block on Mobile: AnalysisLines + ExplanationPanel + MoveList */}
+        <section className="order-1 lg:order-2 col-span-1 lg:col-span-5 xl:col-span-4 flex flex-col gap-3 w-full">
+          <div className="order-1 lg:order-2 w-full">
+            <AnalysisLines
+              fen={activeFen}
+              lines={lines}
+              depth={depth}
+              multipv={multipv}
+              enabled={analysisOn}
+              waiting={false}
+            />
+          </div>
 
-          {/* Middle Panel: Alternative Engine Lines */}
-          <AnalysisLines
-            fen={currentFen}
-            lines={lines}
-            depth={depth}
-            multipv={multipv}
-            enabled={analysisOn}
-            waiting={false}
-          />
+          <div className="order-2 lg:order-1 w-full">
+            <ExplanationPanel
+              analysis={activeAnalysis}
+              onExplain={handleExplain}
+              explainState={explaining === "idle" ? undefined : explaining}
+              aiWaiting={explaining === "loading"}
+              emptyText="Explore moves freely on the board"
+              fen={activeFen}
+              liveMate={lines[0]?.mate}
+            />
+          </div>
 
-          {/* Bottom Panel: MOVES & QUALITY Paired Table */}
-          <MoveList
-            moves={playedMoves}
-            selectedMoveIndex={selectedMoveIndex}
-            onSelectMove={(idx) => setSelectedMoveIndex(idx)}
-          />
+          <div className="order-3 hidden lg:block w-full">
+            <MoveList
+              moves={playedMoves}
+              selectedMoveIndex={selectedMoveIndex}
+              onSelectMove={handleSelectMove}
+            />
+          </div>
         </section>
-      </div>
-
-      {/* Mobile Layout matching Screenshot 8 */}
-      <div className="lg:hidden flex flex-col gap-3 items-center flex-1 min-h-0 w-full max-w-[540px] mx-auto">
-        {/* 1. Engine Lines Card */}
-        <div className="w-full">
-          <AnalysisLines
-            fen={currentFen}
-            lines={lines}
-            depth={depth}
-            multipv={multipv}
-            enabled={analysisOn}
-            waiting={false}
-          />
-        </div>
-
-        {/* 2. Coach / Recommendation Card */}
-        <div className="w-full">
-          <ExplanationPanel
-            analysis={activeAnalysis}
-            onExplain={handleExplain}
-            explainState={explaining === "idle" ? undefined : explaining}
-            aiWaiting={explaining === "loading"}
-            emptyText="Explore moves freely on the board"
-            fen={currentFen}
-            liveMate={lines[0]?.mate}
-          />
-        </div>
-
-        {/* 3. Horizontal EvalBar directly above board */}
-        <div className="w-full">
-          <EvalBar
-            orientation="horizontal"
-            evalAfter={currentEvalVal}
-            evaluation={currentEvalVal}
-            fen={currentFen}
-            liveMate={lines[0]?.mate}
-            continuation={lines[0]?.pv}
-          />
-        </div>
-
-        {/* 4. Interactive Chessboard */}
-        <div className="w-full aspect-square rounded-xl overflow-hidden border border-[#363430] shadow-2xl bg-[#262522]">
-          <ChessBoard
-            position={currentFen}
-            boardOrientation={boardOrientation}
-            onPieceDrop={handlePieceDrop}
-            lastMove={lastMoveSquares}
-            bestMoveArrow={bestMoveArrow}
-            mode="interactive"
-          />
-        </div>
-
-        {/* 5. Move Navigation Strip with < and > */}
-        <div className="w-full h-11">
-          <MoveStrip
-            moves={playedMoves}
-            selectedMoveIndex={selectedMoveIndex}
-            onSelectMove={(idx) => setSelectedMoveIndex(idx)}
-            onPrev={handleTakeBack}
-            onNext={() => {}}
-            canPrev={playedMoves.length > 0}
-            canNext={false}
-          />
-        </div>
       </div>
 
       <SettingsSheet
@@ -482,29 +602,11 @@ function AnalyseInteractiveContent(): React.JSX.Element {
         useLlm={useLlm}
         onToggleLlm={setUseLlm}
         multipv={multipv}
-        onMultipvChange={(n) => {
-          setMultipv(n);
-          try {
-            const saved = JSON.parse(localStorage.getItem("mw_engine_settings") || "{}");
-            localStorage.setItem("mw_engine_settings", JSON.stringify({ ...saved, multipv: n }));
-          } catch {}
-        }}
+        onMultipvChange={setMultipv}
         movetimeMs={movetimeMs}
-        onMovetimeChange={(ms) => {
-          setMovetimeMs(ms);
-          try {
-            const saved = JSON.parse(localStorage.getItem("mw_engine_settings") || "{}");
-            localStorage.setItem("mw_engine_settings", JSON.stringify({ ...saved, movetimeMs: ms }));
-          } catch {}
-        }}
+        onMovetimeChange={setMovetimeMs}
         analysisOn={analysisOn}
-        onAnalysisOnChange={(v) => {
-          setAnalysisOn(v);
-          try {
-            const saved = JSON.parse(localStorage.getItem("mw_engine_settings") || "{}");
-            localStorage.setItem("mw_engine_settings", JSON.stringify({ ...saved, analysisOn: v }));
-          } catch {}
-        }}
+        onAnalysisOnChange={setAnalysisOn}
       />
     </div>
   );

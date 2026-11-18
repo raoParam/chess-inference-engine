@@ -159,23 +159,6 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
             );
           })}
         </nav>
-
-        {/* Desktop Sidebar Footer */}
-        <div className="p-3 border-t border-[#2d2b27]">
-          {!isCollapsed ? (
-            <div className="p-3 rounded-xl bg-[#262522] border border-[#363430]/70 flex items-center gap-3">
-              <div className="w-2.5 h-2.5 rounded-full bg-[#81b64c] animate-pulse" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-white truncate">Client Stockfish 19</p>
-                <p className="text-[10px] text-[#9e9b94] truncate">Browser WebAssembly Engine</p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex justify-center" title="Stockfish Engine Active">
-              <div className="w-3 h-3 rounded-full bg-[#81b64c] animate-pulse" />
-            </div>
-          )}
-        </div>
       </aside>
 
       {/* Main Content Area */}

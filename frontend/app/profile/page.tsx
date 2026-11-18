@@ -105,7 +105,7 @@ export default function ProfilePage(): React.JSX.Element {
 
           <div className="mt-6 pt-5 border-t border-[#363430]/70 flex justify-center sm:justify-start">
             <Link
-              href="/analysis"
+              href="/analyse"
               className="px-5 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#90c558] text-white font-bold text-sm transition-all shadow-lg shadow-[#81b64c]/20"
             >
               Start Free Board Analysis →

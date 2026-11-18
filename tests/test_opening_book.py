@@ -118,11 +118,11 @@ class TestOpeningBook(unittest.TestCase):
         load_opening_book(force_reload=True)
 
     def test_known_opening_marks_book_moves(self) -> None:
-        """Verifies a 4-ply opening game (1. e4 e5 2. Nf3 Nc6) marks book moves."""
+        """Verifies a 4-ply opening game (1. e4 e5 2. Nf3 Nc6) marks book moves via /analyze/fast."""
         pgn_text = "1. e4 e5 2. Nf3 Nc6 *"  # 4 plies = 5 positions (P0..P4 all in opening book)
         payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
 
-        response = self.client.post("/analyze/game", json=payload)
+        response = self.client.post("/analyze/fast", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
@@ -135,11 +135,11 @@ class TestOpeningBook(unittest.TestCase):
             self.assertIn("Theoretical book move", move["explanation"])
 
     def test_game_leaving_book_marks_non_book(self) -> None:
-        """Verifies that once a move leaves the book, subsequent move is not book."""
+        """Verifies that once a move leaves the book, subsequent move is not book via /analyze/fast."""
         pgn_text = "1. e4 e5 2. a3 *"
         payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
 
-        response = self.client.post("/analyze/game", json=payload)
+        response = self.client.post("/analyze/fast", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()

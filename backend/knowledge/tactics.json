@@ -174,7 +174,7 @@
     "name": "Smothered Mate",
     "conditions": {
       "required": [
-        "is_check == true",
+        "is_checkmate == true",
         "piece_moved == knight"
       ],
       "supporting": [
@@ -201,7 +201,7 @@
     "name": "Back-Rank Mate",
     "conditions": {
       "required": [
-        "is_check == true",
+        "is_checkmate == true",
         "king_safety_delta < 0"
       ],
       "supporting": [
@@ -229,6 +229,8 @@
     "conditions": {
       "required": [
         "piece_moved == bishop",
+        "captured_piece == pawn",
+        "to_square == h7",
         "is_check == true"
       ],
       "supporting": [
@@ -248,5 +250,61 @@
       "advanced": "Grandmaster Greek Gift: Uncompensated tactical demolition of the kingside pawn barrier leading to decisive king hunt."
     },
     "lesson": "Do not castle with an undefended h-pawn if the enemy can bring a knight to g5 and a queen to h5."
+  },
+  {
+    "id": "skewer",
+    "category": "tactics",
+    "name": "Skewer",
+    "conditions": {
+      "required": [
+        "skewers_created > 0"
+      ],
+      "supporting": [
+        "is_check == true"
+      ],
+      "disqualifiers": [
+        "material_delta < 0"
+      ]
+    },
+    "confidence_rules": {
+      "high": "all required + at least 1 supporting + no disqualifiers",
+      "medium": "all required + no disqualifiers",
+      "low": "required met but disqualifiers present"
+    },
+    "importance": "high",
+    "templates": {
+      "beginner": "Your {piece} skewers the enemy pieces in a line, forcing the front piece to move!",
+      "intermediate": "You created a skewer on {square}, attacking a valuable piece and exposing the target behind it.",
+      "advanced": "Tactical skewer creates an x-ray attack along the ray, compelling the front piece to yield and winning material."
+    },
+    "lesson": "Look for valuable enemy pieces aligned on the same file, rank, or diagonal to execute a skewer."
+  },
+  {
+    "id": "passed_pawn",
+    "category": "tactics",
+    "name": "Passed Pawn",
+    "conditions": {
+      "required": [
+        "new_passed_pawns > 0"
+      ],
+      "supporting": [
+        "moved_piece_attacked == false"
+      ],
+      "disqualifiers": [
+        "material_delta < 0"
+      ]
+    },
+    "confidence_rules": {
+      "high": "all required + at least 1 supporting + no disqualifiers",
+      "medium": "all required + no disqualifiers",
+      "low": "required met but disqualifiers present"
+    },
+    "importance": "high",
+    "templates": {
+      "beginner": "You pushed your pawn and created a passed pawn with a clear path to promote!",
+      "intermediate": "Passed pawn created: with no opposing pawns to block it, this pawn is a major endgame threat.",
+      "advanced": "Creation of an outside or protected passed pawn establishes significant positional leverage."
+    },
+    "lesson": "Passed pawns must be pushed; they tie down enemy pieces and can promote to a queen."
   }
 ]

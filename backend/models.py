@@ -7,7 +7,7 @@ Layer 3 (Classification), Layer 4 (Explanation), and the API layer.
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
@@ -56,6 +56,7 @@ class PositionDelta:
     pins_created: List[str]
     forks_created: List[str]
     discoveries_created: List[str]
+    skewers_created: List[str]
     checks_available: bool
 
     # Tactical evaluation helpers
@@ -75,6 +76,7 @@ class PositionDelta:
     is_castling: bool
     is_en_passant: bool
     is_promotion: bool
+    is_checkmate: bool = False
 
 
 @dataclass
@@ -131,6 +133,7 @@ class PositionDeltaSchema(BaseModel):
     pins_created: List[str] = Field(default_factory=list)
     forks_created: List[str] = Field(default_factory=list)
     discoveries_created: List[str] = Field(default_factory=list)
+    skewers_created: List[str] = Field(default_factory=list)
     checks_available: bool = False
 
     moved_piece_attacked: bool = False
@@ -144,6 +147,7 @@ class PositionDeltaSchema(BaseModel):
 
     castling_rights_changed: bool = False
     is_check: bool = False
+    is_checkmate: bool = False
     is_castling: bool = False
     is_en_passant: bool = False
     is_promotion: bool = False
@@ -175,6 +179,7 @@ class MoveAnalysisSchema(BaseModel):
     explanation: str
     lesson: str
     explanation_source: str
+    rate_limited: bool = False
     analysis_degraded: bool = False
     analysis_stage: int = 1
     analysis_depth: int = 15
@@ -277,3 +282,107 @@ class GameAnalysisResponse(BaseModel):
     summary: GameAnalysisSummarySchema
     opening_name: Optional[str] = None
     opening_eco: Optional[str] = None
+
+
+# ==========================================
+# Versioned Evidence Schemas (v1.0)
+# ==========================================
+
+class EngineCandidateLineSchema(BaseModel):
+    """Alternative engine candidate line from client Stockfish scan."""
+    multipv: int = Field(default=1, ge=1)
+    depth: int = Field(default=0, ge=0)
+    score_cp: Optional[int] = Field(default=None, ge=-10000, le=10000)
+    mate_in: Optional[int] = Field(default=None)
+    best_move_uci: str = Field(default="", max_length=10)
+    best_move_san: Optional[str] = Field(default=None, max_length=15)
+    pv: List[str] = Field(default_factory=list, max_length=30)
+
+
+class PositionEvalEvidenceSchema(BaseModel):
+    """Engine evaluation facts for a single board position from client engine."""
+    score_cp: Optional[int] = Field(default=None, ge=-10000, le=10000)
+    mate_in: Optional[int] = Field(default=None)
+    depth: int = Field(default=0, ge=0)
+    best_move_uci: str = Field(default="", max_length=10)
+    best_move_san: Optional[str] = Field(default=None, max_length=15)
+    pv: List[str] = Field(default_factory=list, max_length=30)
+    alt_lines: List[EngineCandidateLineSchema] = Field(default_factory=list, max_length=5)
+
+
+class MoveEvidenceSchema(BaseModel):
+    """Complete structured evidence for a single executed move."""
+    index: int = Field(ge=0)
+    turn: Literal["w", "b"]
+    san: str = Field(max_length=15)
+    uci: str = Field(max_length=10)
+    fen_before: str = Field(max_length=150)
+    fen_after: str = Field(max_length=150)
+    eval_before: PositionEvalEvidenceSchema
+    eval_after: PositionEvalEvidenceSchema
+    time_spent_ms: Optional[int] = Field(default=None, ge=0)
+    stage: Literal[1, 2] = 1
+
+
+class AnalysisEvidenceSchema(BaseModel):
+    """Versioned client evidence container for full game inference."""
+    schema_version: Literal["1.0"] = "1.0"
+    client_engine: Dict[str, Any] = Field(default_factory=dict)
+    game_metadata: Optional[Dict[str, str]] = None
+    moves: List[MoveEvidenceSchema] = Field(..., min_length=1, max_length=800)
+
+
+class MoveExplanationItemSchema(BaseModel):
+    """Structured explanation and inference result for a single move."""
+    index: int
+    san: str
+    uci: str
+    fen_before: str
+    fen_after: str
+    classification: str
+    classification_reason: str
+    eval_before: float
+    eval_after: float
+    eval_delta: float
+    ep_loss: float = 0.0
+    best_move: str
+    best_move_uci: str = ""
+    continuation_san: str = ""
+    position_delta: PositionDeltaSchema
+    concepts_matched: List[ConceptMatchSchema] = Field(default_factory=list)
+    reasoning_chain: List[str] = Field(default_factory=list)
+    explanation: str
+    lesson: str
+    explanation_source: Literal["book", "template", "llm"]
+    rate_limited: bool = False
+    llm_metadata: Optional[Dict[str, str]] = None
+
+
+class ExplanationResponseSchema(BaseModel):
+    """Versioned backend response container for game inference."""
+    schema_version: Literal["1.0"] = "1.0"
+    game_id: str
+    summary: GameAnalysisSummarySchema
+    moves: List[MoveExplanationItemSchema]
+    opening_name: Optional[str] = None
+    opening_eco: Optional[str] = None
+
+
+class MoveAnalysisEvidenceRequest(BaseModel):
+    """Request schema for POST /analyze/evidence/move."""
+    schema_version: Literal["1.0"] = "1.0"
+    move_evidence: MoveEvidenceSchema
+    player_level: Optional[str] = "intermediate"
+    use_llm: bool = False
+    api_key: Optional[str] = None
+    user_provider: Optional[str] = "gemini"
+
+
+class ExplainEvidenceRequest(BaseModel):
+    """Request schema for POST /analyze/evidence/explain."""
+    schema_version: Literal["1.0"] = "1.0"
+    move_evidence: MoveEvidenceSchema
+    player_level: Optional[str] = "intermediate"
+    api_key: Optional[str] = None
+    user_provider: Optional[str] = "gemini"
+    classification_override: Optional[str] = None
