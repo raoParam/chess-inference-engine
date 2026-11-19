@@ -18,6 +18,9 @@ import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
 import { useReviewNavigation } from "@/lib/hooks/useReviewNavigation";
 import { useExploreMode } from "@/lib/hooks/useExploreMode";
 import { useBestMoveArrow } from "@/lib/hooks/useBestMoveArrow";
+import { useChessComGameAnalysis } from "@/lib/useChessComGameAnalysis";
+import AnalysisProgressModal from "@/components/AnalysisProgressModal";
+import { useMoveExplanation } from "@/lib/useMoveExplanation";
 
 const DEFAULT_SAMPLE_ANALYSIS: GameAnalysisResponse = {
   game_id: "sample-game",
@@ -126,6 +129,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const apiKey: string = meta?.apiKey || "";
   const userProvider: string = meta?.userProvider || "gemini";
   const streamPgn: string | null = meta?.isFast && meta?.pgn ? meta.pgn : null;
+  const chessComGameUuid: string | null = meta?.chessComGameUuid || null;
 
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
   const toggleOrientation = () => setBoardOrientation((prev) => (prev === "white" ? "black" : "white"));
@@ -144,16 +148,46 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     setUseLlm,
   } = useEngineSettings(meta?.useLlm ?? true);
 
+  const chessComAnalysis = useChessComGameAnalysis(
+    chessComGameUuid,
+    chessComGameUuid ? meta?.pgn || null : null,
+    {
+      multipv,
+      movetimeMs,
+      useLlm,
+    }
+  );
+
+  useEffect(() => {
+    if (chessComGameUuid && meta?.pgn) {
+      void chessComAnalysis.run(false);
+    }
+  }, [chessComGameUuid, meta?.pgn]);
+
   // Background game analysis
-  const { moves, summary, status, scan, explainState, requestExplanation } = useGameAnalysis({
+  const gameHook = useGameAnalysis({
     initial,
-    pgn: streamPgn,
+    pgn: chessComGameUuid ? null : streamPgn,
     playerLevel: "intermediate",
     useLlm,
     apiKey: apiKey || undefined,
     userProvider,
     engineMode: "browser",
   });
+
+  const baseMoves = chessComAnalysis.analysis?.moves || gameHook.moves;
+  const summary = chessComAnalysis.analysis?.summary || gameHook.summary;
+  const status = chessComAnalysis.analysis ? "done" : gameHook.status;
+  const scan = chessComGameUuid ? chessComAnalysis.progress.positionProgress || null : gameHook.scan;
+  const moveExplanation = useMoveExplanation({
+    pgn: meta?.pgn || null,
+    moves: baseMoves,
+    evidence: chessComAnalysis.evidence,
+    gameUuid: chessComGameUuid,
+    apiKey,
+    userProvider,
+  });
+  const moves = moveExplanation.moves;
 
   // Review navigation hook
   const {
@@ -217,11 +251,28 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   );
 
   const aiWaiting =
-    explainState[selectedMoveIndex] === "loading" || (exploreMode && exploreExplain === "loading");
+    moveExplanation.states[selectedMoveIndex] === "loading" ||
+    (exploreMode && exploreExplain === "loading");
   const displayedAnalysis = exploreMode ? exploreResult : currentAnalysis;
+
+  const chessComProgress = chessComAnalysis.progress;
+  const chessComRunning = chessComGameUuid && !["idle", "complete", "failed"].includes(chessComProgress.stage);
+  const chessComPercentage = chessComProgress.percentage ?? (
+    chessComProgress.stage === "loading" ? 5 :
+    chessComProgress.stage === "validating" ? 10 :
+    chessComProgress.stage === "initializing" ? 15 :
+    chessComProgress.stage === "coaching" ? 85 :
+    chessComProgress.stage === "saving" ? 95 : 0
+  );
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 max-w-7xl mx-auto w-full gap-3">
+      {chessComRunning && (
+        <AnalysisProgressModal
+          status={chessComProgress.status}
+          progress={chessComPercentage}
+        />
+      )}
       {/* Top Header Bar */}
       <header className="px-3 py-2 flex items-center justify-between border-b border-[#363430] bg-[#1b1a17] rounded-xl shadow-md">
         <div className="flex items-center gap-2">
@@ -249,6 +300,16 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">Analysis</h1>
 
         <div className="flex items-center gap-1">
+          {chessComGameUuid && (
+            <button
+              type="button"
+              onClick={() => { void chessComAnalysis.run(true); }}
+              disabled={chessComAnalysis.progress.stage === "analyzing" || chessComAnalysis.progress.stage === "coaching" || chessComAnalysis.progress.stage === "saving"}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#d1cec7] hover:text-white hover:bg-[#262522] border border-[#363430] disabled:opacity-50"
+            >
+              Re-analyze
+            </button>
+          )}
           <button
             onClick={toggleOrientation}
             title="Flip board orientation"
@@ -343,9 +404,22 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           <div className="order-2 lg:order-1 w-full">
             <ExplanationPanel
               analysis={displayedAnalysis}
-              onExplain={scanning ? undefined : exploreMode ? explainExplored : () => requestExplanation(selectedMoveIndex)}
-              explainState={exploreMode ? (exploreExplain === "idle" ? undefined : exploreExplain) : explainState[selectedMoveIndex]}
+              onExplain={
+                scanning
+                  ? undefined
+                  : exploreMode
+                    ? explainExplored
+                    : () => { void moveExplanation.requestExplanation(selectedMoveIndex); }
+              }
+              explainState={
+                exploreMode
+                  ? (exploreExplain === "idle" ? undefined : exploreExplain)
+                  : (moveExplanation.states[selectedMoveIndex] === "idle"
+                      ? undefined
+                      : moveExplanation.states[selectedMoveIndex])
+              }
               aiWaiting={aiWaiting}
+              errorMessage={moveExplanation.errors[selectedMoveIndex]}
               emptyText={exploreMode ? "Analyzing your move..." : "Select a move to see coaching"}
               fen={liveFen}
               gameResult={gameResult}

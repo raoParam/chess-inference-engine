@@ -8,12 +8,13 @@ import { CLASSIFICATION_CONFIG, getBadgeColor } from "@/lib/constants/chessToken
 interface ExplanationPanelProps {
   analysis: MoveAnalysis | null;
   onExplain?: () => void;
-  explainState?: "loading" | "done" | "failed";
+  explainState?: "not_requested" | "loading" | "completed" | "error" | "done" | "failed";
   aiWaiting?: boolean;
   emptyText?: string;
   fen?: string;
   gameResult?: string;
   liveMate?: number | null;
+  errorMessage?: string;
 }
 
 export default function ExplanationPanel({
@@ -25,6 +26,7 @@ export default function ExplanationPanel({
   fen,
   gameResult,
   liveMate,
+  errorMessage,
 }: ExplanationPanelProps): React.JSX.Element {
   if (!analysis) {
     return (
@@ -46,8 +48,8 @@ export default function ExplanationPanel({
   const badge = getBadgeColor(analysis.classification);
   const cls = analysis.classification ? analysis.classification.toUpperCase() : "GOOD";
   const isLoading = aiWaiting || explainState === "loading";
-  const isFailed = explainState === "failed";
-  const isDone = explainState === "done" || analysis.explanation_source === "llm";
+  const isFailed = explainState === "error" || explainState === "failed";
+  const isDone = explainState === "completed" || explainState === "done" || analysis.explanation_source === "llm";
   const hasExplanation = isDone && Boolean(analysis.explanation);
 
   return (
@@ -87,7 +89,9 @@ export default function ExplanationPanel({
           // 3. When explanation failed to generate
           <div className="h-full flex flex-col items-center justify-center text-center gap-1 px-2 animate-in fade-in duration-150">
             <span className="text-xs text-[#fa412d] font-semibold">Could not generate coaching explanation</span>
-            <span className="text-[11px] text-[#a8a6a2]">Click Retry to try again</span>
+            <span className="text-[11px] text-[#a8a6a2]">
+              {errorMessage || "Click Retry to try again"}
+            </span>
           </div>
         ) : (
           // 4. Initial state before clicking explain: Move summary in center of box
@@ -115,13 +119,22 @@ export default function ExplanationPanel({
           className="w-full aspect-square object-cover rounded-2xl shadow-md"
         />
         {isLoading ? (
-          // Temporarily disable explain button when clicked once and response has not arrived
+          // Independent per-move explanation loading state
           <button
             disabled
             className="text-[#727a6f] text-[11px] font-semibold tracking-wide py-0.5 opacity-50 cursor-not-allowed select-none flex items-center gap-1"
-            title="Analysis in progress"
+            title="Explanation in progress"
           >
-            <span>Thinking...</span>
+            <span className="h-2.5 w-2.5 rounded-full border border-[#81b64c] border-t-transparent animate-spin" />
+            <span>Explaining...</span>
+          </button>
+        ) : isDone ? (
+          <button
+            disabled
+            className="text-[#81b64c] text-[12px] font-bold tracking-wide py-0.5 cursor-default"
+            title="Explanation completed"
+          >
+            Explained
           </button>
         ) : isFailed && onExplain ? (
           <button

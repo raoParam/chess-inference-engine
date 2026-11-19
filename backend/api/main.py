@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.config import GEMINI_API_KEY_1, GEMINI_API_KEY_2, GROQ_API_KEY
 from backend.api.routes.health import router as health_router
 from backend.api.routes.analyze import router as analyze_router
+from backend.api.routes.chesscom import router as chesscom_router
 
 logger = logging.getLogger(__name__)
 
@@ -57,4 +58,5 @@ app.add_middleware(
 # Mount endpoint routers
 app.include_router(health_router)
 app.include_router(analyze_router)
+app.include_router(chesscom_router)
 

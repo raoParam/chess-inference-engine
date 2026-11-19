@@ -1,0 +1,10 @@
+Lichess Chess Openings Dataset
+
+Source: https://github.com/lichess-org/chess-openings
+License: CC0 1.0 Universal Public Domain Dedication
+
+As a collection of facts, this data set is in the public domain. Insofar as
+copyright or database rights may apply, the work is released under CC0.
+
+Official README copyright notice:
+"Chess opening names" dataset, lichess-org/chess-openings.

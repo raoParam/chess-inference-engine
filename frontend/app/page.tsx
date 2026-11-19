@@ -1,248 +1,395 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
-import AnalysisProgressModal from "@/components/AnalysisProgressModal";
-import { StockfishEngine } from "@/lib/engine/stockfishEngine";
-import { parsePgn, scanGame, FAST_PRESET } from "@/lib/engine/gameAnalysis";
-import { analyzeGameWithEvals } from "@/lib/api";
+import { useChessCom } from "@/lib/ChessComContext";
+import { getChessComGame, type ChessComGame } from "@/lib/api";
+import {
+  getLatestAnalysis,
+  subscribeAnalysisStatus,
+  type StoredAnalysisStatus,
+} from "@/lib/analysisStorage";
+import { SVG_PIECES, type PieceCode } from "@/lib/pieces/ChessPieceSvg";
 
-const SAMPLE_PGNS = {
-  englund_trap: `[Event "Englund Gambit Trap"]
-[Site "Local"]
-[Date "2026.01.01"]
-[White "White Player"]
-[Black "Black Player"]
-[Result "0-1"]
+function getPreviewFen(game: ChessComGame): string | null {
+  if (!game.pgn) return null;
+  try {
+    const chess = new Chess();
+    chess.loadPgn(game.pgn);
+    return chess.fen();
+  } catch {
+    return null;
+  }
+}
 
-1. d4 e5 2. dxe5 Nc6 3. Nf3 Qe7 4. Bf4 Qb4+ 5. Bd2 Qxb2 6. Bc3 Bb4 7. Qd2 Bxc3 8. Qxc3 Qc1# 0-1`,
+const MiniBoard = React.memo(function MiniBoard({ game }: { game: ChessComGame }) {
+  const fen = getPreviewFen(game);
+  if (!fen) {
+    return (
+      <div className="aspect-square rounded-lg bg-[#1b1a17] border border-[#363430] flex items-center justify-center text-[#68655e] text-xs">
+        Preview unavailable
+      </div>
+    );
+  }
+  const chess = new Chess(fen);
+  const board = chess.board();
+  return (
+    <div className="aspect-square rounded-lg overflow-hidden border border-[#363430] grid grid-cols-8">
+      {board.flat().map((piece, index) => {
+        const row = Math.floor(index / 8);
+        const col = index % 8;
+        const light = (row + col) % 2 === 0;
+        const code = piece ? (`${piece.color}${piece.type}` as PieceCode) : null;
+        const PieceSvg = code ? SVG_PIECES[code] : null;
+        return (
+          <div
+            key={index}
+            className={`flex items-center justify-center overflow-hidden ${
+              light ? "bg-[#eeeed2]" : "bg-[#779952]"
+            }`}
+          >
+            {PieceSvg ? <PieceSvg className="w-full h-full" /> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
 
-  opera_game: `[Event "Morphy's Opera Game"]
-[Site "Paris"]
-[Date "1858.??.??"]
-[White "Paul Morphy"]
-[Black "Duke Karl & Count Isouard"]
-[Result "1-0"]
+function formatDate(endTime?: number | null) {
+  if (!endTime) return null;
+  const date = new Date(endTime * 1000);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 
-1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5 + Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`,
-
-  qh5_blunder: `[Event "Queen Blunder Demo"]
-[Site "Local"]
-[Date "2026.01.01"]
-[White "White Player"]
-[Black "Black Player"]
-[Result "*"]
-
-1. e4 e5 2. Qh5 Nf6 3. Qxe5+ Be7 *`,
-
-  italian_game: `[Event "Italian Game"]
-[Site "Local"]
-[Date "2026.01.01"]
-[White "White Player"]
-[Black "Black Player"]
-[Result "*"]
-
-1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ *`,
-};
+function formatTimeControl(timeControl?: string | null) {
+  if (!timeControl) return null;
+  if (!/^\d+$/.test(timeControl)) return timeControl;
+  const seconds = Number(timeControl);
+  if (seconds >= 60) return `${Math.floor(seconds / 60)}+${seconds % 60}`;
+  return `${seconds} sec`;
+}
 
 export default function HomePage(): React.JSX.Element {
   const router = useRouter();
+  const {
+    profile,
+    username,
+    games,
+    isRestoring,
+    isSyncing,
+    error,
+    selectedYear,
+    selectedMonth,
+    sync,
+  } = useChessCom();
+  const [resultFilter, setResultFilter] = useState<"all" | "win" | "loss" | "draw">("all");
+  const [timeFilter, setTimeFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(12);
+  const [analysisStatuses, setAnalysisStatuses] = useState<Record<string, StoredAnalysisStatus>>({});
+  const openingGamesRef = React.useRef<Set<string>>(new Set());
+  const [archiveMonth, setArchiveMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
 
-  const [pgnText, setPgnText] = useState<string>(SAMPLE_PGNS.englund_trap);
-  const [useLlm, setUseLlm] = useState<boolean>(true);
-  const [userProvider, setUserProvider] = useState<string>("gemini");
-  const [apiKey, setApiKey] = useState<string>("");
+  const filteredGames = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return games.filter((game) => {
+      if (resultFilter !== "all" && game.player_result !== resultFilter) return false;
+      if (timeFilter !== "all" && game.time_class !== timeFilter) return false;
+      if (query) {
+        const opponent = game.white.username.toLowerCase() === username?.toLowerCase()
+          ? game.black.username
+          : game.white.username;
+        if (!opponent?.toLowerCase().includes(query)) return false;
+      }
+      return true;
+    });
+  }, [games, resultFilter, timeFilter, search, username]);
 
-  // Analysis progress state
-  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
-  const [progressStatus, setProgressStatus] = useState<string>("");
-  const [progressPct, setProgressPct] = useState<number>(0);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const stats = useMemo(() => {
+    const wins = games.filter((game) => game.player_result === "win").length;
+    const losses = games.filter((game) => game.player_result === "loss").length;
+    const draws = games.filter((game) => game.player_result === "draw").length;
+    const denominator = wins + losses + draws;
+    return {
+      wins,
+      losses,
+      draws,
+      winRate: denominator ? Math.round((wins / denominator) * 100) : null,
+    };
+  }, [games]);
 
-  // Handle Full PGN Analysis
-  const handleAnalyzePgn = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!pgnText.trim()) {
-      setErrorMsg("Please enter a valid PGN game notation.");
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = async () => {
+      const entries = await Promise.all(
+        games.map(async (game) => [game.uuid, await getLatestAnalysis(game.uuid)] as const)
+      );
+      if (cancelled) return;
+      setAnalysisStatuses(Object.fromEntries(
+        entries
+          .filter(([, record]) => record?.status)
+          .map(([uuid, record]) => [uuid, record!.status])
+      ));
+    };
+    void refresh();
+    return () => { cancelled = true; };
+  }, [games]);
+
+  useEffect(() => subscribeAnalysisStatus((gameUuid, status) => {
+    setAnalysisStatuses((current) => ({ ...current, [gameUuid]: status }));
+  }), []);
+
+  const openGame = async (game: ChessComGame) => {
+    if (openingGamesRef.current.has(game.uuid)) return;
+    openingGamesRef.current.add(game.uuid);
+    let pgn = game.pgn;
+    if (!pgn) {
+      try {
+        const retrieved = await getChessComGame(game.uuid);
+        pgn = retrieved.pgn;
+      } catch {
+        openingGamesRef.current.delete(game.uuid);
+        return;
+      }
+    }
+    if (!pgn) {
+      openingGamesRef.current.delete(game.uuid);
       return;
     }
-
-    setIsAnalyzing(true);
-    setErrorMsg(null);
-    setProgressStatus("Initializing engine in browser...");
-    setProgressPct(0);
-
-    const engine = new StockfishEngine("lite", 16);
-
-    try {
-      const parsed = parsePgn(pgnText);
-      if (!parsed.fens || parsed.fens.length <= 1) {
-        throw new Error("PGN must contain at least one legal move.");
-      }
-
-      const totalPositions = parsed.fens.length;
-      setProgressStatus(`Analyzing ${totalPositions} positions with Stockfish...`);
-
-      // Run complete Stockfish evaluation in client browser
-      const finalEvals = await scanGame(
-        engine,
-        parsed.fens,
-        FAST_PRESET,
-        (p) => {
-          if (p.phase === 1) {
-            setProgressPct(Math.round((p.done / p.total) * 100));
-            setProgressStatus(`Stockfish evaluation: move ${p.done} of ${p.total}`);
-          } else {
-            setProgressPct(Math.round((p.done / p.total) * 100));
-            setProgressStatus(`Deepening critical tactical moments (${p.done}/${p.total})`);
-          }
-        }
-      );
-
-      setProgressPct(100);
-      setProgressStatus("Analysis complete — preparing your review...");
-
-      // Send client evaluations to backend inference layer
-      const res = await analyzeGameWithEvals(pgnText, finalEvals);
-
-      // Store complete ready-to-display analysis in sessionStorage
-      sessionStorage.setItem("current_game_analysis", JSON.stringify(res));
-      sessionStorage.setItem(
-        "analysis_meta",
-        JSON.stringify({
-          pgn: pgnText,
-          useLlm,
-          apiKey: apiKey || undefined,
-          userProvider,
-          isFast: false,
-        })
-      );
-
-      setProgressPct(100);
-      setProgressStatus("Analysis complete! Loading review...");
-
-      // Navigate to /analyse/:id as required
-      router.push(`/analyse/${res.game_id}`);
-    } catch (err: unknown) {
-      console.error("Analysis failed:", err);
-      const msg = err instanceof Error ? err.message : "Analysis failed. Please verify PGN syntax.";
-      setErrorMsg(msg);
-      setIsAnalyzing(false);
-    } finally {
-      engine.terminate();
-    }
+    sessionStorage.setItem(
+      "analysis_meta",
+      JSON.stringify({ pgn, useLlm: true, userProvider: "gemini", isFast: true, chessComGameUuid: game.uuid })
+    );
+    router.push(`/analyse/${encodeURIComponent(game.uuid)}`);
+    openingGamesRef.current.delete(game.uuid);
   };
+
+  const timeClasses = Array.from(new Set(games.map((g) => g.time_class).filter(Boolean))) as string[];
 
   return (
     <NavigationShell>
-      <div className="flex-1 p-4 sm:p-6 md:p-8 max-w-3xl mx-auto w-full flex flex-col gap-5 justify-center">
-        {/* Compact Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#2d2b27]">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/icon.png"
-              alt="Chesslysis Logo"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-contain shadow-md"
-            />
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">Chesslysis</h1>
-              <p className="text-xs text-[#9e9b94]">Chess Analysis & AI Coach</p>
+      <div className="w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-6">
+        {isRestoring ? (
+          <div className="h-64 rounded-2xl border border-[#363430] bg-[#262522] animate-pulse" />
+        ) : !profile || !username ? (
+          <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center">
+            <div className="w-full max-w-xl rounded-2xl border border-[#363430] bg-[#262522] p-6 sm:p-8 text-center">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#81b64c]/15 border border-[#81b64c]/30 flex items-center justify-center text-2xl text-[#81b64c]">
+                ♞
+              </div>
+              <h1 className="mt-5 text-2xl sm:text-3xl font-black text-white">Build your Game Library</h1>
+              <p className="mt-3 text-sm text-[#aaa79f] leading-relaxed">
+                Connect a public Chess.com username to retrieve recent games and review your play in Chesslysis.
+                No password or account login is required.
+              </p>
+              <Link
+                href="/profile"
+                className="inline-flex mt-6 px-5 py-3 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-white text-sm font-bold"
+              >
+                Connect Chess.com profile
+              </Link>
+              <p className="mt-4 text-xs text-[#77746d]">
+                Chesslysis is independent and is not affiliated with Chess.com.
+              </p>
             </div>
           </div>
-        </div>
-
-        {/* Minimal PGN Input Card */}
-        <div className="bg-[#262522] border border-[#363430] rounded-2xl p-5 sm:p-6 shadow-xl flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="pgn-input" className="text-sm font-bold text-white flex items-center gap-2">
-              <span>PGN Game Notation</span>
-            </label>
-
-            {/* Existing PGN Presets */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-[#9e9b94] mr-1">Presets:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setPgnText(SAMPLE_PGNS.englund_trap);
-                  setErrorMsg(null);
-                }}
-                disabled={isAnalyzing}
-                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
-              >
-                Englund Trap
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPgnText(SAMPLE_PGNS.opera_game);
-                  setErrorMsg(null);
-                }}
-                disabled={isAnalyzing}
-                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
-              >
-                Opera Game
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPgnText(SAMPLE_PGNS.qh5_blunder);
-                  setErrorMsg(null);
-                }}
-                disabled={isAnalyzing}
-                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
-              >
-                Queen Blunder
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPgnText(SAMPLE_PGNS.italian_game);
-                  setErrorMsg(null);
-                }}
-                disabled={isAnalyzing}
-                className="px-2.5 py-1 text-xs rounded-lg bg-[#1b1a17] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors disabled:opacity-50"
-              >
-                Italian Game
-              </button>
+        ) : (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#81b64c]">Chess.com Library</p>
+                <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-white">Game Library</h1>
+              </div>
+              <div className="flex items-center gap-3">
+                {profile.avatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={profile.avatar} alt="" className="w-9 h-9 rounded-lg object-cover border border-[#484541]" />
+                ) : (
+                  <div className="w-9 h-9 rounded-lg bg-[#363430] flex items-center justify-center font-bold text-[#81b64c]">
+                    {username.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <input
+                  type="month"
+                  value={archiveMonth}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!value) return;
+                    setArchiveMonth(value);
+                    const [year, month] = value.split("-").map(Number);
+                    void sync(year, month);
+                  }}
+                  aria-label="Game archive month"
+                  className="h-[40px] rounded-xl border border-[#363430] bg-[#262522] px-3 text-xs text-white outline-none focus:border-[#81b64c]"
+                />
+                <button
+                  type="button"
+                  onClick={() => { void sync(); }}
+                  disabled={isSyncing}
+                  className="px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-sm font-bold text-white"
+                >
+                  {isSyncing ? "Syncing…" : "Sync Recent Games"}
+                </button>
+              </div>
             </div>
-          </div>
 
-          <textarea
-            id="pgn-input"
-            value={pgnText}
-            onChange={(e) => {
-              setPgnText(e.target.value);
-              setErrorMsg(null);
-            }}
-            disabled={isAnalyzing}
-            rows={8}
-            placeholder="Paste PGN text here (e.g. 1. e4 e5 2. Nf3 Nc6 3. Bc4...)"
-            className="w-full p-3.5 bg-[#1b1a17] border border-[#363430] rounded-xl text-xs sm:text-sm font-mono text-white placeholder-[#68655e] focus:outline-none focus:border-[#81b64c] transition-colors disabled:opacity-50 resize-y"
-          />
+            {error && (
+              <div className="rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">
+                {error}
+              </div>
+            )}
 
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-900/30 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
-              <span>⚠️</span>
-              <span>{errorMsg}</span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-[#363430] bg-[#262522] p-4">
+                <p className="text-xs text-[#9e9b94]">Games retrieved</p>
+                <p className="mt-1 text-2xl font-black text-white">{games.length}</p>
+              </div>
+              <div className="rounded-xl border border-[#363430] bg-[#262522] p-4">
+                <p className="text-xs text-[#9e9b94]">Wins</p>
+                <p className="mt-1 text-2xl font-black text-[#81b64c]">{stats.wins}</p>
+              </div>
+              <div className="rounded-xl border border-[#363430] bg-[#262522] p-4">
+                <p className="text-xs text-[#9e9b94]">Losses / draws</p>
+                <p className="mt-1 text-2xl font-black text-white">{stats.losses} / {stats.draws}</p>
+              </div>
+              <div className="rounded-xl border border-[#363430] bg-[#262522] p-4">
+                <p className="text-xs text-[#9e9b94]">Win rate</p>
+                <p className="mt-1 text-2xl font-black text-white">{stats.winRate === null ? "—" : `${stats.winRate}%`}</p>
+              </div>
             </div>
-          )}
 
-          {/* Analyze Game Button */}
-          <button
-            type="button"
-            onClick={handleAnalyzePgn}
-            disabled={isAnalyzing || !pgnText.trim()}
-            className="w-full py-3.5 px-6 rounded-xl font-bold text-sm sm:text-base bg-[#81b64c] hover:bg-[#72a342] active:bg-[#638f38] disabled:opacity-50 text-white shadow-lg shadow-[#81b64c]/20 transition-all flex items-center justify-center gap-2"
-          >
-            <span>Analyze Game</span>
-          </button>
-        </div>
+            <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#262522] border border-[#363430] w-fit">
+                {([
+                  ["all", "All"],
+                  ["win", "Wins"],
+                  ["loss", "Losses"],
+                  ["draw", "Draws"],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => { setResultFilter(value); setVisibleCount(12); }}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors ${
+                      resultFilter === value ? "bg-[#81b64c] text-white" : "text-[#aaa79f] hover:text-white"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <input
+                value={search}
+                onChange={(event) => { setSearch(event.target.value); setVisibleCount(12); }}
+                placeholder="Search opponent"
+                className="lg:max-w-xs flex-1 rounded-xl border border-[#363430] bg-[#262522] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#81b64c]"
+              />
+              {timeClasses.length > 0 && (
+                <select
+                  value={timeFilter}
+                  onChange={(event) => { setTimeFilter(event.target.value); setVisibleCount(12); }}
+                  className="rounded-xl border border-[#363430] bg-[#262522] px-3.5 py-2.5 text-sm text-white outline-none"
+                >
+                  <option value="all">All time controls</option>
+                  {timeClasses.map((time) => <option key={time} value={time}>{time}</option>)}
+                </select>
+              )}
+            </div>
+
+            {filteredGames.length === 0 ? (
+              <div className="rounded-2xl border border-[#363430] bg-[#262522] p-10 text-center text-sm text-[#aaa79f]">
+                {games.length === 0 ? "No recent games were available to retrieve." : "No games match these filters."}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {filteredGames.slice(0, visibleCount).map((game) => {
+                    const playerIsWhite = game.player_color
+                      ? game.player_color === "white"
+                      : game.white?.username?.toLowerCase() === username.toLowerCase();
+                    const opponent = playerIsWhite ? (game.black || { username: "", rating: null }) : (game.white || { username: "", rating: null });
+                    const date = formatDate(game.end_time);
+                    const result = game.player_result;
+                    const resultLabel = result === "unknown"
+                      ? "Unknown"
+                      : result.charAt(0).toUpperCase() + result.slice(1);
+                    const resultClass = result === "win"
+                      ? "text-[#81b64c]"
+                      : result === "loss"
+                        ? "text-[#ed7a69]"
+                        : "text-[#c3c0b9]";
+                    const analysisStatus = analysisStatuses[game.uuid];
+                    const statusLabel = analysisStatus === "completed"
+                      ? "Analyzed"
+                      : analysisStatus === "analyzing"
+                        ? "Analyzing"
+                        : analysisStatus === "failed"
+                          ? "Analysis failed"
+                          : "Not analyzed";
+                    const statusClass = analysisStatus === "completed"
+                      ? "border-[#81b64c]/40 bg-[#81b64c]/10 text-[#9bd15d]"
+                      : analysisStatus === "analyzing"
+                        ? "border-sky-400/30 bg-sky-400/10 text-sky-300"
+                        : analysisStatus === "failed"
+                          ? "border-red-500/30 bg-red-500/10 text-red-300"
+                          : "border-[#484541] bg-[#1b1a17] text-[#aaa79f]";
+
+                    return (
+                      <button
+                        key={game.uuid}
+                        type="button"
+                        onClick={() => openGame(game)}
+                        className="text-left rounded-2xl border border-[#363430] bg-[#262522] p-3.5 hover:border-[#5f5b53] transition-colors"
+                      >
+                        <div className="flex gap-3">
+                          <div className="w-[92px] sm:w-[108px] shrink-0">
+                            <MiniBoard game={game} />
+                          </div>
+                          <div className="min-w-0 flex-1 py-0.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-white truncate">{opponent.username || "Opponent unavailable"}</p>
+                                {opponent.rating && <p className="text-xs text-[#9e9b94] mt-0.5">{opponent.rating}</p>}
+                              </div>
+                              <span className={`text-xs font-black ${resultClass}`}>{resultLabel}</span>
+                            </div>
+                            <p className="mt-3 text-xs text-[#aaa79f] truncate">
+                              {game.opening_name || "Opening unavailable"}
+                            </p>
+                            <p className="mt-1 text-[11px] text-[#77746d]">
+                              {[date, game.time_class, formatTimeControl(game.time_control), game.rated ? "Rated" : null].filter(Boolean).join(" · ") || "Details unavailable"}
+                            </p>
+                            <span className={`inline-flex mt-2 rounded-md border px-2 py-1 text-[10px] font-bold ${statusClass}`}>
+                              {statusLabel}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {visibleCount < filteredGames.length && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((count) => count + 12)}
+                    className="mx-auto px-5 py-2.5 rounded-xl border border-[#484541] text-sm font-bold text-[#d1cec7] hover:bg-[#262522]"
+                  >
+                    Load more
+                  </button>
+                )}
+              </>
+            )}
+          </>
+        )}
       </div>
-      {isAnalyzing && (
-        <AnalysisProgressModal status={progressStatus} progress={progressPct} />
-      )}
     </NavigationShell>
   );
 }

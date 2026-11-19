@@ -136,7 +136,7 @@ class TestOpeningBook(unittest.TestCase):
 
     def test_game_leaving_book_marks_non_book(self) -> None:
         """Verifies that once a move leaves the book, subsequent move is not book via /analyze/fast."""
-        pgn_text = "1. e4 e5 2. a3 *"
+        pgn_text = "1. e4 e5 2. h4 *"
         payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
 
         response = self.client.post("/analyze/fast", json=payload)
@@ -154,9 +154,119 @@ class TestOpeningBook(unittest.TestCase):
         self.assertTrue(moves[1]["opening_book_hit"])
         self.assertEqual(moves[1]["classification"], "BOOK")
 
-        # Move 3 (a3): Not book
+        # Move 3 (h4): Not book
         self.assertFalse(moves[2]["opening_book_hit"])
         self.assertIn(moves[2]["classification"], ["BRILLIANT", "GREAT", "BEST", "EXCELLENT", "GOOD", "INACCURACY", "MISS", "MISTAKE", "BLUNDER"])
+
+    def test_sicilian_najdorf_game_sequence(self) -> None:
+        """Verifies full Sicilian Najdorf line is recognized as theoretical Book moves."""
+        # 1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6
+        pgn_text = "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/fast", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        moves = data["moves"]
+        self.assertEqual(len(moves), 10)
+
+        # All 10 plies of Najdorf should be recognized book moves
+        for i, move in enumerate(moves):
+            self.assertTrue(
+                move["opening_book_hit"],
+                f"Move {i+1} ({move['move_san']}) should be in book",
+            )
+            self.assertEqual(move["classification"], "BOOK")
+
+    def test_french_defense_game_sequence(self) -> None:
+        """Verifies French Defense Classical line is recognized as Book."""
+        # 1. e4 e6 2. d4 d5 3. Nc3 Nf6
+        pgn_text = "1. e4 e6 2. d4 d5 3. Nc3 Nf6 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/fast", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        moves = data["moves"]
+        self.assertEqual(len(moves), 6)
+
+        for i, move in enumerate(moves):
+            self.assertTrue(
+                move["opening_book_hit"],
+                f"Move {i+1} ({move['move_san']}) should be in book",
+            )
+            self.assertEqual(move["classification"], "BOOK")
+
+    def test_queens_gambit_declined_sequence(self) -> None:
+        """Verifies Queen's Gambit Declined line is recognized as Book."""
+        # 1. d4 d5 2. c4 e6 3. Nc3 Nf6
+        pgn_text = "1. d4 d5 2. c4 e6 3. Nc3 Nf6 *"
+        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+
+        response = self.client.post("/analyze/fast", json=payload)
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        moves = data["moves"]
+        self.assertEqual(len(moves), 6)
+
+        for i, move in enumerate(moves):
+            self.assertTrue(
+                move["opening_book_hit"],
+                f"Move {i+1} ({move['move_san']}) should be in book",
+            )
+            self.assertEqual(move["classification"], "BOOK")
+
+    def test_transposition_recognition(self) -> None:
+        """Verifies that recognized opening lines reached via transposition are identified."""
+        # Order A: 1. d4 d5 2. Nf3 Nf6 (Queen's Pawn Game: Zukertort Variation)
+        pgn_a = "1. d4 d5 2. Nf3 Nf6 *"
+        payload_a = {"pgn": pgn_a, "player_level": "intermediate", "use_llm": False}
+        res_a = self.client.post("/analyze/fast", json=payload_a)
+        self.assertEqual(res_a.status_code, 200)
+        data_a = res_a.json()
+        self.assertEqual(len(data_a["moves"]), 4)
+        for i, move in enumerate(data_a["moves"]):
+            self.assertTrue(move["opening_book_hit"], f"Order A ply {i+1} should be book")
+
+        # Order B (transposed): 1. Nf3 d5 2. d4 Nf6 (Réti Opening transposing to Queen's Pawn)
+        pgn_b = "1. Nf3 d5 2. d4 Nf6 *"
+        payload_b = {"pgn": pgn_b, "player_level": "intermediate", "use_llm": False}
+        res_b = self.client.post("/analyze/fast", json=payload_b)
+        self.assertEqual(res_b.status_code, 200)
+        data_b = res_b.json()
+        self.assertEqual(len(data_b["moves"]), 4)
+        for i, move in enumerate(data_b["moves"]):
+            self.assertTrue(move["opening_book_hit"], f"Order B ply {i+1} should be book")
+
+    def test_tactical_blunder_after_leaving_book_never_classified_book(self) -> None:
+        """Verifies that a tactical blunder played after leaving theory is NEVER classified BOOK."""
+        # 1. e4 e5 (book) 2. Nf3 (book) 2... f6?! (deviation/weakness)
+        # 3. Nxe5 fxe5 4. Qh5+ Ke7 5. Qxe5+ Kf7 6. Bc4+ d5 7. Bxd5+
+        from backend.engine.opening_book import classify_game_opening_sequence
+
+        # Damiano Defense sequence: e4 e5 Nf3 f6 Nxe5 fxe5 Qh5+
+        game_uci = ["e2e4", "e7e5", "g1f3", "f7f6", "f3e5", "f6e5", "d1h5"]
+        results = classify_game_opening_sequence(game_uci)
+
+        # First 3 plies are recognized book: 1. e4, 1... e5, 2. Nf3
+        self.assertTrue(results[0].is_book, "1. e4 must be book")
+        self.assertTrue(results[1].is_book, "1... e5 must be book")
+        self.assertTrue(results[2].is_book, "2. Nf3 must be book")
+
+        # Once 2... f6 or 3. Nxe5 deviates or follows, all moves after deviation must be False
+        # (even if subsequent moves occur, none should be marked book after deviation)
+        has_deviated = False
+        for i, r in enumerate(results):
+            if not r.is_book:
+                has_deviated = True
+            if has_deviated:
+                self.assertFalse(
+                    r.is_book,
+                    f"Move at index {i} after deviation must NOT be marked book",
+                )
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ class OpeningBookEntry:
 
 # In-memory singleton opening book cache
 _OPENING_BOOK_CACHE: Optional[Dict[str, OpeningBookEntry]] = None
+_LICHESS_TRIE_CACHE: Optional[Dict] = None
 
 
 def get_canonical_position_key(board_or_fen: Union[chess.Board, str]) -> str:
@@ -117,3 +118,123 @@ def is_book_move(board_or_fen: Union[chess.Board, str], move_san_or_uci: str) ->
 
     move_clean = move_san_or_uci.strip()
     return move_clean in entry.moves
+
+
+def load_lichess_opening_trie(json_path: Optional[str] = None, force_reload: bool = False) -> Dict:
+    global _LICHESS_TRIE_CACHE
+    if _LICHESS_TRIE_CACHE is not None and not force_reload:
+        return _LICHESS_TRIE_CACHE
+    if json_path is None:
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        json_path = os.path.join(base_dir, "data", "lichess_openings_trie.json")
+    try:
+        with open(json_path, "r", encoding="utf-8") as f:
+            _LICHESS_TRIE_CACHE = json.load(f)
+    except Exception:
+        _LICHESS_TRIE_CACHE = {}
+    return _LICHESS_TRIE_CACHE
+
+
+def lookup_opening_sequence(uci_moves: List[str]) -> Optional[OpeningBookEntry]:
+    """Returns the longest recognized opening entry for an exact UCI move prefix."""
+    trie = load_lichess_opening_trie()
+    node = trie
+    longest: Optional[OpeningBookEntry] = None
+    for uci in uci_moves:
+        children = node.get("n", {}) if isinstance(node, dict) else {}
+        node = children.get(uci)
+        if node is None:
+            break
+        if node.get("e") or node.get("o"):
+            longest = OpeningBookEntry(
+                name=node.get("o") or "Unknown Opening",
+                eco=node.get("e"),
+                moves=[],
+            )
+    return longest
+
+
+def is_book_move_sequence(uci_moves: List[str], next_move_uci: str) -> bool:
+    """Recognizes a played move only while the full sequence remains in theory."""
+    trie = load_lichess_opening_trie()
+    node = trie
+    for uci in uci_moves:
+        children = node.get("n", {}) if isinstance(node, dict) else {}
+        node = children.get(uci)
+        if node is None:
+            return False
+    children = node.get("n", {}) if isinstance(node, dict) else {}
+    return next_move_uci in children
+
+
+@dataclass
+class MoveOpeningClassification:
+    """Classification result for a single move within a game sequence."""
+    is_book: bool
+    opening_name: Optional[str] = None
+    eco: Optional[str] = None
+    book_continuations: List[str] = field(default_factory=list)
+
+
+def classify_game_opening_sequence(uci_moves: List[str]) -> List[MoveOpeningClassification]:
+    """Replays a game move-by-move from the starting position through the Lichess opening trie.
+
+    - Every move that continues a recognized theoretical opening line receives is_book = True.
+    - Once the game plays a move not in the trie's continuation set, the game has deviated.
+    - After deviation, ALL subsequent moves receive is_book = False.
+    """
+    trie = load_lichess_opening_trie()
+    results: List[MoveOpeningClassification] = []
+
+    current_node = trie
+    deviated = False
+    last_eco: Optional[str] = None
+    last_name: Optional[str] = None
+
+    for uci in uci_moves:
+        if deviated or not isinstance(current_node, dict):
+            results.append(
+                MoveOpeningClassification(
+                    is_book=False,
+                    opening_name=last_name,
+                    eco=last_eco,
+                    book_continuations=[],
+                )
+            )
+            continue
+
+        children = current_node.get("n", {}) if isinstance(current_node, dict) else {}
+        if uci in children:
+            next_node = children[uci]
+            eco = next_node.get("e") or last_eco
+            name = next_node.get("o") or last_name
+            if eco:
+                last_eco = eco
+            if name:
+                last_name = name
+
+            next_children = list(next_node.get("n", {}).keys()) if isinstance(next_node, dict) else []
+
+            results.append(
+                MoveOpeningClassification(
+                    is_book=True,
+                    opening_name=last_name or name or "Theoretical Opening Move",
+                    eco=last_eco or eco,
+                    book_continuations=next_children,
+                )
+            )
+            current_node = next_node
+        else:
+            deviated = True
+            results.append(
+                MoveOpeningClassification(
+                    is_book=False,
+                    opening_name=last_name,
+                    eco=last_eco,
+                    book_continuations=list(children.keys()),
+                )
+            )
+            current_node = None
+
+    return results
+

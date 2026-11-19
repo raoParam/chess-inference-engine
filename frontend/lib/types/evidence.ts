@@ -39,6 +39,7 @@ export interface MoveEvidence {
   eval_after: PositionEvalEvidence;
   time_spent_ms?: number;
   stage: 1 | 2;
+  history_uci?: string[];
 }
 
 export interface AnalysisEvidence {

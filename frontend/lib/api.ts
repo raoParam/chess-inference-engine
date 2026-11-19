@@ -60,6 +60,8 @@ export interface ConceptMatch {
 export interface MoveAnalysis {
   move_san: string;
   move_uci: string;
+  classificationStatus?: "pending" | "analyzing" | "completed" | "failed" | "error";
+  explanationState?: "not_requested" | "loading" | "completed" | "error";
   san?: string;
   uci?: string;
   best_move_uci?: string;
@@ -97,6 +99,58 @@ export interface GameAnalysisResponse {
   game_id: string;
   moves: MoveAnalysis[];
   summary: GameAnalysisSummary;
+}
+
+export interface ChessComProfile {
+  username: string;
+  name?: string | null;
+  avatar?: string | null;
+  title?: string | null;
+  country?: string | null;
+  location?: string | null;
+  followers: number;
+  joined?: number | null;
+  last_online?: number | null;
+  is_streamer: boolean;
+  url?: string | null;
+}
+
+export interface ChessComGame {
+  uuid: string;
+  url: string;
+  pgn?: string | null;
+  white: { username: string; rating?: number | null };
+  black: { username: string; rating?: number | null };
+  player_color?: "white" | "black" | null;
+  player_result: "win" | "loss" | "draw" | "unknown";
+  result?: string | null;
+  winner?: string | null;
+  time_control?: string | null;
+  time_class?: string | null;
+  rated: boolean;
+  opening_name?: string | null;
+  eco?: string | null;
+  end_time?: number | null;
+}
+
+export interface ChessComStats {
+  wins: number;
+  losses: number;
+  draws: number;
+  unknown: number;
+  win_rate?: number | null;
+}
+
+export interface ChessComGamesResponse {
+  username: string;
+  profile: ChessComProfile;
+  games: ChessComGame[];
+  synced_count: number;
+  archived_count: number;
+  cache_hit: boolean;
+  year?: number | null;
+  month?: number | null;
+  stats: ChessComStats;
 }
 
 export function normalizeMoveAnalysis(move: MoveAnalysis | (MoveAnalysis & { san?: string; uci?: string })): MoveAnalysis {
@@ -138,6 +192,52 @@ export function getApiBaseUrl(): string {
   }
 
   return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+}
+
+export async function validateChessComProfile(username: string): Promise<ChessComProfile> {
+  const normalized = username.trim().toLowerCase();
+  const res = await requestWithRetry(`/chesscom/profile/${encodeURIComponent(normalized)}`, {
+    method: "GET",
+  }, 1, 20000);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ detail: "Could not validate this Chess.com profile." }));
+    throw new Error(data.detail || "Could not validate this Chess.com profile.");
+  }
+  return res.json();
+}
+
+export async function syncChessComGames(
+  username: string,
+  limit = 30,
+  year?: number,
+  month?: number
+): Promise<ChessComGamesResponse> {
+  const res = await requestWithRetry("/chesscom/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      username: username.trim().toLowerCase(),
+      limit,
+      year: year ?? null,
+      month: month ?? null,
+    }),
+  }, 1, 60000);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ detail: "Could not synchronize recent games." }));
+    throw new Error(data.detail || "Could not synchronize recent games.");
+  }
+  return res.json();
+}
+
+export async function getChessComGame(uuid: string): Promise<ChessComGame> {
+  const res = await requestWithRetry(`/chesscom/game/${encodeURIComponent(uuid)}`, {
+    method: "GET",
+  }, 0, 20000);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ detail: "Game is no longer available." }));
+    throw new Error(data.detail || "Game is no longer available.");
+  }
+  return res.json();
 }
 
 async function requestWithRetry(

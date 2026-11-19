@@ -22,6 +22,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
     } catch {}
   }, []);
 
+
   const toggleSidebar = () => {
     const next = !isCollapsed;
     setIsCollapsed(next);
@@ -65,7 +66,6 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       label: "Profile",
       href: "/profile",
       isActive: pathname === "/profile",
-      badge: "Soon",
       icon: (
         <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -148,11 +148,6 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
                 {!isCollapsed && (
                   <div className="flex-1 flex items-center justify-between">
                     <span className="text-sm">{item.label}</span>
-                    {item.badge && (
-                      <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-[#363430] text-[#c3c0b9]">
-                        {item.badge}
-                      </span>
-                    )}
                   </div>
                 )}
               </Link>
@@ -184,11 +179,6 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
             >
               <div className="relative">
                 {item.icon}
-                {item.badge && (
-                  <span className="absolute -top-1 -right-3 text-[9px] font-bold px-1 rounded-full bg-[#363430] text-[#c3c0b9]">
-                    {item.badge}
-                  </span>
-                )}
               </div>
               <span className={`text-[11px] ${active ? "font-bold" : "font-medium"}`}>{item.label}</span>
             </Link>

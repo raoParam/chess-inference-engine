@@ -72,8 +72,22 @@ export default function MoveList({
             const isWhiteSelected = row.whiteIndex === selectedMoveIndex;
             const isBlackSelected = row.blackIndex === selectedMoveIndex;
 
-            const whiteBadge = row.whiteMove ? getBadgeColor(row.whiteMove.classification) : null;
-            const blackBadge = row.blackMove ? getBadgeColor(row.blackMove.classification) : null;
+            const whiteBadge =
+              row.whiteMove &&
+              row.whiteMove.classificationStatus !== "analyzing" &&
+              row.whiteMove.classificationStatus !== "pending" &&
+              row.whiteMove.classificationStatus !== "error" &&
+              row.whiteMove.classificationStatus !== "failed"
+                ? getBadgeColor(row.whiteMove.classification)
+                : null;
+            const blackBadge =
+              row.blackMove &&
+              row.blackMove.classificationStatus !== "analyzing" &&
+              row.blackMove.classificationStatus !== "pending" &&
+              row.blackMove.classificationStatus !== "error" &&
+              row.blackMove.classificationStatus !== "failed"
+                ? getBadgeColor(row.blackMove.classification)
+                : null;
 
             return (
               <div
@@ -99,14 +113,21 @@ export default function MoveList({
                       }`}
                     >
                       <span className="font-semibold">{row.whiteMove.move_san || row.whiteMove.move_uci}</span>
-                      {whiteBadge && (
+                      {row.whiteMove?.classificationStatus === "analyzing" || row.whiteMove?.classificationStatus === "pending" ? (
+                        <span className="flex items-center gap-1 text-[9px] text-[#a8a6a2]">
+                          <span className="h-2.5 w-2.5 rounded-full border border-[#81b64c] border-t-transparent animate-spin" />
+                          Analyzing...
+                        </span>
+                      ) : row.whiteMove?.classificationStatus === "error" || row.whiteMove?.classificationStatus === "failed" ? (
+                        <span className="text-[9px] text-[#fa412d]">Retry analysis</span>
+                      ) : whiteBadge ? (
                         <span
                           className={`text-[9px] px-1.5 py-[2px] leading-none rounded font-extrabold tracking-tight ${whiteBadge.bg}`}
                           title={row.whiteMove.classification}
                         >
                           {whiteBadge.label}
                         </span>
-                      )}
+                      ) : null}
                     </button>
                   )}
                 </div>
@@ -125,14 +146,21 @@ export default function MoveList({
                       }`}
                     >
                       <span className="font-semibold">{row.blackMove.move_san || row.blackMove.move_uci}</span>
-                      {blackBadge && (
+                      {row.blackMove?.classificationStatus === "analyzing" || row.blackMove?.classificationStatus === "pending" ? (
+                        <span className="flex items-center gap-1 text-[9px] text-[#a8a6a2]">
+                          <span className="h-2.5 w-2.5 rounded-full border border-[#81b64c] border-t-transparent animate-spin" />
+                          Analyzing...
+                        </span>
+                      ) : row.blackMove?.classificationStatus === "error" || row.blackMove?.classificationStatus === "failed" ? (
+                        <span className="text-[9px] text-[#fa412d]">Retry analysis</span>
+                      ) : blackBadge ? (
                         <span
                           className={`text-[9px] px-1.5 py-[2px] leading-none rounded font-extrabold tracking-tight ${blackBadge.bg}`}
                           title={row.blackMove.classification}
                         >
                           {blackBadge.label}
                         </span>
-                      )}
+                      ) : null}
                     </button>
                   )}
                 </div>

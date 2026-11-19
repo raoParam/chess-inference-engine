@@ -11,6 +11,63 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
+class ChessComProfileSchema(BaseModel):
+    username: str
+    name: Optional[str] = None
+    avatar: Optional[str] = None
+    title: Optional[str] = None
+    country: Optional[str] = None
+    location: Optional[str] = None
+    followers: int = 0
+    joined: Optional[int] = None
+    last_online: Optional[int] = None
+    is_streamer: bool = False
+    url: Optional[str] = None
+
+
+class ChessComPlayerSchema(BaseModel):
+    username: str
+    rating: Optional[int] = None
+
+
+class ChessComStatsSchema(BaseModel):
+    wins: int = 0
+    losses: int = 0
+    draws: int = 0
+    unknown: int = 0
+    win_rate: Optional[float] = None
+
+
+class ChessComGameSchema(BaseModel):
+    uuid: str
+    url: str
+    pgn: Optional[str] = None
+    white: ChessComPlayerSchema
+    black: ChessComPlayerSchema
+    player_color: Optional[Literal["white", "black"]] = None
+    player_result: Literal["win", "loss", "draw", "unknown"] = "unknown"
+    result: Optional[str] = None
+    winner: Optional[str] = None
+    time_control: Optional[str] = None
+    time_class: Optional[str] = None
+    rated: bool = False
+    opening_name: Optional[str] = None
+    eco: Optional[str] = None
+    end_time: Optional[int] = None
+
+
+class ChessComGamesResponse(BaseModel):
+    username: str
+    profile: ChessComProfileSchema
+    games: List[ChessComGameSchema]
+    synced_count: int
+    archived_count: int
+    cache_hit: bool = False
+    year: Optional[int] = None
+    month: Optional[int] = None
+    stats: ChessComStatsSchema = Field(default_factory=ChessComStatsSchema)
+
+
 # ==========================================
 # Dataclasses
 # ==========================================
@@ -322,6 +379,7 @@ class MoveEvidenceSchema(BaseModel):
     eval_after: PositionEvalEvidenceSchema
     time_spent_ms: Optional[int] = Field(default=None, ge=0)
     stage: Literal[1, 2] = 1
+    history_uci: Optional[List[str]] = Field(default=None)
 
 
 class AnalysisEvidenceSchema(BaseModel):

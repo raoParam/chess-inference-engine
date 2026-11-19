@@ -4,8 +4,8 @@ import React from "react";
 export const BOARD_THEME = {
   lightSquare: "#eeeed2", // Warm cream / light tan
   darkSquare: "#779952", // Natural muted olive green
-  lastMoveFrom: "rgba(205, 210, 106, 0.45)", // Translucent yellow-green for move origin
-  lastMoveTo: "rgba(205, 210, 106, 0.7)", // Prominent translucent yellow-green for destination
+  lastMoveFrom: "rgba(205, 210, 106, 0.50)", // slightly stronger
+  lastMoveTo: "rgba(205, 210, 106, 0.75)",   // stronger destination
   selectedSquare: "rgba(247, 214, 76, 0.65)", // Vibrant warm gold for active selection
   selectedSquareBorder: "inset 0 0 0 2px rgba(234, 179, 8, 0.85)", // Crisp inset border for selected square
   checkHighlight:
@@ -52,7 +52,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth={2.4}
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
         className="w-3.5 h-3.5 text-white"
@@ -90,18 +90,14 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
   },
   BEST: {
     bg: "bg-[#81b64c]",
-    border: "border-[#5e8b32]/50",
+    border: "",
     text: "Best Move",
     label: "★",
     title: "is the best move",
     titleColor: "text-[#81b64c]",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        fill="currentColor"
-        className="w-3.5 h-3.5 text-white"
-      >
-        <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+      <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5 text-white">
+        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
       </svg>
     ),
   },
@@ -113,14 +109,9 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is excellent",
     titleColor: "text-[#81b64c]",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={3.5}
-        className="w-3.5 h-3.5 text-white"
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="w-3.5 h-3.5 text-white">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
       </svg>
     ),
   },
@@ -132,13 +123,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is a good move",
     titleColor: "text-[#95bb4a]",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={3.5}
-        className="w-3.5 h-3.5 text-white"
-      >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} className="w-3.5 h-3.5 text-white">
         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
       </svg>
     ),
@@ -194,7 +179,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth={3.5}
+        strokeWidth={3}
         className="w-3.5 h-3.5 text-white"
       >
         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />

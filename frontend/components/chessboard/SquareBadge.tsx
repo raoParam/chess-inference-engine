@@ -3,7 +3,7 @@
 import React, { useMemo } from "react";
 import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 
-function getSquarePixelOffsets(
+export function getSquarePixelOffsets(
   square: string,
   orientation: "white" | "black",
   width: number
@@ -65,7 +65,7 @@ export function SquareBadge({
       title={badgeConfig.text}
     >
       <div
-        className={`rounded-full flex items-center justify-center shadow-lg border-2 border-[#161512] ${badgeConfig.bg} ${badgeConfig.border} ring-1 ring-white/40`}
+        className={`rounded-full flex items-center justify-center shadow-lg ${badgeConfig.bg} ring-1 ring-white/20`}
         style={{
           width: `${badgeSize}px`,
           height: `${badgeSize}px`,
@@ -73,6 +73,40 @@ export function SquareBadge({
       >
         {badgeConfig.icon}
       </div>
+    </div>
+  );
+}
+
+export function SquareSpinner({
+  square,
+  boardOrientation,
+  boardWidth,
+}: {
+  square?: string;
+  boardOrientation: "white" | "black";
+  boardWidth: number;
+}): React.JSX.Element | null {
+  const badgePosition = useMemo(() => {
+    if (!square || boardWidth <= 0) return null;
+    return getSquarePixelOffsets(square, boardOrientation, boardWidth);
+  }, [square, boardOrientation, boardWidth]);
+
+  if (!badgePosition) return null;
+
+  const spinnerSize = Math.max(18, Math.min(26, Math.round(badgePosition.size * 0.34)));
+
+  return (
+    <div
+      className="absolute pointer-events-none z-30 flex items-center justify-center drop-shadow-md"
+      style={{
+        left: `${badgePosition.left + badgePosition.size - spinnerSize - 2}px`,
+        top: `${badgePosition.top + 2}px`,
+        width: `${spinnerSize}px`,
+        height: `${spinnerSize}px`,
+      }}
+      title="Analyzing move..."
+    >
+      <div className="w-full h-full rounded-full border-2 border-[#81b64c] border-t-transparent animate-spin bg-[#161512]/90 shadow-lg" />
     </div>
   );
 }

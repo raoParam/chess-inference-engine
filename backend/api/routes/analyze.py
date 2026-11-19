@@ -20,7 +20,12 @@ import chess
 from fastapi import APIRouter, HTTPException, Request, status
 
 from backend.config import EXPLAIN_MAX_PER_HOUR, MATE_EVAL_MAX
-from backend.engine.opening_book import OpeningBookEntry, lookup_opening
+from backend.engine.opening_book import (
+    OpeningBookEntry,
+    classify_game_opening_sequence,
+    is_book_move_sequence,
+    lookup_opening,
+)
 from backend.engine.position_delta import compute_position_delta
 from backend.engine.position_parser import apply_move, parse_fen, parse_pgn, pv_to_san
 from backend.explanation.llm_generator import build_llm_prompt, get_explanation
@@ -581,24 +586,16 @@ def _analyze_game_internal(
                     detail=f"position mismatch at {i}",
                 )
 
-    book_hits: Dict[int, OpeningBookEntry] = {}
+    uci_moves = [m["uci"] for m in moves_data]
+    opening_classifications = classify_game_opening_sequence(uci_moves)
     game_opening_name: Optional[str] = None
     game_opening_eco: Optional[str] = None
-    consecutive_misses = 0
 
-    for idx, fen in enumerate(expected_fens):
-        entry = lookup_opening(fen)
-        if entry:
-            consecutive_misses = 0
-            book_hits[idx] = entry
-            if entry.name:
-                game_opening_name = entry.name
-            if entry.eco:
-                game_opening_eco = entry.eco
-        else:
-            consecutive_misses += 1
-            if consecutive_misses >= 3:
-                break
+    for oc in opening_classifications:
+        if oc.opening_name:
+            game_opening_name = oc.opening_name
+        if oc.eco:
+            game_opening_eco = oc.eco
 
     results: List[StockfishResult] = []
     for i, fen in enumerate(expected_fens):
@@ -608,15 +605,10 @@ def _analyze_game_internal(
 
     final_moves: List[MoveAnalysisSchema] = []
     for i, move_info in enumerate(moves_data):
-        book_entry = book_hits.get(i)
-        is_book = False
-        op_name = None
-        book_moves = []
-        if book_entry:
-            op_name = book_entry.name
-            book_moves = book_entry.moves
-            if move_info["san"] in book_entry.moves or move_info["uci"] in book_entry.moves:
-                is_book = True
+        oc = opening_classifications[i] if i < len(opening_classifications) else None
+        is_book = oc.is_book if oc else False
+        op_name = oc.opening_name if oc else None
+        book_moves = oc.book_continuations if oc else []
 
         stage = 1
         if positions is not None:
@@ -782,25 +774,17 @@ def analyze_game_evidence(evidence: AnalysisEvidenceSchema) -> ExplanationRespon
             detail="Evidence must contain at least one move.",
         )
 
-    # 1. Opening book detection
-    book_hits: Dict[int, OpeningBookEntry] = {}
+    # 1. Opening book detection via sequential Lichess trie traversal
+    uci_moves = [m.uci for m in evidence.moves]
+    opening_classifications = classify_game_opening_sequence(uci_moves)
     game_opening_name: Optional[str] = None
     game_opening_eco: Optional[str] = None
-    consecutive_misses = 0
 
-    for idx, move in enumerate(evidence.moves):
-        entry = lookup_opening(move.fen_before)
-        if entry:
-            consecutive_misses = 0
-            book_hits[idx] = entry
-            if entry.name:
-                game_opening_name = entry.name
-            if entry.eco:
-                game_opening_eco = entry.eco
-        else:
-            consecutive_misses += 1
-            if consecutive_misses >= 3:
-                break
+    for oc in opening_classifications:
+        if oc.opening_name:
+            game_opening_name = oc.opening_name
+        if oc.eco:
+            game_opening_eco = oc.eco
 
     if evidence.game_metadata:
         if not game_opening_name and evidence.game_metadata.get("opening_name"):
@@ -855,15 +839,10 @@ def analyze_game_evidence(evidence: AnalysisEvidenceSchema) -> ExplanationRespon
         sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
         sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
 
-        book_entry = book_hits.get(i)
-        is_book = False
-        op_name = None
-        book_moves: List[str] = []
-        if book_entry:
-            op_name = book_entry.name
-            book_moves = book_entry.moves
-            if m.san in book_entry.moves or m.uci in book_entry.moves:
-                is_book = True
+        oc = opening_classifications[i] if i < len(opening_classifications) else None
+        is_book = oc.is_book if oc else False
+        op_name = oc.opening_name if oc else None
+        book_moves: List[str] = oc.book_continuations if oc else []
 
         is_recap = False
         if i > 0:
@@ -961,15 +940,32 @@ def analyze_move_evidence(request: MoveAnalysisEvidenceRequest) -> MoveExplanati
     sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
     sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
 
-    book_entry = lookup_opening(m.fen_before)
     is_book = False
     op_name = None
     book_moves: List[str] = []
-    if book_entry:
-        op_name = book_entry.name
-        book_moves = book_entry.moves
-        if m.san in book_entry.moves or m.uci in book_entry.moves:
-            is_book = True
+
+    if m.history_uci is not None:
+        full_seq = list(m.history_uci) + [m.uci]
+        op_seq = classify_game_opening_sequence(full_seq)
+        if op_seq:
+            curr_op = op_seq[-1]
+            is_book = curr_op.is_book
+            op_name = curr_op.opening_name
+            book_moves = curr_op.book_continuations
+    elif m.index == 0:
+        op_seq = classify_game_opening_sequence([m.uci])
+        if op_seq:
+            curr_op = op_seq[-1]
+            is_book = curr_op.is_book
+            op_name = curr_op.opening_name
+            book_moves = curr_op.book_continuations
+    else:
+        book_entry = lookup_opening(m.fen_before)
+        if book_entry:
+            op_name = book_entry.name
+            book_moves = book_entry.moves
+            if m.san in book_entry.moves or m.uci in book_entry.moves:
+                is_book = True
 
     res = execute_move_analysis_pipeline(
         fen_before=m.fen_before,
@@ -1048,15 +1044,32 @@ def explain_move_evidence(request: ExplainEvidenceRequest, raw_req: Request) -> 
     sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
     sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
 
-    book_entry = lookup_opening(m.fen_before)
     is_book = False
     op_name = None
     book_moves: List[str] = []
-    if book_entry:
-        op_name = book_entry.name
-        book_moves = book_entry.moves
-        if m.san in book_entry.moves or m.uci in book_entry.moves:
-            is_book = True
+
+    if m.history_uci is not None:
+        full_seq = list(m.history_uci) + [m.uci]
+        op_seq = classify_game_opening_sequence(full_seq)
+        if op_seq:
+            curr_op = op_seq[-1]
+            is_book = curr_op.is_book
+            op_name = curr_op.opening_name
+            book_moves = curr_op.book_continuations
+    elif m.index == 0:
+        op_seq = classify_game_opening_sequence([m.uci])
+        if op_seq:
+            curr_op = op_seq[-1]
+            is_book = curr_op.is_book
+            op_name = curr_op.opening_name
+            book_moves = curr_op.book_continuations
+    else:
+        book_entry = lookup_opening(m.fen_before)
+        if book_entry:
+            op_name = book_entry.name
+            book_moves = book_entry.moves
+            if m.san in book_entry.moves or m.uci in book_entry.moves:
+                is_book = True
 
     best_uci = m.eval_before.best_move_uci or (m.eval_before.pv[0] if m.eval_before.pv else "")
 

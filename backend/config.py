@@ -63,3 +63,7 @@ GEMINI_API_KEY_2: str = os.getenv("GEMINI_API_KEY_2", "").strip().strip('"').str
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip().strip('"').strip("'")
 GROQ_MODELS: List[str] = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
 
+# Chess.com PubAPI integration
+CHESSCOM_USER_AGENT: str = os.getenv("CHESSLYSIS_USER_AGENT", "Chesslysis")
+CHESSCOM_CONTACT: str = os.getenv("CHESSLYSIS_CONTACT", "")
+

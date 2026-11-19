@@ -12,7 +12,7 @@ const CHESS_TIPS = [
 
 interface AnalysisProgressModalProps {
   status: string;
-  progress: number;
+  progress?: number;
 }
 
 export default function AnalysisProgressModal({
@@ -48,19 +48,19 @@ export default function AnalysisProgressModal({
 
         <div className="mt-5 flex items-center justify-between text-xs">
           <span className="font-semibold text-[#c3c0b9]">Analysis progress</span>
-          <span className="font-bold text-[#81b64c]">{progress}%</span>
+          <span className="font-bold text-[#81b64c]">{typeof progress === "number" ? `${progress}%` : "Working"}</span>
         </div>
         <div
           className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#1b1a17]"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={progress}
+          aria-valuenow={typeof progress === "number" ? progress : undefined}
           aria-label="Game analysis progress"
         >
           <div
             className="h-full rounded-full bg-[#81b64c] transition-[width] duration-300 ease-out"
-            style={{ width: `${progress}%` }}
+            style={{ width: typeof progress === "number" ? `${progress}%` : "35%" }}
           />
         </div>
 
