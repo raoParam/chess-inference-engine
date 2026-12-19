@@ -3,7 +3,6 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { Chess } from "chess.js";
 import { MoveAnalysis } from "../api";
-import { playMoveSound } from "../audio";
 
 export function extractPgnResult(pgn?: string): string | null {
   if (!pgn) return null;
@@ -164,23 +163,6 @@ export function useReviewNavigation({
     onBeforeNavigate?.();
     setSelectedMoveIndex((prev) => {
       const nextIdx = Math.min(moves.length - 1, prev + 1);
-      if (nextIdx > prev && moves[nextIdx]) {
-        const m = moves[nextIdx];
-        const san = m.move_san || "";
-        const uci = m.move_uci || "";
-        const isCap = Boolean(m.position_delta?.captured_piece || san.includes("x"));
-        const isChkMate = Boolean(san.includes("#"));
-        const isChk = Boolean(m.position_delta?.is_check || san.includes("+"));
-        const isCastle = Boolean(
-          m.position_delta?.is_castling ||
-          san.startsWith("O-O") ||
-          uci === "e1g1" ||
-          uci === "e1c1" ||
-          uci === "e8g8" ||
-          uci === "e8c8"
-        );
-        playMoveSound(isCap, isChk, isChkMate, isCastle);
-      }
       return nextIdx;
     });
   }, [moves, onBeforeNavigate, onStep]);
@@ -200,26 +182,9 @@ export function useReviewNavigation({
   const handleSelectMove = useCallback(
     (index: number) => {
       onBeforeNavigate?.();
-      if (index !== selectedMoveIndex && moves[index]) {
-        const m = moves[index];
-        const san = m.move_san || "";
-        const uci = m.move_uci || "";
-        const isCap = Boolean(m.position_delta?.captured_piece || san.includes("x"));
-        const isChkMate = Boolean(san.includes("#"));
-        const isChk = Boolean(m.position_delta?.is_check || san.includes("+"));
-        const isCastle = Boolean(
-          m.position_delta?.is_castling ||
-          san.startsWith("O-O") ||
-          uci === "e1g1" ||
-          uci === "e1c1" ||
-          uci === "e8g8" ||
-          uci === "e8c8"
-        );
-        playMoveSound(isCap, isChk, isChkMate, isCastle);
-      }
       setSelectedMoveIndex(index);
     },
-    [moves, selectedMoveIndex, onBeforeNavigate]
+    [onBeforeNavigate]
   );
 
   const handleKeyDown = useCallback(

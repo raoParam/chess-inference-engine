@@ -4,7 +4,6 @@ import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { Chess } from "chess.js";
 import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, normalizeMoveAnalysis } from "../api";
 import { StockfishEngine } from "../engine/stockfishEngine";
-import { playMoveSound } from "../audio";
 import type { MoveEvidence } from "../types/evidence";
 import { analyzePlayedPosition, analyzePosition, toPositionEvalEvidence } from "../engine/gameAnalysis";
 
@@ -88,7 +87,6 @@ export function useExploreMode({ boardPosition, selectedMoveIndex, mainline, api
       const parentId = activeVariation?.id || (selectedMoveIndex >= 0 ? `main:${selectedMoveIndex}` : null);
       const rootIndex = activeVariation?.rootIndex ?? selectedMoveIndex;
       const existing = variations.find(node => node.parentId === parentId && node.uci === uci);
-      playMoveSound(Boolean(move.captured), chess.inCheck() && !chess.isCheckmate(), chess.isCheckmate(), move.san.startsWith("O-O"));
       if (existing) {
         setActiveId(existing.id);
         return true;

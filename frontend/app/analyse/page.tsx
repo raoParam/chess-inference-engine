@@ -15,7 +15,6 @@ import SettingsSheet from "@/components/SettingsSheet";
 import NavigationShell from "@/components/NavigationShell";
 import { useLiveAnalysis, type PositionAnalysisSnapshot } from "@/lib/useLiveAnalysis";
 import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove } from "@/lib/api";
-import { playMoveSound } from "@/lib/audio";
 import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
 import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
 import { useOpeningName } from "@/lib/hooks/useOpeningName";
@@ -282,13 +281,6 @@ function AnalyseInteractiveContent(): React.JSX.Element {
           activeFenRef.current = newFen;
           setPositionRevision((revision) => revision + 1);
 
-          // Play tactile synthesized audio feedback
-          const isCap = Boolean(move.captured);
-          const isChkMate = nextGame.isCheckmate();
-          const isChk = nextGame.inCheck() && !isChkMate;
-          const isCastle = move.san.startsWith("O-O");
-          playMoveSound(isCap, isChk, isChkMate, isCastle);
-
           const moveUci = sourceSquare + targetSquare + (move.promotion || "");
           const evalBefore = 0;
           const evalAfter = 0;
@@ -385,13 +377,6 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     (idx: number) => {
       if (idx >= 0 && idx < playedMoves.length) {
         const m = playedMoves[idx];
-        const san = m.move_san || "";
-        const uci = m.move_uci || "";
-        const isCap = san.includes("x");
-        const isChkMate = san.includes("#");
-        const isChk = san.includes("+") && !isChkMate;
-        const isCastle = san.startsWith("O-O") || uci === "e1g1" || uci === "e1c1" || uci === "e8g8" || uci === "e8c8";
-        playMoveSound(isCap, isChk, isChkMate, isCastle);
         activeFenRef.current = m.afterFen;
         setPositionRevision((revision) => revision + 1);
         selectedMoveIndexRef.current = idx;

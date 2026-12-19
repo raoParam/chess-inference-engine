@@ -86,7 +86,7 @@ export default function ExplanationPanel({
               Coach is analyzing...
             </span>
           </div>
-        ) : hasExplanation && !isFailed ? (
+        ) : isDone && hasExplanation && !isFailed ? (
           // 2. When explanation has arrived: Header at top, explanation scrollable below
           <div className="flex flex-col h-full animate-in fade-in duration-200">
             <div className="flex items-center justify-between gap-1.5 shrink-0 pb-1 border-b border-[#363430]/40">
