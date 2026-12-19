@@ -159,7 +159,7 @@ def is_minor_or_major_sacrifice(
     return False
 
 
-def expected_points(pawns: float, mover_is_white: bool) -> float:
+def expected_points(pawns: float, mover_is_white: bool, player_rating: Optional[int] = None) -> float:
     """Expected points (win probability) from the mover's point of view.
 
     Mate scores (abs(pawns) >= MATE_EVAL_MAX - 100) return 1.0 or 0.0 for the mover.
@@ -174,7 +174,22 @@ def expected_points(pawns: float, mover_is_white: bool) -> float:
 
     sign = 1 if mover_is_white else -1
     cp = max(-1000.0, min(1000.0, pawns * 100.0 * sign))
-    return 1.0 / (1.0 + math.exp(-0.00368208 * cp))
+    # A bounded logistic approximation. Lower-rated players convert advantages
+    # less reliably; the default reproduces our established calibration.
+    rating = max(400, min(2800, player_rating or 1600))
+    slope = 0.00368208 * (0.75 + (rating - 400) / 4800)
+    return 1.0 / (1.0 + math.exp(-slope * cp))
+
+
+def move_expected_points(delta, before: StockfishResult, after: StockfishResult, player_rating=None):
+    """Prefer comparable scores from the same root search when available."""
+    white = delta.color == "white"
+    played_score = before.candidate_evals.get(delta.move_uci, after.eval)
+    if delta.move_uci == before.best_move or delta.move_san == before.best_move or (
+        before.pv and delta.move_uci == before.pv[0]
+    ):
+        played_score = before.eval
+    return expected_points(before.eval, white, player_rating), expected_points(played_score, white, player_rating)
 
 
 def classify_move(
@@ -202,8 +217,8 @@ def classify_move(
         Tuple of (classification_label, short_reason).
     """
     mover_is_white = (delta.color == "white")
-    ep_before = expected_points(stockfish_before.eval, mover_is_white)
-    ep_after = expected_points(stockfish_after.eval, mover_is_white)
+    player_rating = kwargs.get("player_rating")
+    ep_before, ep_after = move_expected_points(delta, stockfish_before, stockfish_after, player_rating)
     loss = max(0.0, ep_before - ep_after)
 
     best_candidates = set()
@@ -260,7 +275,8 @@ def classify_move(
         (is_best_move or loss <= 0.025)
         and is_real_sacrifice
         and not is_recapture
-        and ep_after >= 0.45
+        and legal_moves_count > 1
+        and expected_points(stockfish_after.eval, mover_is_white, player_rating) >= 0.45
         and ep_before < 0.90
     ):
         return "BRILLIANT", "Extraordinary piece sacrifice creating a decisive tactical advantage."
@@ -278,14 +294,14 @@ def classify_move(
         and ep_before < 0.95
         and bool(stockfish_before.alt_evals)
     ):
-        ep_best = expected_points(stockfish_before.eval, mover_is_white)
-        ep_second = expected_points(stockfish_before.alt_evals[0], mover_is_white)
+        ep_best = ep_before
+        ep_second = max(expected_points(score, mover_is_white, player_rating) for score in stockfish_before.alt_evals)
         gap = ep_best - ep_second
-        if gap >= 0.15 or (ep_best >= 0.45 and ep_second <= 0.35 and gap >= 0.08):
+        if ep_best >= 0.45 and (gap >= 0.15 or (ep_second <= 0.35 and gap >= 0.08)):
             return "GREAT", "The only move that maintains the advantage."
 
     # 4. BEST: engine top move (or loss <= 0.001)
-    if is_best_move:
+    if is_best_move or loss <= 0.000001:
         return "BEST", "Matches the engine's top choice."
 
     # 5. EXCELLENT: loss <= 0.02
@@ -308,16 +324,22 @@ def classify_move(
     return "BLUNDER", f"A serious error with {loss:.2f} expected points loss."
 
 
-def apply_miss_labels(moves: List[MoveAnalysisSchema]) -> List[MoveAnalysisSchema]:
-    """Game-level post-pass applying the MISS label.
+def missed_opportunity(classification, before, after, loss, prev_loss, mover_is_white, player_rating=None):
+    """Recognize a missed newly available winning opportunity."""
+    if classification not in ("INACCURACY", "MISTAKE") or prev_loss < 0.10:
+        return False
+    ep_before = expected_points(before, mover_is_white, player_rating)
+    ep_after = expected_points(after, mover_is_white, player_rating)
+    # The opportunity must have crossed into a winning range, then been lost.
+    # A forced mate is a stronger opportunity than a general advantage.
+    forced_mate = ep_before == 1.0
+    return (forced_mate and loss >= 0.10) or (
+        ep_before >= 0.65 and ep_before - prev_loss < 0.65 and ep_after < 0.60 and loss >= 0.05
+    )
 
-    For each move i > 0:
-    1. Standard miss: opponent's previous move lost >= 0.10 EP,
-       this move is INACCURACY or MISTAKE, and mover EP after >= 0.45.
-    2. Forced mate miss: if previous opponent move allowed a forced mate for the mover
-       and this move is not a mate-keeping move (loss >= 0.10).
-    BLUNDER stays BLUNDER.
-    """
+
+def apply_miss_labels(moves: List[MoveAnalysisSchema]) -> List[MoveAnalysisSchema]:
+    """Apply missed opportunities to existing analyses."""
     for i in range(1, len(moves)):
         prev = moves[i - 1]
         curr = moves[i]
@@ -334,28 +356,8 @@ def apply_miss_labels(moves: List[MoveAnalysisSchema]) -> List[MoveAnalysisSchem
             0.0, expected_points(prev.eval_before, not mover_is_white) - expected_points(prev.eval_after, not mover_is_white)
         )
 
-        # Mate score check: forced mate for the mover before curr move was played
-        allowed_forced_mate = (
-            curr.eval_before >= (MATE_EVAL_MAX - 100)
-            if mover_is_white
-            else curr.eval_before <= -(MATE_EVAL_MAX - 100)
-        )
-
-        is_miss = False
-
-        # Case 1: Opponent error missed
-        if (
-            prev_loss >= 0.10
-            and curr.classification in ("INACCURACY", "MISTAKE")
-            and ep_after >= 0.45
-        ):
-            is_miss = True
-
-        # Case 2: Forced mate allowed by opponent, but mover failed to keep mate
-        if allowed_forced_mate and ep_loss >= 0.10:
-            is_miss = True
-
-        if is_miss:
+        if missed_opportunity(curr.classification, curr.eval_before, curr.eval_after,
+                              ep_loss, prev_loss, mover_is_white):
             curr.classification = "MISS"
 
     return moves

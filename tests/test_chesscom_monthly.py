@@ -34,6 +34,19 @@ SAMPLE_GAME = {
 
 
 class TestChessComMonthlyArchive(unittest.TestCase):
+    def test_full_archive_and_explicit_limit(self):
+        service = ChessComService()
+        games = [dict(SAMPLE_GAME, uuid=str(i), end_time=i) for i in range(75)]
+        with patch.object(service, "validate_profile", return_value=ChessComProfileSchema(username="param_2904")), patch.object(
+            service, "_monthly_archive", return_value=(games, False)
+        ):
+            _, full, count, _, _, _ = service.recent_games("param_2904", year=2026, month=11)
+            _, limited, _, _, _, _ = service.recent_games("param_2904", limit=50, year=2026, month=11)
+        self.assertEqual(count, 75)
+        self.assertEqual(len(full), 75)
+        self.assertEqual(len(limited), 50)
+        self.assertEqual(full[0].uuid, "74")
+
     def test_normalizes_param_vs_spiffinator_results_and_opening(self):
         service = ChessComService()
         game = service._normalize_game(SAMPLE_GAME, "param_2904")
@@ -51,6 +64,18 @@ class TestChessComMonthlyArchive(unittest.TestCase):
         game = service._normalize_game(SAMPLE_GAME, "spiffinator")
 
         self.assertEqual(game.player_result, "loss")
+
+    def test_opening_slug_preserves_apostrophes_and_draw_result(self):
+        service = ChessComService()
+        raw = dict(
+            SAMPLE_GAME,
+            pgn=SAMPLE_GAME["pgn"].replace("1-0", "1/2-1/2"),
+            eco="https://www.chess.com/openings/Kings-Fianchetto-Opening",
+            white=dict(SAMPLE_GAME["white"], result="timevsinsufficient"),
+        )
+        game = service._normalize_game(raw, "param_2904")
+        self.assertEqual(game.opening_name, "King's Fianchetto Opening")
+        self.assertEqual(game.player_result, "draw")
 
     def test_sync_accepts_explicit_month_and_returns_outer_games_only(self):
         client = TestClient(app)

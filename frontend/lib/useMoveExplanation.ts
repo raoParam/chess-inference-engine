@@ -106,7 +106,12 @@ export function useMoveExplanation({
   }, [moves]);
 
   const mergedMoves = useMemo(
-    () => moves.map((move, index) => explainedMoves[index] || move),
+    () => moves.map((move, index) => {
+      const explained = explainedMoves[index];
+      if (!explained || explained.move_uci !== move.move_uci || explained.classification !== move.classification ||
+          explained.eval_before !== move.eval_before || explained.eval_after !== move.eval_after) return move;
+      return { ...move, explanation: explained.explanation, lesson: explained.lesson, explanation_source: explained.explanation_source };
+    }),
     [moves, explainedMoves]
   );
 
@@ -117,7 +122,8 @@ export function useMoveExplanation({
       return false;
     }
     if (inFlight.current.has(index)) return true;
-    if (explainedMoves[index]?.explanation) return true;
+    if (mergedMoves[index]?.explanation_source === "llm") return true;
+    if (!moves[index]?.classification || moves[index].classificationStatus === "pending") return false;
 
     const moveEvidence = evidenceForMove(pgn, moves, evidence, index);
     if (!moveEvidence) {
@@ -139,7 +145,9 @@ export function useMoveExplanation({
         moveEvidence,
         playerLevel,
         apiKey,
-        userProvider
+        userProvider,
+        undefined,
+        moves[index].classification
       );
       if (!result.explanation) throw new Error("The coaching service returned no explanation.");
 
@@ -167,7 +175,7 @@ export function useMoveExplanation({
     } finally {
       inFlight.current.delete(index);
     }
-  }, [pgn, moves, evidence, explainedMoves, gameUuid, playerLevel, apiKey, userProvider]);
+  }, [pgn, moves, evidence, mergedMoves, gameUuid, playerLevel, apiKey, userProvider]);
 
   return {
     moves: mergedMoves,

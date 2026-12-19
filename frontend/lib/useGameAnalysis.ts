@@ -140,7 +140,6 @@ export function useGameAnalysis(opts: Options) {
   const optsRef = useRef({ useLlm, apiKey, userProvider });
   const statusRef = useRef<StreamStatus>("idle");
   const runIdRef = useRef(0);
-  const postSeqRef = useRef<number>(0);
 
   useEffect(() => {
     rawMovesRef.current = rawMoves;
@@ -248,29 +247,22 @@ export function useGameAnalysis(opts: Options) {
     const engine = new StockfishEngine("lite", 16);
     try {
       const parsed = parsePgn(pgn as string);
-      const post = async (evals: PositionEval[]) => {
-        const seq = ++postSeqRef.current;
-        const res = await analyzeGameWithEvals(pgn as string, evals);
-        if (runId !== runIdRef.current || seq < postSeqRef.current) return null;
-        setRawMoves(res.moves.map((move) => normalizeMoveAnalysis(move)));
-        setSummary(res.summary);
-        return res;
-      };
       const finalEvals = await scanGame(
         engine, parsed.fens, FAST_PRESET,
         (p) => { if (runId === runIdRef.current) setScan(p); },
-        cancel,
-        (e1) => { void post(e1).catch(() => undefined); }
+        cancel
       );
-      const res = await post(finalEvals);
-      if (res && runId === runIdRef.current) {
-        setScan(null);
-        setStatus("done");
-      }
+      if (cancel.cancelled || runId !== runIdRef.current) return;
+      const res = await analyzeGameWithEvals(pgn as string, finalEvals);
+      if (runId !== runIdRef.current || controller.signal.aborted) return;
+      setRawMoves(res.moves.map((move) => normalizeMoveAnalysis(move)));
+      setSummary(res.summary);
+      setScan(null);
+      setStatus("done");
     } catch {
       if (cancel.cancelled || runId !== runIdRef.current) return;
       setScan(null);
-      runServer(runId, controller); // fallback: old server-side stream
+      setStatus("error");
     } finally {
       engine.terminate();
     }

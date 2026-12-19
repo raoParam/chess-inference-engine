@@ -46,10 +46,10 @@ describe("Phase I Regression Test Suite", () => {
       assert.notEqual(ptWhite.y, ptBlack.y);
     });
 
-    test("arrow uses high-contrast cyan/blue color #38BDF8 in ChessBoard.tsx", () => {
+    test("arrow uses a broad translucent fill in ChessBoard.tsx", () => {
       const boardSource = fs.readFileSync(path.join(frontendRoot, "components", "ChessBoard.tsx"), "utf-8");
-      assert.ok(boardSource.includes("#38BDF8"), "ChessBoard.tsx must render #38BDF8 cyan arrow");
-      assert.ok(!boardSource.includes('stroke="#81b64c"'), "Old green arrow stroke must be removed from overlay");
+      assert.ok(boardSource.includes('fill="#a6c650" opacity={0.66}'));
+      assert.ok(boardSource.includes("shaftWidth = from.size * 0.22"));
     });
   });
 
@@ -237,7 +237,7 @@ describe("Phase I Regression Test Suite", () => {
     test("Best Move star has no dark outer container border", () => {
       const tokensSource = fs.readFileSync(path.join(frontendRoot, "lib", "constants", "chessTokens.tsx"), "utf-8");
       // BEST border must be empty string
-      assert.ok(tokensSource.includes('BEST: {\n    bg: "bg-[#81b64c]",\n    border: "",'));
+      assert.match(tokensSource, /BEST: \{\s+bg: "bg-\[#81b64c\]",\s+border: "",/);
     });
   });
 });

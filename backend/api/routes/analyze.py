@@ -33,9 +33,9 @@ from backend.explanation.refutation import refutation_facts
 from backend.explanation.template_generator import generate_explanation
 from backend.inference.causal_chain import build_reasoning_chain
 from backend.inference.classifier import (
-    apply_miss_labels,
+    missed_opportunity,
+    move_expected_points,
     classify_move,
-    expected_points,
     get_best_move_explanation,
 )
 from backend.inference.concept_matcher import match_concepts
@@ -115,8 +115,11 @@ def evidence_eval_to_stockfish_result(
         eval_val = round((pos.score_cp if pos.score_cp is not None else 0) / 100.0, 2)
 
     alt_evals: List[float] = []
+    candidate_evals: Dict[str, float] = {}
     if pos.alt_lines:
         for line in pos.alt_lines:
+            if line.depth < pos.depth - 1:
+                continue
             if line.mate_in is not None and line.mate_in != 0:
                 alt_dist = min(99, abs(line.mate_in))
                 alt_sign = 1.0 if line.mate_in > 0 else -1.0
@@ -124,6 +127,8 @@ def evidence_eval_to_stockfish_result(
             else:
                 alt_val = round((line.score_cp if line.score_cp is not None else 0) / 100.0, 2)
             alt_evals.append(alt_val)
+            if line.best_move_uci:
+                candidate_evals[line.best_move_uci] = alt_val
 
     return StockfishResult(
         eval=eval_val,
@@ -132,6 +137,7 @@ def evidence_eval_to_stockfish_result(
         depth=pos.depth,
         mate_in=mate_in,
         alt_evals=alt_evals,
+        candidate_evals=candidate_evals,
     )
 
 
@@ -181,8 +187,11 @@ def client_eval_to_stockfish_result(
         eval_val = round((pos.cp if pos.cp is not None else 0) / 100.0, 2)
 
     alt_evals: List[float] = []
+    candidate_evals: Dict[str, float] = {}
     if pos.lines and len(pos.lines) > 1:
         for line in pos.lines[1:]:
+            if line.depth < pos.depth - 1:
+                continue
             if line.mate is not None and line.mate != 0:
                 alt_dist = min(99, abs(line.mate))
                 alt_sign = 1.0 if line.mate > 0 else -1.0
@@ -190,6 +199,8 @@ def client_eval_to_stockfish_result(
             else:
                 alt_val = round((line.cp if line.cp is not None else 0) / 100.0, 2)
             alt_evals.append(alt_val)
+            if line.pv:
+                candidate_evals[line.pv[0]] = alt_val
 
     return StockfishResult(
         eval=eval_val,
@@ -198,6 +209,7 @@ def client_eval_to_stockfish_result(
         depth=pos.depth,
         mate_in=mate_in,
         alt_evals=alt_evals,
+        candidate_evals=candidate_evals,
     )
 
 
@@ -219,6 +231,8 @@ def execute_move_analysis_pipeline(
     is_recapture: bool = False,
     player_level: Optional[str] = None,
     rate_limited: bool = False,
+    player_rating: Optional[int] = None,
+    previous_move: Optional[MoveAnalysisSchema] = None,
 ) -> MoveAnalysisSchema:
     """Executes the full inferential coaching pipeline for a single move."""
     try:
@@ -268,8 +282,7 @@ def execute_move_analysis_pipeline(
     eval_delta = raw_eval_delta if delta.color == "white" else -raw_eval_delta
 
     mover_is_white = (delta.color == "white")
-    ep_before = expected_points(sf_before.eval, mover_is_white)
-    ep_after = expected_points(sf_after.eval, mover_is_white)
+    ep_before, ep_after = move_expected_points(delta, sf_before, sf_after, player_rating)
     ep_loss = max(0.0, ep_before - ep_after)
 
     # 3. Inference Layer (Concepts)
@@ -291,7 +304,14 @@ def execute_move_analysis_pipeline(
             sf_after,
             fen_before=fen_before,
             is_recapture=is_recapture,
+            player_rating=player_rating,
+            player_level=player_level or "intermediate",
         )
+        if previous_move and missed_opportunity(
+            classification, sf_before.eval, sf_after.eval, ep_loss,
+            previous_move.ep_loss, mover_is_white, player_rating
+        ):
+            classification = "MISS"
         if classification_override:
             classification = classification_override
         cause = refutation_facts(fen_before, move_uci, sf_after.pv, sf_before.pv)
@@ -639,10 +659,10 @@ def _analyze_game_internal(
             opening_book_hit=is_book,
             book_moves=book_moves,
             is_recapture=is_recap,
+            previous_move=final_moves[-1] if final_moves else None,
         )
         final_moves.append(move_analysis)
 
-    apply_miss_labels(final_moves)
     summary = generate_game_summary(
         final_moves,
         opening_name=game_opening_name,
@@ -868,11 +888,11 @@ def analyze_game_evidence(evidence: AnalysisEvidenceSchema) -> ExplanationRespon
             opening_book_hit=is_book,
             book_moves=book_moves,
             is_recapture=is_recap,
+            player_rating=m.player_rating,
+            previous_move=moves_for_summary[-1] if moves_for_summary else None,
         )
         moves_for_summary.append(move_analysis)
 
-    # Post-pass for miss labels
-    apply_miss_labels(moves_for_summary)
 
     for i, (m, res) in enumerate(zip(evidence.moves, moves_for_summary)):
         best_uci = m.eval_before.best_move_uci or ""
@@ -980,6 +1000,8 @@ def analyze_move_evidence(request: MoveAnalysisEvidenceRequest) -> MoveExplanati
         opening_name=op_name,
         opening_book_hit=is_book,
         book_moves=book_moves,
+        player_rating=m.player_rating,
+        player_level=request.player_level,
     )
 
     best_uci = m.eval_before.best_move_uci or (m.eval_before.pv[0] if m.eval_before.pv else "")
@@ -1081,6 +1103,7 @@ def explain_move_evidence(request: ExplainEvidenceRequest, raw_req: Request) -> 
         sf_before.best_move,
         tuple(sf_before.pv),
         request.classification_override,
+        m.player_rating,
     )
 
     if not is_rate_limited and cache_key in _EXPLAIN_CACHE:
@@ -1125,6 +1148,8 @@ def explain_move_evidence(request: ExplainEvidenceRequest, raw_req: Request) -> 
         llm_for_book=True,
         classification_override=request.classification_override,
         rate_limited=is_rate_limited,
+        player_rating=m.player_rating,
+        player_level=request.player_level,
     )
 
     if res.explanation_source == "llm" and not is_rate_limited:

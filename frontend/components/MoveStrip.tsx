@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 import { MoveAnalysis } from "../lib/api";
-import { getBadgeColor } from "@/lib/constants/chessTokens";
+import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 
 interface MoveStripProps {
   moves: MoveAnalysis[];
@@ -49,7 +49,7 @@ export default function MoveStrip({
         className="flex-1 min-w-0 relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {moves.map((m, i) => {
-          const badge = getBadgeColor(m.classification);
+          const badge = CLASSIFICATION_CONFIG[m.classification?.toUpperCase()];
           return (
             <React.Fragment key={`${m.move_san || m.move_uci || i}-${i}`}>
               {i % 2 === 0 && <span className="shrink-0 pl-1 text-[11px] text-[#797774]">{i / 2 + 1}.</span>}
@@ -63,7 +63,9 @@ export default function MoveStrip({
                 }`}
               >
                 {m.move_san || m.move_uci || ""}
-                <span className={`rounded px-1 text-[9px] ${badge.bg}`}>{badge.label}</span>
+                {m.classificationStatus === "pending" || m.classificationStatus === "analyzing" ? (
+                  <span className="size-3 rounded-full border border-[#81b64c] border-t-transparent animate-spin" aria-label="Analyzing" />
+                ) : badge && <span title={badge.text} className={`size-5 rounded-full flex items-center justify-center text-xs ${badge.bg}`}>{badge.icon}</span>}
               </button>
             </React.Fragment>
           );

@@ -120,7 +120,7 @@ export function useChessComGameAnalysis(
 
       let latestEval: PositionEval[] | null = null;
       setProgress({ stage: "analyzing", status: "Analyzing positions…" });
-      const cancel = { cancelled: false };
+      const cancel = { get cancelled() { return controller.signal.aborted; } };
       const evals = await scanGame(
         engine,
         parsed.fens,

@@ -126,6 +126,16 @@ class TestClassifierLabels(unittest.TestCase):
         self.assertEqual(label, "BOOK")
         self.assertIn("opening theory", reason)
 
+    def test_same_search_candidate_scores_avoid_false_inaccuracy(self) -> None:
+        before = StockfishResult(eval=0.3, best_move="d2d4", pv=["d2d4"], depth=20,
+                                 candidate_evals={"g1f3": 0.25})
+        after = StockfishResult(eval=-1.0, best_move="b8c6", pv=["b8c6"], depth=12)
+        self.assertEqual(classify_move(self.delta_white, [], before, after)[0], "EXCELLENT")
+
+    def test_expected_points_rating_calibration(self) -> None:
+        self.assertLess(expected_points(2.0, True, 800), expected_points(2.0, True, 2400))
+        self.assertEqual(expected_points(0.0, False, 800), 0.5)
+
     def test_label_brilliant_sacrifice(self) -> None:
         """Tests that a sound sacrifice with sacrifice_points >= 2 yields BRILLIANT for beginner."""
         # Italian game position where Bxf7+ sacrifices bishop for pawn
@@ -370,9 +380,9 @@ class TestMissPostPass(unittest.TestCase):
         """Verifies that INACCURACY or MISTAKE becomes MISS after opponent loss >= 0.10 and EP(after) >= 0.45."""
         m0 = _make_dummy_move("e4", "white", "BEST", 0.0, 0.0, ep_loss=0.0)
         # Black blunders: ep_loss = 0.15 >= 0.10
-        m1 = _make_dummy_move("e5", "black", "BLUNDER", 0.0, 1.6, ep_loss=0.15)
+        m1 = _make_dummy_move("e5", "black", "BLUNDER", 0.0, 2.0, ep_loss=0.15)
         # White plays an inaccuracy, but eval_after = +0.5 (White EP ~ 0.546 >= 0.45)
-        m2 = _make_dummy_move("Nf3", "white", "INACCURACY", 1.6, 0.5, ep_loss=0.08)
+        m2 = _make_dummy_move("Nf3", "white", "INACCURACY", 2.0, 0.5, ep_loss=0.08)
 
         moves = [m0, m1, m2]
         apply_miss_labels(moves)
@@ -384,32 +394,32 @@ class TestMissPostPass(unittest.TestCase):
         m0 = _make_dummy_move("e4", "white", "BEST", 0.0, 0.0, ep_loss=0.0)
 
         # Opponent loss = 0.099 (< 0.10)
-        m1_small = _make_dummy_move("e5", "black", "INACCURACY", 0.0, 1.0, ep_loss=0.099)
-        m2_stay = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, 0.0, ep_loss=0.08)
+        m1_small = _make_dummy_move("e5", "black", "INACCURACY", 0.0, 2.0, ep_loss=0.099)
+        m2_stay = _make_dummy_move("Nf3", "white", "MISTAKE", 2.0, 0.0, ep_loss=0.08)
         moves_a = [m0, m1_small, m2_stay]
         apply_miss_labels(moves_a)
         self.assertEqual(moves_a[2].classification, "MISTAKE")
 
         # Opponent loss = 0.10 (>= 0.10)
-        m1_edge = _make_dummy_move("e5", "black", "MISTAKE", 0.0, 1.0, ep_loss=0.10)
-        m2_miss = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, 0.0, ep_loss=0.08)
+        m1_edge = _make_dummy_move("e5", "black", "MISTAKE", 0.0, 2.0, ep_loss=0.10)
+        m2_miss = _make_dummy_move("Nf3", "white", "MISTAKE", 2.0, 0.0, ep_loss=0.08)
         moves_b = [m0, m1_edge, m2_miss]
         apply_miss_labels(moves_b)
         self.assertEqual(moves_b[2].classification, "MISS")
 
     def test_apply_miss_labels_edge_ep_after(self) -> None:
-        """Verifies EP(after) < 0.45 does NOT trigger MISS, but >= 0.45 does."""
+        """A winning position retained is not a miss; giving it up is."""
         m0 = _make_dummy_move("e4", "white", "BEST", 0.0, 0.0, ep_loss=0.0)
-        m1 = _make_dummy_move("e5", "black", "BLUNDER", 0.0, 1.0, ep_loss=0.25)
+        m1 = _make_dummy_move("e5", "black", "BLUNDER", 0.0, 2.0, ep_loss=0.25)
 
         # White eval_after = -2.0 (White EP ~ 0.324 < 0.45)
-        m2_lost = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, -2.0, ep_loss=0.15)
+        m2_lost = _make_dummy_move("Nf3", "white", "MISTAKE", 2.0, 1.8, ep_loss=0.15)
         moves_a = [m0, m1, m2_lost]
         apply_miss_labels(moves_a)
         self.assertEqual(moves_a[2].classification, "MISTAKE")
 
         # White eval_after = 0.0 (White EP = 0.50 >= 0.45)
-        m2_ok = _make_dummy_move("Nf3", "white", "MISTAKE", 1.0, 0.0, ep_loss=0.15)
+        m2_ok = _make_dummy_move("Nf3", "white", "MISTAKE", 2.0, 0.0, ep_loss=0.15)
         moves_b = [m0, m1, m2_ok]
         apply_miss_labels(moves_b)
         self.assertEqual(moves_b[2].classification, "MISS")

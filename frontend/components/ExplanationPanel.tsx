@@ -3,7 +3,7 @@
 import React from "react";
 import { MoveAnalysis } from "../lib/api";
 import { formatPawns } from "@/lib/engine/format";
-import { CLASSIFICATION_CONFIG, getBadgeColor } from "@/lib/constants/chessTokens";
+import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 
 interface ExplanationPanelProps {
   analysis: MoveAnalysis | null;
@@ -45,8 +45,8 @@ export default function ExplanationPanel({
     );
   }
 
-  const badge = getBadgeColor(analysis.classification);
   const cls = analysis.classification ? analysis.classification.toUpperCase() : "GOOD";
+  const badge = CLASSIFICATION_CONFIG[cls];
   const isLoading = aiWaiting || explainState === "loading";
   const isFailed = explainState === "error" || explainState === "failed";
   const isDone = explainState === "completed" || explainState === "done" || analysis.explanation_source === "llm";
@@ -69,9 +69,7 @@ export default function ExplanationPanel({
           <div className="flex flex-col h-full animate-in fade-in duration-200">
             <div className="flex items-center justify-between gap-1.5 shrink-0 pb-1 border-b border-[#363430]/40">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className={`shrink-0 text-[10px] font-extrabold px-1.5 py-0.5 rounded ${badge.bg}`}>
-                  {badge.label}
-                </span>
+                {badge && <span className={`size-6 rounded-full flex items-center justify-center text-sm shrink-0 ${badge.bg}`}>{badge.icon}</span>}
                 <span className={`text-[length:clamp(12px,1.7dvh,14px)] font-bold truncate ${CLASSIFICATION_CONFIG[cls]?.titleColor ?? "text-white"}`}>
                   {analysis.move_san} {CLASSIFICATION_CONFIG[cls]?.title ?? ""}
                 </span>
@@ -97,9 +95,7 @@ export default function ExplanationPanel({
           // 4. Initial state before clicking explain: Move summary in center of box
           <div className="h-full flex flex-col items-center justify-center text-center gap-1.5 px-2 animate-in fade-in duration-150">
             <div className="flex items-center justify-center gap-1.5 flex-wrap">
-              <span className={`text-[11px] font-extrabold px-1.5 py-0.5 rounded ${badge.bg}`}>
-                {badge.label}
-              </span>
+              {badge && <span className={`size-6 rounded-full flex items-center justify-center text-sm shrink-0 ${badge.bg}`}>{badge.icon}</span>}
               <span className={`text-[length:clamp(14px,2dvh,16px)] font-bold ${CLASSIFICATION_CONFIG[cls]?.titleColor ?? "text-white"}`}>
                 {analysis.move_san || "Move"} {CLASSIFICATION_CONFIG[cls]?.title ?? ""}
               </span>

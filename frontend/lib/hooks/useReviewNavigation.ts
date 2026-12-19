@@ -36,7 +36,7 @@ export function useReviewNavigation({
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number>(() => {
     if (typeof initialIndex === "number" && initialIndex >= 0) return initialIndex;
     const firstBlunder = moves.findIndex((m) => m.classification === "BLUNDER");
-    return firstBlunder >= 0 ? firstBlunder : Math.max(0, moves.length - 1);
+    return firstBlunder >= 0 ? firstBlunder : -1;
   });
 
   const currentAnalysis: MoveAnalysis | null = moves[selectedMoveIndex] || null;
@@ -62,6 +62,7 @@ export function useReviewNavigation({
         }
       } catch {
         replayedFromPgn = false;
+        chess = new Chess();
       }
     }
 
@@ -113,13 +114,7 @@ export function useReviewNavigation({
       }
     }
 
-    const hist = chess.history({ verbose: true });
-    let rep = false;
-    if (hist.length >= 8) {
-      const last4 = hist.slice(-4).map((m) => `${m.from}-${m.to}`);
-      const prev4 = hist.slice(-8, -4).map((m) => `${m.from}-${m.to}`);
-      if (last4.join() === prev4.join()) rep = true;
-    }
+    const rep = chess.isThreefoldRepetition();
 
     return {
       boardPosition: chess.fen(),
@@ -158,7 +153,7 @@ export function useReviewNavigation({
 
   const goToPrevMove = useCallback(() => {
     onBeforeNavigate?.();
-    setSelectedMoveIndex((prev) => Math.max(0, prev - 1));
+    setSelectedMoveIndex((prev) => Math.max(-1, prev - 1));
   }, [onBeforeNavigate]);
 
   const goToNextMove = useCallback(() => {
@@ -188,7 +183,7 @@ export function useReviewNavigation({
 
   const goToFirstMove = useCallback(() => {
     onBeforeNavigate?.();
-    setSelectedMoveIndex(0);
+    setSelectedMoveIndex(-1);
   }, [onBeforeNavigate]);
 
   const goToLastMove = useCallback(() => {
@@ -225,7 +220,7 @@ export function useReviewNavigation({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         goToPrevMove();

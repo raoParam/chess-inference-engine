@@ -7,8 +7,7 @@ export function useBestMoveArrow(
   liveLines: Array<{ pv?: string[] }>,
   exploreMode: boolean,
   moves: MoveAnalysis[],
-  selectedMoveIndex: number,
-  currentAnalysis: MoveAnalysis | null
+  selectedMoveIndex: number
 ): { from: string; to: string } | null {
   return useMemo(() => {
     let bestArrow: { from: string; to: string } | null = null;
@@ -56,20 +55,10 @@ export function useBestMoveArrow(
         }
       }
 
-      if (!bestArrow && currentAnalysis?.continuation) {
-        for (const cand of currentAnalysis.continuation) {
-          try {
-            const testGame = new Chess(liveFen);
-            const m = testGame.move(cand);
-            if (m && m.color === turn) {
-              bestArrow = { from: m.from, to: m.to };
-              break;
-            }
-          } catch {}
-        }
-      }
+      // A continuation belongs to the position before the reviewed move.
+      // Only a line evaluated for the current position can supply its arrow.
     } catch {}
 
     return bestArrow;
-  }, [liveFen, liveLines, exploreMode, moves, selectedMoveIndex, currentAnalysis]);
+  }, [liveFen, liveLines, exploreMode, moves, selectedMoveIndex]);
 }

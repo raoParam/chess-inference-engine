@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { Chessboard } from "react-chessboard";
 import { TouchBackend } from "react-dnd-touch-backend";
 import { Chess } from "chess.js";
+import { BOARD_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { BOARD_THEME, CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 import { useBoardDimensions } from "./chessboard/useBoardDimensions";
 import { useSquareHighlights } from "./chessboard/useSquareHighlights";
@@ -119,61 +120,28 @@ export default function ChessBoard({
     if (length < 1) return null;
     const ux = dx / length;
     const uy = dy / length;
-    const shaftStart = { x: from.x + ux * from.size * 0.28, y: from.y + uy * from.size * 0.28 };
-    const shaftEnd = { x: to.x - ux * to.size * 0.32, y: to.y - uy * to.size * 0.32 };
-    const perpendicular = { x: -uy, y: ux };
-    const shaftWidth = Math.max(5, Math.min(8, boardWidth * 0.012));
-    const headLength = Math.max(12, Math.min(20, boardWidth * 0.028));
-    const headWidth = headLength * 0.75;
-    const headBase = { x: shaftEnd.x - ux * headLength, y: shaftEnd.y - uy * headLength };
-    const p1 = { x: headBase.x + perpendicular.x * headWidth * 0.5, y: headBase.y + perpendicular.y * headWidth * 0.5 };
-    const p2 = { x: headBase.x - perpendicular.x * headWidth * 0.5, y: headBase.y - perpendicular.y * headWidth * 0.5 };
+    const shaftWidth = from.size * 0.22;
+    const headLength = from.size * 0.34;
+    const headWidth = from.size * 0.52;
+    const tip = { x: to.x, y: to.y };
+    const base = { x: tip.x - ux * headLength, y: tip.y - uy * headLength };
+    const start = { x: from.x + ux * from.size * 0.12, y: from.y + uy * from.size * 0.12 };
+    const offset = (point: { x: number; y: number }, width: number) =>
+      `${point.x - uy * width},${point.y + ux * width}`;
+    const points = [
+      offset(start, shaftWidth / 2),
+      offset(base, shaftWidth / 2),
+      offset(base, headWidth / 2),
+      `${tip.x},${tip.y}`,
+      offset(base, -headWidth / 2),
+      offset(base, -shaftWidth / 2),
+      offset(start, -shaftWidth / 2),
+    ].join(" ");
 
     return (
-      <svg
-        className="absolute inset-0 pointer-events-none z-20"
-        width={boardWidth}
-        height={boardWidth}
-        viewBox={`0 0 ${boardWidth} ${boardWidth}`}
-        aria-hidden="true"
-      >
-        <defs>
-          <filter id="bestMoveArrowShadow" x="-30%" y="-30%" width="160%" height="160%">
-            <feDropShadow dx="0" dy="1.5" stdDeviation="1.4" floodColor="#0a1a2e" floodOpacity="0.55" />
-          </filter>
-        </defs>
-        {/* Destination circle highlight — cyan */}
-        <circle cx={to.x} cy={to.y} r={to.size * 0.43} fill="rgba(56,189,248,0.18)" stroke="rgba(56,189,248,0.75)" strokeWidth="2" />
-        {/* Dark outline shaft for contrast */}
-        <line
-          x1={shaftStart.x}
-          y1={shaftStart.y}
-          x2={shaftEnd.x - ux * headLength * 0.65}
-          y2={shaftEnd.y - uy * headLength * 0.65}
-          stroke="rgba(10,26,46,0.7)"
-          strokeWidth={shaftWidth + 3}
-          strokeLinecap="round"
-        />
-        {/* Cyan shaft */}
-        <line
-          x1={shaftStart.x}
-          y1={shaftStart.y}
-          x2={shaftEnd.x - ux * headLength * 0.65}
-          y2={shaftEnd.y - uy * headLength * 0.65}
-          stroke="#38BDF8"
-          strokeWidth={shaftWidth}
-          strokeLinecap="round"
-          filter="url(#bestMoveArrowShadow)"
-        />
-        {/* Arrowhead with subtle dark contrast stroke */}
-        <polygon
-          points={`${shaftEnd.x},${shaftEnd.y} ${p1.x},${p1.y} ${p2.x},${p2.y}`}
-          fill="#38BDF8"
-          stroke="rgba(10,26,46,0.7)"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-          filter="url(#bestMoveArrowShadow)"
-        />
+      <svg className="absolute inset-0 pointer-events-none z-20" width={boardWidth} height={boardWidth}
+        viewBox={`0 0 ${boardWidth} ${boardWidth}`} aria-hidden="true">
+        <polygon points={points} fill="#a6c650" opacity={0.66} strokeLinejoin="round" />
       </svg>
     );
   }, [bestMoveArrow, boardOrientation, boardWidth]);
@@ -193,7 +161,7 @@ export default function ChessBoard({
     const seen = new Set<string>();
     const res: Array<[string, string, string]> = [];
     for (const a of list) {
-      const key = `${a[0]}-${a[1]}-${a[2]}`;
+      const key = `${a[0]}-${a[1]}`;
       if (!seen.has(key)) {
         seen.add(key);
         res.push(a);
@@ -201,17 +169,6 @@ export default function ChessBoard({
     }
     return res;
   }, [arrows]);
-
-  const boardSquareStyles = useMemo(() => {
-    if (!bestMoveArrow?.to) return customSquareStyles;
-    return {
-      ...customSquareStyles,
-      [bestMoveArrow.to]: {
-        ...(customSquareStyles as Record<string, React.CSSProperties>)[bestMoveArrow.to],
-        backgroundImage: "radial-gradient(circle, rgba(56,189,248,0.22) 0%, rgba(56,189,248,0.10) 70%, transparent 71%)",
-      },
-    };
-  }, [customSquareStyles, bestMoveArrow?.to]);
 
   const targetBadgeSquare = badgeSquare || lastMove?.to;
 
@@ -228,6 +185,7 @@ export default function ChessBoard({
           id={id}
           key={id || "chess-board"}
           position={position}
+          customPieces={BOARD_PIECES}
           onPieceDrop={handlePieceDrop}
           onSquareClick={handleSquareClick}
           onPieceDragBegin={handlePieceDragBegin}
@@ -235,10 +193,10 @@ export default function ChessBoard({
           isDraggablePiece={isDraggablePiece}
           boardOrientation={boardOrientation}
           boardWidth={boardWidth}
-          customSquareStyles={boardSquareStyles}
+          customSquareStyles={customSquareStyles}
           customDarkSquareStyle={{ backgroundColor: customDarkSquareColor }}
           customLightSquareStyle={{ backgroundColor: customLightSquareColor }}
-          animationDuration={mode === "interactive" ? 0 : (reducedMotion ? 0 : 200)}
+          animationDuration={reducedMotion ? 0 : 180}
           customArrows={(combinedArrows as any) ?? []}
           snapToCursor={false}
           allowDragOutsideBoard={true}

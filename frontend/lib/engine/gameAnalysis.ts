@@ -20,7 +20,7 @@ export interface ScanPreset {
   minLossCp: number;
 }
 
-export const FAST_PRESET: ScanPreset = { fastMs: 250, deepMs: 800, fastMultipv: 2, deepMultipv: 3, maxCritical: 6, minLossCp: 80 };
+export const FAST_PRESET: ScanPreset = { fastMs: 350, deepMs: 1500, fastMultipv: 3, deepMultipv: 3, maxCritical: 10, minLossCp: 55 };
 export const DEEP_PRESET: ScanPreset = { fastMs: 400, deepMs: 2500, fastMultipv: 2, deepMultipv: 3, maxCritical: 10, minLossCp: 60 };
 
 export function evalToCp(e: { cp: number | null; mate: number | null }): number {
@@ -28,12 +28,22 @@ export function evalToCp(e: { cp: number | null; mate: number | null }): number 
   return e.cp ?? 0;
 }
 
-function terminalEval(fen: string): EngineEval | null {
+export function terminalEval(fen: string): EngineEval | null {
   const chess = new Chess(fen);
   if (!chess.isGameOver()) return null;
   let cp = 0;
   if (chess.isCheckmate()) cp = chess.turn() === "w" ? -10000 : 10000;
   return { fen, bestMove: "", depth: 0, cp, mate: null, pv: [], lines: [], nps: 0, ms: 0 };
+}
+
+export async function analyzePosition(engine: StockfishEngine, fen: string, options: Parameters<StockfishEngine["analyze"]>[1]): Promise<EngineEval> {
+  const terminal = terminalEval(fen);
+  if (terminal) return terminal;
+  const evaluation = await engine.analyze(fen, options);
+  if (!evaluation.bestMove || evaluation.depth === 0 || (evaluation.cp === null && evaluation.mate === null)) {
+    throw new Error("Stockfish did not finish evaluating the position.");
+  }
+  return evaluation;
 }
 
 export interface ParsedGame {
@@ -79,8 +89,7 @@ export async function scanGame(
   // Pass 1: fast scan of every position
   for (let i = 0; i < fens.length; i++) {
     if (cancel?.cancelled) throw new Error("cancelled");
-    const t = terminalEval(fens[i]);
-    const e = t ?? (await engine.analyze(fens[i], { movetimeMs: preset.fastMs, multipv: preset.fastMultipv }));
+    const e = await analyzePosition(engine, fens[i], { movetimeMs: preset.fastMs, multipv: preset.fastMultipv });
     evals[i] = { ...e, stage: 1 };
     onProgress({ phase: 1, done: i + 1, total: fens.length }, evals);
   }
@@ -88,15 +97,18 @@ export async function scanGame(
   onPass1Done?.(evals.slice() as PositionEval[]);
 
   // Find critical moves: biggest loss for the side that moved
-  const losses: { i: number; loss: number }[] = [];
+  const losses: { i: number; loss: number; expectedLoss: number }[] = [];
   for (let i = 0; i < fens.length - 1; i++) {
     const moverWhite = fens[i].split(" ")[1] !== "b";
-    const delta = evalToCp(evals[i + 1]!) - evalToCp(evals[i]!);
-    losses.push({ i, loss: moverWhite ? -delta : delta });
+    const sign = moverWhite ? 1 : -1;
+    const before = evalToCp(evals[i]!) * sign;
+    const after = evalToCp(evals[i + 1]!) * sign;
+    const points = (cp: number) => 1 / (1 + Math.exp(-0.00368208 * cp));
+    losses.push({ i, loss: before - after, expectedLoss: points(before) - points(after) });
   }
   const critical = losses
     .filter((l) => l.loss >= preset.minLossCp)
-    .sort((a, b) => b.loss - a.loss)
+    .sort((a, b) => b.expectedLoss - a.expectedLoss)
     .slice(0, preset.maxCritical);
 
   const need = new Set<number>();
@@ -110,7 +122,7 @@ export async function scanGame(
   let done = 0;
   for (const idx of todo) {
     if (cancel?.cancelled) throw new Error("cancelled");
-    const e = await engine.analyze(fens[idx], { movetimeMs: preset.deepMs, multipv: preset.deepMultipv });
+    const e = await analyzePosition(engine, fens[idx], { movetimeMs: preset.deepMs, multipv: preset.deepMultipv });
     evals[idx] = { ...e, stage: 2 };
     done++;
     onProgress({ phase: 2, done, total: todo.length }, evals);
@@ -155,6 +167,8 @@ export function buildAnalysisEvidence(
   for (let i = 0; i < parsed.sans.length; i++) {
     const fenBefore = parsed.fens[i];
     const fenAfter = parsed.fens[i + 1];
+    const turn = fenBefore.split(" ")[1] === "b" ? "b" : "w";
+    const rating = Number(turn === "w" ? meta.WhiteElo : meta.BlackElo);
     const evalBefore = evals[i]
       ? toPositionEvalEvidence(evals[i])
       : { depth: 0, best_move_uci: "", pv: [] };
@@ -165,7 +179,8 @@ export function buildAnalysisEvidence(
 
     moves.push({
       index: i,
-      turn: (i % 2 === 0) ? "w" : "b",
+      turn,
+      player_rating: Number.isInteger(rating) && rating >= 100 && rating <= 3500 ? rating : undefined,
       san: parsed.sans[i],
       uci: parsed.ucis[i],
       fen_before: fenBefore,

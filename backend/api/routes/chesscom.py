@@ -19,9 +19,10 @@ service = ChessComService()
 
 class SyncRequest(BaseModel):
     username: str
-    limit: int = 30
+    limit: int | None = None
     year: int | None = None
     month: int | None = None
+    force_refresh: bool = False
 
 
 def _statistics(games):
@@ -51,7 +52,7 @@ def validate_profile(username: str):
 @router.get("/games/{username}", response_model=ChessComGamesResponse)
 def get_recent_games(
     username: str,
-    limit: int = 30,
+    limit: int | None = None,
     force_refresh: bool = False,
     year: int | None = None,
     month: int | None = None,
@@ -82,7 +83,7 @@ def sync_games(request: SyncRequest):
         profile, games, archived_count, resolved_year, resolved_month, cache_hit = service.recent_games(
             request.username,
             request.limit,
-            force_refresh=False,
+            force_refresh=request.force_refresh,
             year=request.year,
             month=request.month,
         )

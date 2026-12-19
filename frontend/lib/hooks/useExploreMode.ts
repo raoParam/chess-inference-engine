@@ -2,11 +2,11 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import { Chess } from "chess.js";
-import { MoveAnalysis, analyzeMove, explainEvidenceMove, toClientPosition } from "../api";
+import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, normalizeMoveAnalysis } from "../api";
 import { getSharedEngine } from "../engine/shared";
 import { playMoveSound } from "../audio";
 import type { MoveEvidence } from "../types/evidence";
-import { toPositionEvalEvidence } from "../engine/gameAnalysis";
+import { analyzePosition, toPositionEvalEvidence } from "../engine/gameAnalysis";
 
 interface UseExploreModeOptions {
   boardPosition: string;
@@ -90,22 +90,26 @@ export function useExploreMode({ boardPosition, apiKey, userProvider }: UseExplo
         exploreAbortRef.current?.abort();
         const ctrl = new AbortController();
         exploreAbortRef.current = ctrl;
-        setExploreLoading("quick");
+        setExploreResult(null);
+        setExploreEvidence(null);
+        setExploreLoading("deep");
         const engine = getSharedEngine();
         engine.stop();
 
         const run = async (ms: number, stage: 1 | 2) => {
-          const before = await engine.analyze(currentFen, {
+          const before = await analyzePosition(engine, currentFen, {
             movetimeMs: ms,
+            multipv: 3,
             isStale: () => id !== exploreReqRef.current,
           });
           if (id !== exploreReqRef.current) return;
-          const after = await engine.analyze(newFen, {
+          const after = await analyzePosition(engine, newFen, {
             movetimeMs: ms,
+            multipv: 3,
             isStale: () => id !== exploreReqRef.current,
           });
           if (id !== exploreReqRef.current) return;
-          setExploreEvidence({
+          const evidence: MoveEvidence = {
             index: 0,
             turn: currentFen.split(" ")[1] === "b" ? "b" : "w",
             san: move.san,
@@ -115,62 +119,22 @@ export function useExploreMode({ boardPosition, apiKey, userProvider }: UseExplo
             eval_before: toPositionEvalEvidence({ ...before, stage }),
             eval_after: toPositionEvalEvidence({ ...after, stage }),
             stage,
-          });
-          const res = await analyzeMove(
-            currentFen,
-            move.san,
-            undefined,
-            false,
-            apiKey || undefined,
-            userProvider,
-            "deep",
-            ctrl.signal,
-            {
-              before: toClientPosition(before, stage),
-              after: toClientPosition(after, stage),
-            }
-          );
+          };
+          const res = await analyzeEvidenceMove(evidence, "intermediate", false);
           if (id !== exploreReqRef.current) return;
-          setExploreResult(res);
+          setExploreEvidence(evidence);
+          setExploreResult(normalizeMoveAnalysis({
+            ...res, move_san: res.san, move_uci: res.uci,
+            best_move_explanation: res.classification_reason,
+            continuation: evidence.eval_before.pv,
+            classificationStatus: "completed",
+          }));
         };
 
-        run(400, 1)
-          .then(() => {
-            if (id === exploreReqRef.current) setExploreLoading("deep");
-            return run(1500, 2);
-          })
+        run(1500, 2)
           .catch(() => {
             if (id !== exploreReqRef.current) return;
-            setExploreLoading("quick");
-            return analyzeMove(
-              currentFen,
-              move.san,
-              undefined,
-              false,
-              undefined,
-              userProvider,
-              "quick",
-              ctrl.signal
-            )
-              .then((quick) => {
-                if (id !== exploreReqRef.current) return;
-                setExploreResult(quick);
-                setExploreLoading("deep");
-                return analyzeMove(
-                  currentFen,
-                  move.san,
-                  undefined,
-                  false,
-                  apiKey || undefined,
-                  userProvider,
-                  "deep",
-                  ctrl.signal
-                ).then((deep) => {
-                  if (id !== exploreReqRef.current) return;
-                  setExploreResult(deep);
-                });
-              })
-              .catch(() => {});
+            setExploreResult(null);
           })
           .finally(() => {
             if (id === exploreReqRef.current) setExploreLoading(null);
@@ -196,7 +160,9 @@ export function useExploreMode({ boardPosition, apiKey, userProvider }: UseExplo
         exploreEvidence,
         "intermediate",
         apiKey || undefined,
-        userProvider
+        userProvider,
+        undefined,
+        exploreResult.classification
       );
       if (id !== exploreReqRef.current) return;
       if (res && res.explanation) {

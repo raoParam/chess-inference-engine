@@ -2,9 +2,9 @@
 
 import React, { useEffect, useRef } from "react";
 import { MoveAnalysis } from "../lib/api";
-import { getBadgeColor } from "@/lib/constants/chessTokens";
+import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 
-export { getBadgeColor };
+export { getBadgeColor } from "@/lib/constants/chessTokens";
 
 interface MoveListProps {
   moves: MoveAnalysis[];
@@ -78,7 +78,7 @@ export default function MoveList({
               row.whiteMove.classificationStatus !== "pending" &&
               row.whiteMove.classificationStatus !== "error" &&
               row.whiteMove.classificationStatus !== "failed"
-                ? getBadgeColor(row.whiteMove.classification)
+                ? CLASSIFICATION_CONFIG[row.whiteMove.classification?.toUpperCase()]
                 : null;
             const blackBadge =
               row.blackMove &&
@@ -86,7 +86,7 @@ export default function MoveList({
               row.blackMove.classificationStatus !== "pending" &&
               row.blackMove.classificationStatus !== "error" &&
               row.blackMove.classificationStatus !== "failed"
-                ? getBadgeColor(row.blackMove.classification)
+                ? CLASSIFICATION_CONFIG[row.blackMove.classification?.toUpperCase()]
                 : null;
 
             return (
@@ -122,10 +122,10 @@ export default function MoveList({
                         <span className="text-[9px] text-[#fa412d]">Retry analysis</span>
                       ) : whiteBadge ? (
                         <span
-                          className={`text-[9px] px-1.5 py-[2px] leading-none rounded font-extrabold tracking-tight ${whiteBadge.bg}`}
+                          className={`size-5 rounded-full flex items-center justify-center text-xs shrink-0 ${whiteBadge.bg}`}
                           title={row.whiteMove.classification}
                         >
-                          {whiteBadge.label}
+                          {whiteBadge.icon}
                         </span>
                       ) : null}
                     </button>
@@ -155,10 +155,10 @@ export default function MoveList({
                         <span className="text-[9px] text-[#fa412d]">Retry analysis</span>
                       ) : blackBadge ? (
                         <span
-                          className={`text-[9px] px-1.5 py-[2px] leading-none rounded font-extrabold tracking-tight ${blackBadge.bg}`}
+                          className={`size-5 rounded-full flex items-center justify-center text-xs shrink-0 ${blackBadge.bg}`}
                           title={row.blackMove.classification}
                         >
-                          {blackBadge.label}
+                          {blackBadge.icon}
                         </span>
                       ) : null}
                     </button>

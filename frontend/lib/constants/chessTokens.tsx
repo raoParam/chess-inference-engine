@@ -55,7 +55,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="w-3.5 h-3.5 text-white"
+        className="w-[64%] h-[64%] text-white"
       >
         <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
         <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
@@ -70,7 +70,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is brilliant",
     titleColor: "text-[#26c2a3]",
     icon: (
-      <span className="font-black text-white text-[11px] sm:text-xs leading-none tracking-tighter">
+      <span className="font-black text-white text-[1em] leading-none tracking-tighter">
         !!
       </span>
     ),
@@ -83,7 +83,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is a great move",
     titleColor: "text-[#5c8bb0]",
     icon: (
-      <span className="font-black text-white text-[11px] sm:text-xs leading-none">
+      <span className="font-black text-white text-[1em] leading-none">
         !
       </span>
     ),
@@ -96,7 +96,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is the best move",
     titleColor: "text-[#81b64c]",
     icon: (
-      <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5 text-white">
+      <svg viewBox="0 0 24 24" fill="currentColor" className="w-[64%] h-[64%] text-white">
         <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
       </svg>
     ),
@@ -109,7 +109,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is excellent",
     titleColor: "text-[#81b64c]",
     icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="w-3.5 h-3.5 text-white">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="w-[64%] h-[64%] text-white">
         <path strokeLinecap="round" strokeLinejoin="round" d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z" />
         <path strokeLinecap="round" strokeLinejoin="round" d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
       </svg>
@@ -123,7 +123,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is a good move",
     titleColor: "text-[#95bb4a]",
     icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} className="w-3.5 h-3.5 text-white">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} className="w-[64%] h-[64%] text-white">
         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
       </svg>
     ),
@@ -136,7 +136,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is an inaccuracy",
     titleColor: "text-[#f5ba31]",
     icon: (
-      <span className="font-black text-black text-[11px] sm:text-xs leading-none">
+      <span className="font-black text-[#342a10] text-[1em] leading-none">
         ?!
       </span>
     ),
@@ -149,7 +149,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is a mistake",
     titleColor: "text-[#e6912c]",
     icon: (
-      <span className="font-black text-white text-[11px] sm:text-xs leading-none">
+      <span className="font-black text-white text-[1em] leading-none">
         ?
       </span>
     ),
@@ -162,7 +162,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is a blunder",
     titleColor: "text-[#fa412d]",
     icon: (
-      <span className="font-black text-white text-[11px] sm:text-xs leading-none tracking-tighter">
+      <span className="font-black text-white text-[1em] leading-none tracking-tighter">
         ??
       </span>
     ),
@@ -180,7 +180,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
         fill="none"
         stroke="currentColor"
         strokeWidth={3}
-        className="w-3.5 h-3.5 text-white"
+        className="w-[64%] h-[64%] text-white"
       >
         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
       </svg>

@@ -40,6 +40,7 @@ export interface MoveEvidence {
   time_spent_ms?: number;
   stage: 1 | 2;
   history_uci?: string[];
+  player_rating?: number;
 }
 
 export interface AnalysisEvidence {

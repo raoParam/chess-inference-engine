@@ -267,12 +267,13 @@ export class StockfishEngine {
             const tokens = line.split(/\s+/);
             nps = Number(tokens[npsIndex + 1]) || nps;
           }
-          if (!opts.isStale?.()) {
-            const lines = this.parsePvs(fen, infoLines);
-            const ordered = [...lines.values()].sort((a, b) => a.multipv - b.multipv);
-            if (ordered.length > 0) {
-              opts.onUpdate?.(ordered, ordered[0].depth);
-            }
+          if (opts.onUpdate && !opts.isStale?.() && this.updateRafId === null) {
+            this.updateRafId = requestAnimationFrame(() => {
+              this.updateRafId = null;
+              if (this.activeSearch !== search || opts.isStale?.()) return;
+              const ordered = [...this.parsePvs(fen, infoLines).values()].sort((a, b) => a.multipv - b.multipv);
+              if (ordered.length > 0) opts.onUpdate?.(ordered, ordered[0].depth);
+            });
           }
         } else if (line.startsWith("bestmove")) {
           search.resolve(line);
@@ -299,7 +300,7 @@ export class StockfishEngine {
       fen,
       bestMove: bestLine.split(/\s+/)[1] ?? "",
       depth: main?.depth ?? 0,
-      cp: main?.cp ?? 0,
+      cp: main?.cp ?? null,
       mate: main?.mate ?? null,
       pv: main?.pv ?? [],
       lines: ordered,
@@ -321,7 +322,6 @@ export class StockfishEngine {
 
   terminate(): void {
     if (this.activeSearch) {
-      this.activeSearch.settled = true;
       this.activeSearch.resolve("");
       this.activeSearch = null;
     }

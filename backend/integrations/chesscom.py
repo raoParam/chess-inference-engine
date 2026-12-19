@@ -166,9 +166,7 @@ class ChessComService:
                 title_words.append("Queen's")
             else:
                 title_words.append(word.capitalize())
-        title = " ".join(title_words)
-        title = re.sub(r"\b(Kings?|Queens?)\b", lambda m: "King's" if m.group(1).lower().startswith("king") else "Queen's", title)
-        return title
+        return " ".join(title_words)
 
     def _monthly_archive(
         self,
@@ -221,12 +219,10 @@ class ChessComService:
         pgn = raw.get("pgn") if isinstance(raw.get("pgn"), str) else None
         opening_name, opening_eco = self._opening_from_pgn(pgn or "")
         eco_url = raw.get("eco")
-        if not opening_eco and isinstance(eco_url, str):
-            opening_eco = eco_url.rstrip("/").split("/")[-1].upper()
-        if not opening_name and isinstance(eco_url, str):
+        if not opening_eco and isinstance(eco_url, str) and re.fullmatch(r"[A-E]\d{2}", eco_url, re.IGNORECASE):
+            opening_eco = eco_url.upper()
+        if not opening_name and isinstance(eco_url, str) and "/" in eco_url:
             opening_name = self._opening_name_from_eco_url(eco_url)
-        if not opening_name and opening_eco:
-            opening_name = None
 
         url = raw.get("url")
         uuid = raw.get("uuid")
@@ -258,9 +254,9 @@ class ChessComService:
                 own_result = own_result.lower()
                 if own_result in ("win", "won"):
                     relative = "win"
-                elif own_result in ("checkmated", "resigned", "timeout", "abandoned", "losing", "loss"):
+                elif own_result in ("checkmated", "resigned", "timeout", "abandoned", "losing", "loss", "lose", "kingofthehill", "threecheck", "bughousepartnerlose"):
                     relative = "loss"
-                elif own_result in ("agreed", "stalemate", "repetition", "insufficient", "50move", "draw"):
+                elif own_result in ("agreed", "stalemate", "repetition", "insufficient", "50move", "draw", "timevsinsufficient"):
                     relative = "draw"
                 else:
                     relative = "unknown"
@@ -269,10 +265,19 @@ class ChessComService:
             else:
                 relative = "unknown"
 
+        result = raw.get("result") or self._pgn_result(pgn or "")
+        if relative == "unknown" and player_color:
+            if result == "1/2-1/2":
+                relative = "draw"
+            elif winner or result in ("1-0", "0-1"):
+                winner = winner or ("white" if result == "1-0" else "black")
+                relative = "win" if winner == player_color else "loss"
+
         game = ChessComGameSchema(
             uuid=str(uuid),
             url=str(url or ""),
             pgn=pgn,
+            fen=raw.get("fen") if isinstance(raw.get("fen"), str) else None,
             white=ChessComPlayerSchema(
                 username=str(white_username or ""),
                 rating=white.get("rating") if isinstance(white.get("rating"), int) else None,
@@ -283,7 +288,7 @@ class ChessComService:
             ),
             player_color=player_color,
             player_result=relative,
-            result=raw.get("result") or self._pgn_result(pgn or ""),
+            result=result,
             winner=winner,
             time_control=raw.get("time_control"),
             time_class=raw.get("time_class"),
@@ -298,7 +303,7 @@ class ChessComService:
     def recent_games(
         self,
         username: str,
-        limit: int = 30,
+        limit: Optional[int] = None,
         force_refresh: bool = False,
         year: Optional[int] = None,
         month: Optional[int] = None,
@@ -314,7 +319,6 @@ class ChessComService:
             requested_month,
             force_refresh=force_refresh,
         )
-        limit = max(1, min(limit, 30))
         games: List[ChessComGameSchema] = []
         seen: set[str] = set()
         for raw in raw_games:
@@ -324,7 +328,7 @@ class ChessComService:
             seen.add(game.uuid)
             games.append(game)
         games.sort(key=lambda g: g.end_time or 0, reverse=True)
-        limited_games = games[:limit]
+        limited_games = games if limit is None else games[:max(1, limit)]
         return profile, limited_games, len(raw_games), requested_year, requested_month, cache_hit
 
     def get_game(self, uuid: str) -> Optional[ChessComGameSchema]:

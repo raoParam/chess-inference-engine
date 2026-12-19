@@ -42,6 +42,7 @@ class ChessComGameSchema(BaseModel):
     uuid: str
     url: str
     pgn: Optional[str] = None
+    fen: Optional[str] = None
     white: ChessComPlayerSchema
     black: ChessComPlayerSchema
     player_color: Optional[Literal["white", "black"]] = None
@@ -145,6 +146,7 @@ class StockfishResult:
     depth: int
     mate_in: Optional[int] = None
     alt_evals: List[float] = field(default_factory=list)
+    candidate_evals: Dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -380,6 +382,7 @@ class MoveEvidenceSchema(BaseModel):
     time_spent_ms: Optional[int] = Field(default=None, ge=0)
     stage: Literal[1, 2] = 1
     history_uci: Optional[List[str]] = Field(default=None)
+    player_rating: Optional[int] = Field(default=None, ge=100, le=3500)
 
 
 class AnalysisEvidenceSchema(BaseModel):

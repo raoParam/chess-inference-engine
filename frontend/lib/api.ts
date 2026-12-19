@@ -119,6 +119,7 @@ export interface ChessComGame {
   uuid: string;
   url: string;
   pgn?: string | null;
+  fen?: string | null;
   white: { username: string; rating?: number | null };
   black: { username: string; rating?: number | null };
   player_color?: "white" | "black" | null;
@@ -208,9 +209,10 @@ export async function validateChessComProfile(username: string): Promise<ChessCo
 
 export async function syncChessComGames(
   username: string,
-  limit = 30,
+  limit: number | null = null,
   year?: number,
-  month?: number
+  month?: number,
+  forceRefresh = false
 ): Promise<ChessComGamesResponse> {
   const res = await requestWithRetry("/chesscom/sync", {
     method: "POST",
@@ -220,6 +222,7 @@ export async function syncChessComGames(
       limit,
       year: year ?? null,
       month: month ?? null,
+      force_refresh: forceRefresh,
     }),
   }, 1, 60000);
   if (!res.ok) {
@@ -374,7 +377,8 @@ export async function explainEvidenceMove(
   playerLevel: string = "intermediate",
   apiKey?: string,
   userProvider: string = "gemini",
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  classificationOverride?: string
 ): Promise<MoveExplanationItem> {
   const res = await requestWithRetry(
     "/analyze/evidence/explain",
@@ -388,6 +392,7 @@ export async function explainEvidenceMove(
         player_level: playerLevel,
         api_key: apiKey,
         user_provider: userProvider,
+        classification_override: classificationOverride,
       }),
     },
     0,
@@ -417,7 +422,17 @@ export async function analyzeGameWithEvals(
     return {
       game_id: normalized.game_id,
       summary: normalized.summary as unknown as GameAnalysisSummary,
-      moves: normalized.moves.map((move) => normalizeMoveAnalysis(move as unknown as MoveAnalysis)),
+      moves: normalized.moves.map((move, index) => normalizeMoveAnalysis({
+        ...move,
+        move_san: move.san,
+        move_uci: move.uci,
+        best_move_explanation: move.classification_reason,
+        continuation: evidence.moves[index]?.eval_before.pv || [],
+        classificationStatus: "completed",
+        analysis_depth: evidence.moves[index]?.eval_before.depth,
+        analysis_stage: evidence.moves[index]?.stage,
+        eval_source: "client",
+      })),
     };
   } catch {
     // Seamless fallback to legacy /analyze/game/evals adapter

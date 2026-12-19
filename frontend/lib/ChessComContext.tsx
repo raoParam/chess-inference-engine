@@ -11,6 +11,7 @@ import {
 const USERNAME_KEY = "chesslysis_chesscom_username";
 const PROFILE_KEY = "chesslysis_chesscom_profile";
 const GAMES_KEY = "chesslysis_chesscom_games";
+const ARCHIVE_KEY = "chesslysis_chesscom_archive";
 
 function isCanonicalGame(game: unknown): game is ChessComGame {
   if (!game || typeof game !== "object") return false;
@@ -53,147 +54,103 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
   const [statistics, setStatistics] = useState({ wins: 0, losses: 0, draws: 0, winRate: null as number | null });
   const restoreAttempted = useRef(false);
+  const requestId = useRef(0);
+
+  const applyArchive = useCallback((result: Awaited<ReturnType<typeof syncChessComGames>>) => {
+    const next = Array.from(new Map(
+      result.games.filter(isCanonicalGame).map((game) => [game.uuid, game])
+    ).values()).sort((a, b) => (b.end_time || 0) - (a.end_time || 0));
+    setProfile(result.profile);
+    setGames(next);
+    setSelectedYear(result.year ?? null);
+    setSelectedMonth(result.month ?? null);
+    setStatistics({
+      wins: result.stats.wins,
+      losses: result.stats.losses,
+      draws: result.stats.draws,
+      winRate: result.stats.win_rate ?? null,
+    });
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(result.profile));
+      localStorage.setItem(GAMES_KEY, JSON.stringify(next.map((game) => ({ ...game, pgn: undefined }))));
+      localStorage.setItem(ARCHIVE_KEY, JSON.stringify({ year: result.year, month: result.month }));
+    } catch {}
+  }, []);
 
   useEffect(() => {
     if (restoreAttempted.current) return;
     restoreAttempted.current = true;
-    try {
-      const savedUsername = localStorage.getItem(USERNAME_KEY);
-      const savedProfile = localStorage.getItem(PROFILE_KEY);
-      const savedGames = localStorage.getItem(GAMES_KEY);
-      if (savedUsername) {
+    const id = ++requestId.current;
+    async function restore() {
+      try {
+        const savedUsername = localStorage.getItem(USERNAME_KEY);
+        if (!savedUsername) return;
+        const savedProfile = localStorage.getItem(PROFILE_KEY);
+        const savedGames = localStorage.getItem(GAMES_KEY);
+        const archive = JSON.parse(localStorage.getItem(ARCHIVE_KEY) || "{}");
         setUsername(savedUsername);
         if (savedProfile) setProfile(JSON.parse(savedProfile));
-        if (savedGames) {
+        if (savedGames && archive.year && archive.month) {
           const cached = JSON.parse(savedGames);
           if (Array.isArray(cached)) setGames(cached.filter(isCanonicalGame));
+          setSelectedYear(archive.year);
+          setSelectedMonth(archive.month);
         }
-        void syncChessComGames(savedUsername, 30)
-          .then((result) => {
-            setProfile(result.profile);
-            setSelectedYear(result.year ?? null);
-            setSelectedMonth(result.month ?? null);
-            setStatistics({
-              wins: result.stats.wins,
-              losses: result.stats.losses,
-              draws: result.stats.draws,
-              winRate: result.stats.win_rate ?? null,
-            });
-            try {
-              localStorage.setItem(PROFILE_KEY, JSON.stringify(result.profile));
-            } catch {}
-            const deduplicated = new Map<string, ChessComGame>();
-            for (const game of result.games) {
-              if (isCanonicalGame(game)) deduplicated.set(game.uuid, game);
-            }
-            const next = Array.from(deduplicated.values()).sort(
-              (a, b) => (b.end_time || 0) - (a.end_time || 0)
-            );
-            setGames(next);
-            try {
-              localStorage.setItem(GAMES_KEY, JSON.stringify(next.map((game) => ({ ...game, pgn: undefined }))));
-            } catch {}
-          })
-          .catch((restoreError) => {
-            setError(restoreError instanceof Error ? restoreError.message : "Could not refresh saved Chess.com games.");
-          });
+        setIsSyncing(true);
+        setIsRestoring(false);
+        const result = await syncChessComGames(savedUsername, null, archive.year, archive.month);
+        if (id === requestId.current) applyArchive(result);
+      } catch (err) {
+        if (id === requestId.current) setError(err instanceof Error ? err.message : "Could not restore saved games.");
+      } finally {
+        if (id === requestId.current) {
+          setIsRestoring(false);
+          setIsSyncing(false);
+        }
       }
-    } catch {
-      setError("Saved Chess.com connection data could not be restored.");
-    } finally {
-      setIsRestoring(false);
     }
-  }, []);
-
-  const persistGames = useCallback((nextGames: ChessComGame[]) => {
-    setGames(nextGames);
-    try {
-      const metadataOnly = nextGames.map((game) => ({ ...game, pgn: undefined }));
-      localStorage.setItem(GAMES_KEY, JSON.stringify(metadataOnly));
-    } catch {}
-  }, []);
+    void restore();
+  }, [applyArchive]);
 
   const sync = useCallback(async (year?: number, month?: number) => {
     if (!username) return;
+    const id = ++requestId.current;
     setIsSyncing(true);
     setError(null);
-    if (year !== undefined || month !== undefined) {
-      setGames([]);
-      setStatistics({ wins: 0, losses: 0, draws: 0, winRate: null });
-      setSelectedYear(year ?? null);
-      setSelectedMonth(month ?? null);
-    }
     try {
-      const result = await syncChessComGames(username, 30, year, month);
-      setProfile(result.profile);
-      setSelectedYear(result.year ?? year ?? null);
-      setSelectedMonth(result.month ?? month ?? null);
-      setStatistics({
-        wins: result.stats.wins,
-        losses: result.stats.losses,
-        draws: result.stats.draws,
-        winRate: result.stats.win_rate ?? null,
-      });
-      try {
-        localStorage.setItem(PROFILE_KEY, JSON.stringify(result.profile));
-      } catch {}
-      const deduplicated = Array.from(new Map(
-        result.games
-          .filter(isCanonicalGame)
-          .map((game) => [game.uuid, game])
-      ).values()).sort(
-        (a, b) => (b.end_time || 0) - (a.end_time || 0)
-      );
-      persistGames(deduplicated);
+      const result = await syncChessComGames(username, null, year ?? selectedYear ?? undefined, month ?? selectedMonth ?? undefined, true);
+      if (id === requestId.current) applyArchive(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not synchronize recent games.");
+      if (id === requestId.current) setError(err instanceof Error ? err.message : "Could not synchronize games.");
     } finally {
-      setIsSyncing(false);
+      if (id === requestId.current) setIsSyncing(false);
     }
-  }, [username, persistGames]);
+  }, [username, selectedYear, selectedMonth, applyArchive]);
 
   const connect = useCallback(async (rawUsername: string) => {
+    const id = ++requestId.current;
     setIsSyncing(true);
     setError(null);
     try {
       const profileResult = await validateChessComProfile(rawUsername);
-      const normalized = profileResult.username;
-      setProfile(profileResult);
-      setUsername(normalized);
+      const result = await syncChessComGames(profileResult.username);
+      if (id !== requestId.current) return;
+      setUsername(profileResult.username);
       try {
-        localStorage.setItem(USERNAME_KEY, normalized);
-        localStorage.setItem(PROFILE_KEY, JSON.stringify(profileResult));
+        localStorage.setItem(USERNAME_KEY, profileResult.username);
       } catch {}
-
-      const result = await syncChessComGames(normalized, 30);
-      setProfile(result.profile);
-      setSelectedYear(result.year ?? null);
-      setSelectedMonth(result.month ?? null);
-      setStatistics({
-        wins: result.stats.wins,
-        losses: result.stats.losses,
-        draws: result.stats.draws,
-        winRate: result.stats.win_rate ?? null,
-      });
-      try {
-        localStorage.setItem(PROFILE_KEY, JSON.stringify(result.profile));
-      } catch {}
-      const deduplicated = new Map<string, ChessComGame>();
-      for (const game of result.games) {
-        if (isCanonicalGame(game)) deduplicated.set(game.uuid, game);
-      }
-      persistGames(Array.from(deduplicated.values()).sort(
-        (a, b) => (b.end_time || 0) - (a.end_time || 0)
-      ));
+      applyArchive(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not connect this Chess.com profile.");
+      if (id === requestId.current) setError(err instanceof Error ? err.message : "Could not connect this Chess.com profile.");
       throw err;
     } finally {
-      setIsSyncing(false);
+      if (id === requestId.current) setIsSyncing(false);
     }
-  }, [persistGames]);
+  }, [applyArchive]);
 
   const disconnect = useCallback(() => {
+    requestId.current++;
+    setIsSyncing(false);
     setProfile(null);
     setUsername(null);
     setGames([]);
@@ -205,6 +162,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(USERNAME_KEY);
       localStorage.removeItem(PROFILE_KEY);
       localStorage.removeItem(GAMES_KEY);
+      localStorage.removeItem(ARCHIVE_KEY);
     } catch {}
   }, []);
 

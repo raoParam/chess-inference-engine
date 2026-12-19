@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import ChessBoard from "@/components/ChessBoard";
 import MoveList from "@/components/MoveList";
@@ -10,7 +10,8 @@ import EvalBar from "@/components/EvalBar";
 import SettingsSheet from "@/components/SettingsSheet";
 import AnalysisLines from "@/components/AnalysisLines";
 import NavigationShell from "@/components/NavigationShell";
-import { GameAnalysisResponse } from "@/lib/api";
+import { GameAnalysisResponse, type MoveAnalysis } from "@/lib/api";
+import { parsePgn } from "@/lib/engine/gameAnalysis";
 import { useGameAnalysis } from "@/lib/useGameAnalysis";
 import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
 import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
@@ -175,7 +176,29 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     engineMode: "browser",
   });
 
-  const baseMoves = chessComAnalysis.analysis?.moves || gameHook.moves;
+  const waitingForClassification = chessComGameUuid
+    ? !chessComAnalysis.analysis
+    : Boolean(streamPgn && gameHook.status !== "done");
+  const classificationFailed = chessComGameUuid
+    ? chessComAnalysis.progress.stage === "failed"
+    : gameHook.status === "error";
+  const pendingMoves = useMemo<MoveAnalysis[]>(() => {
+    if (!meta?.pgn) return [];
+    try {
+      const parsed = parsePgn(meta.pgn);
+      return parsed.sans.map((san, i) => ({
+        move_san: san,
+        move_uci: parsed.ucis[i],
+        classification: "",
+        classificationStatus: classificationFailed ? "failed" : "pending",
+        eval_before: 0, eval_after: 0, eval_delta: 0,
+        best_move: "", best_move_explanation: "", continuation: [],
+        position_delta: {} as MoveAnalysis["position_delta"],
+        concepts_matched: [], reasoning_chain: [], explanation: "", lesson: "", explanation_source: "",
+      }));
+    } catch { return []; }
+  }, [meta?.pgn, classificationFailed]);
+  const baseMoves = waitingForClassification ? pendingMoves : (chessComAnalysis.analysis?.moves || gameHook.moves);
   const summary = chessComAnalysis.analysis?.summary || gameHook.summary;
   const status = chessComAnalysis.analysis ? "done" : gameHook.status;
   const scan = chessComGameUuid ? chessComAnalysis.progress.positionProgress || null : gameHook.scan;
@@ -225,15 +248,15 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   });
 
   useEffect(() => {
-    if (status !== "done") return;
+    if (status !== "done" || waitingForClassification) return;
     try {
       sessionStorage.setItem("current_game_analysis", JSON.stringify({ game_id: initial.game_id, moves, summary }));
       sessionStorage.setItem("analysis_meta", JSON.stringify({ ...meta, isFast: false }));
     } catch {}
-  }, [status, initial.game_id, moves, summary, meta]);
+  }, [status, waitingForClassification, initial.game_id, moves, summary, meta]);
 
   const gameResult = computeGameResult(liveFen, exploreMode);
-  const scanning = status === "streaming" || scan !== null;
+  const scanning = waitingForClassification && !classificationFailed || status === "streaming" || scan !== null;
 
   const { lines: liveLines, depth: liveDepth } = useLiveAnalysis(liveFen, {
     enabled: analysisOn && !scanning,
@@ -246,14 +269,14 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     liveLines,
     exploreMode,
     moves,
-    selectedMoveIndex,
-    currentAnalysis
+    selectedMoveIndex
   );
 
   const aiWaiting =
     moveExplanation.states[selectedMoveIndex] === "loading" ||
     (exploreMode && exploreExplain === "loading");
-  const displayedAnalysis = exploreMode ? exploreResult : currentAnalysis;
+  const displayedAnalysis = exploreMode ? exploreResult : waitingForClassification ? null : currentAnalysis;
+  const classificationPending = exploreMode ? exploreLoading !== null : waitingForClassification && !classificationFailed;
 
   const chessComProgress = chessComAnalysis.progress;
   const chessComRunning = chessComGameUuid && !["idle", "complete", "failed"].includes(chessComProgress.stage);
@@ -335,7 +358,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
       {/* Unified Responsive Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start flex-1 min-h-0 w-full max-w-[540px] lg:max-w-none mx-auto">
         {/* Left Column on Desktop / Bottom Block on Mobile: EvalBar + Chessboard + MoveStrip */}
-        <section className="order-2 lg:order-1 col-span-1 lg:col-span-7 xl:col-span-8 flex flex-col items-center gap-2 w-full">
+        <section className="order-1 col-span-1 lg:col-span-7 xl:col-span-8 flex flex-col items-center gap-2 w-full">
           <div className="w-full max-w-[540px]">
             <EvalBar
               orientation="horizontal"
@@ -343,7 +366,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
               evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
               classification={displayedAnalysis?.classification}
-              pending={exploreMode && exploreLoading !== null}
+              pending={classificationPending}
               fen={liveFen}
               gameResult={gameResult}
               liveMate={liveLines[0]?.mate}
@@ -356,18 +379,16 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               id="review-board"
               position={liveFen}
               lastMove={exploreMode ? exploreLastMove : lastMoveSquares}
-              lastMoveColor={
-                exploreMode
-                  ? (exploreResult?.classification ? LAST_MOVE_TINT[String(exploreResult.classification).toUpperCase()] : undefined)
-                  : (currentAnalysis?.classification ? LAST_MOVE_TINT[String(currentAnalysis.classification).toUpperCase()] : undefined)
-              }
-              classification={exploreMode ? exploreResult?.classification : currentAnalysis?.classification}
+              lastMoveColor={displayedAnalysis?.classification ? LAST_MOVE_TINT[displayedAnalysis.classification.toUpperCase()] : undefined}
+              classification={displayedAnalysis?.classification}
+              isAnalyzing={classificationPending}
+              analyzingSquare={exploreMode ? exploreLastMove?.to : lastMoveSquares?.to}
               badgeSquare={
                 exploreMode
                   ? exploreLastMove?.to
                   : (lastMoveSquares?.to || currentAnalysis?.position_delta?.to_square || (currentAnalysis?.move_uci && currentAnalysis.move_uci.length >= 4 ? currentAnalysis.move_uci.slice(2, 4) : undefined))
               }
-              bestMoveArrow={bestMoveArrow}
+              bestMoveArrow={analysisOn ? bestMoveArrow : null}
               boardOrientation={boardOrientation}
               mode="interactive"
               onPieceDrop={handleExploreMove}
@@ -382,14 +403,14 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               onSelectMove={handleSelectMove}
               onPrev={goToPrevMove}
               onNext={goToNextMove}
-              canPrev={selectedMoveIndex > 0}
+              canPrev={selectedMoveIndex >= 0}
               canNext={selectedMoveIndex < moves.length - 1}
             />
           </div>
         </section>
 
         {/* Right Column on Desktop / Top Block on Mobile: AnalysisLines + ExplanationPanel + MoveList */}
-        <section className="order-1 lg:order-2 col-span-1 lg:col-span-5 xl:col-span-4 flex flex-col gap-3 w-full">
+        <section className="order-2 col-span-1 lg:col-span-5 xl:col-span-4 flex flex-col gap-3 w-full">
           <div className="order-1 lg:order-2 w-full">
             <AnalysisLines
               fen={liveFen}
@@ -405,7 +426,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             <ExplanationPanel
               analysis={displayedAnalysis}
               onExplain={
-                scanning
+                scanning || classificationFailed || classificationPending
                   ? undefined
                   : exploreMode
                     ? explainExplored
@@ -420,7 +441,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               }
               aiWaiting={aiWaiting}
               errorMessage={moveExplanation.errors[selectedMoveIndex]}
-              emptyText={exploreMode ? "Analyzing your move..." : "Select a move to see coaching"}
+              emptyText={classificationFailed ? "Analysis failed. Retry analysis to continue." : classificationPending ? "Analyzing move…" : exploreMode ? "Move analysis unavailable" : "Select a move to see coaching"}
               fen={liveFen}
               gameResult={gameResult}
               liveMate={liveLines[0]?.mate}

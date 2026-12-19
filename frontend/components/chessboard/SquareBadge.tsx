@@ -52,23 +52,24 @@ export function SquareBadge({
 
   if (!badgePosition || !badgeConfig) return null;
 
-  const badgeSize = Math.max(18, Math.min(28, Math.round(badgePosition.size * 0.36)));
+  const badgeSize = Math.max(16, Math.min(36, Math.round(badgePosition.size * 0.42)));
 
   return (
     <div
       key={`${square}-${normalizedClass}-${position}`}
       className="absolute pointer-events-none z-30 animate-badge-pop drop-shadow-md"
       style={{
-        left: `${badgePosition.left + badgePosition.size - badgeSize - 2}px`,
-        top: `${badgePosition.top + 2}px`,
+        left: `${Math.min(boardWidth - badgeSize - 2, badgePosition.left + badgePosition.size - badgeSize * 0.65)}px`,
+        top: `${Math.max(2, badgePosition.top - badgeSize * 0.25)}px`,
       }}
       title={badgeConfig.text}
     >
       <div
-        className={`rounded-full flex items-center justify-center shadow-lg ${badgeConfig.bg} ring-1 ring-white/20`}
+        className={`rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg} ring-2 ring-[#f5f4e9]/70`}
         style={{
           width: `${badgeSize}px`,
           height: `${badgeSize}px`,
+          fontSize: badgeSize * 0.62,
         }}
       >
         {badgeConfig.icon}
@@ -93,14 +94,14 @@ export function SquareSpinner({
 
   if (!badgePosition) return null;
 
-  const spinnerSize = Math.max(18, Math.min(26, Math.round(badgePosition.size * 0.34)));
+  const spinnerSize = Math.max(16, Math.min(36, Math.round(badgePosition.size * 0.42)));
 
   return (
     <div
       className="absolute pointer-events-none z-30 flex items-center justify-center drop-shadow-md"
       style={{
-        left: `${badgePosition.left + badgePosition.size - spinnerSize - 2}px`,
-        top: `${badgePosition.top + 2}px`,
+        left: `${Math.min(boardWidth - spinnerSize - 2, badgePosition.left + badgePosition.size - spinnerSize * 0.65)}px`,
+        top: `${Math.max(2, badgePosition.top - spinnerSize * 0.25)}px`,
         width: `${spinnerSize}px`,
         height: `${spinnerSize}px`,
       }}

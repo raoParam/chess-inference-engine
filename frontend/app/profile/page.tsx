@@ -78,7 +78,7 @@ export default function ProfilePage(): React.JSX.Element {
               </div>
               <h2 className="text-xl font-bold text-white mt-4">Connect your Chess.com profile</h2>
               <p className="text-sm text-[#a9a69f] mt-2 leading-relaxed">
-                Enter a public username to retrieve up to 30 recent games. Chesslysis is independent and is not affiliated with Chess.com. This does not prove account ownership and we never ask for your password.
+                Enter a public username to retrieve all games from the selected month. Chesslysis is independent and is not affiliated with Chess.com. This does not prove account ownership and we never ask for your password.
               </p>
 
               <form
