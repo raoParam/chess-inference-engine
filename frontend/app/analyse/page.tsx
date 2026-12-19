@@ -4,12 +4,13 @@ import React, { useState, useMemo, useCallback, Suspense, useEffect, useRef } fr
 import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
-import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow, MoveNavigation } from "@/components/AnalysisWorkspace";
 import EvalBar from "@/components/EvalBar";
 import AnalysisLines from "@/components/AnalysisLines";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import MoveTree from "@/components/MoveTree";
-import MoveStrip from "@/components/MoveStrip";
+import GameReviewCard from "@/components/GameReviewCard";
+import { favouritePgnId } from "@/lib/favouriteGames";
 import SettingsSheet from "@/components/SettingsSheet";
 import NavigationShell from "@/components/NavigationShell";
 import { useLiveAnalysis, type PositionAnalysisSnapshot } from "@/lib/useLiveAnalysis";
@@ -108,6 +109,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     setShowSettings,
     useLlm,
     setUseLlm,
+    evalPlacement,
+    setEvalPlacement,
   } = useEngineSettings(true);
 
   const explanationRequestRef = useRef(0);
@@ -582,6 +585,16 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     }
   };
 
+  const reportFens = useMemo(() => playedMoves.map(move => move.beforeFen), [playedMoves]);
+  const reportPgn = useMemo(() => {
+    if (!playedMoves.length) return "";
+    try {
+      const game = new Chess(initialFenParam || START_FEN);
+      playedMoves.forEach(move => game.move(move.move_san));
+      return game.pgn();
+    } catch { return ""; }
+  }, [playedMoves, initialFenParam]);
+
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
       <AnalysisHeader onSettings={() => setShowSettings(true)} />
@@ -633,8 +646,21 @@ function AnalyseInteractiveContent(): React.JSX.Element {
 
       <AnalysisWorkspace
         opening={opening}
+        evalPlacement={evalPlacement}
+        report={playedMoves.length > 0 && <GameReviewCard moves={playedMoves} fens={reportFens} favourite={reportPgn ? {
+          id: favouritePgnId(reportPgn), pgn: reportPgn, white: { username: "White" }, black: { username: "Black" }, savedAt: 0,
+        } : undefined} />}
+        coach={<ExplanationPanel
+          analysis={activeMove?.classificationStatus === "completed" ? activeAnalysis : null}
+          onExplain={activeMove?.classificationStatus === "completed" ? handleExplain : undefined}
+          explainState={activeMove?.explanationState}
+          emptyText={activeMove ? (activeMove.classificationStatus === "failed" ? "Move analysis failed" : "Analyzing move…") : "Explore moves freely on the board"}
+          fen={activeFen}
+          liveMate={lines[0]?.mate}
+        />}
         board={<>
-          <div className="w-full max-w-[540px] lg:hidden">
+          <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} />
+          <div className="analysis-eval-top">
             <EvalBar
               orientation="horizontal"
               boardOrientation={boardOrientation}
@@ -648,9 +674,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             />
           </div>
 
-          <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} />
-          <div className="analysis-board-row w-full max-w-[540px] flex items-stretch gap-2">
-            <div className="hidden lg:flex shrink-0">
+          <div className="analysis-board-row w-full flex items-stretch gap-2">
+            <div className="analysis-eval-side shrink-0">
               <EvalBar
                 orientation="vertical"
                 boardOrientation={boardOrientation}
@@ -687,18 +712,12 @@ function AnalyseInteractiveContent(): React.JSX.Element {
           </div>
 
           <AnalysisPlayerRow color={boardOrientation} />
-          {/* Move navigation */}
-          <div className="w-full max-w-[540px] h-11 lg:h-9">
-            <MoveStrip
-              moves={playedMoves}
-              selectedMoveIndex={selectedMoveIndex}
-              onSelectMove={handleSelectMove}
+            <MoveNavigation
               onPrev={handlePrev}
               onNext={handleNext}
               canPrev={selectedMoveIndex >= 0}
               canNext={selectedMoveIndex < playedMoves.length - 1}
             />
-          </div>
         </>}
         tools={<>
           <div className="order-2 w-full">
@@ -709,17 +728,6 @@ function AnalyseInteractiveContent(): React.JSX.Element {
               multipv={multipv}
               enabled={analysisOn}
               waiting={false}
-            />
-          </div>
-
-          <div className="order-1 w-full">
-            <ExplanationPanel
-              analysis={activeMove?.classificationStatus === "completed" ? activeAnalysis : null}
-              onExplain={activeMove?.classificationStatus === "completed" ? handleExplain : undefined}
-              explainState={activeMove?.explanationState}
-              emptyText={activeMove ? (activeMove.classificationStatus === "failed" ? "Move analysis failed" : "Analyzing move…") : "Explore moves freely on the board"}
-              fen={activeFen}
-              liveMate={lines[0]?.mate}
             />
           </div>
 
@@ -759,6 +767,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
         onMovetimeChange={setMovetimeMs}
         analysisOn={analysisOn}
         onAnalysisOnChange={setAnalysisOn}
+        evalPlacement={evalPlacement}
+        onEvalPlacementChange={setEvalPlacement}
       />
     </div>
   );

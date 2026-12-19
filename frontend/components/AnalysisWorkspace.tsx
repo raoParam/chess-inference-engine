@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { useAnalysisFocus } from "@/components/NavigationShell";
@@ -9,6 +9,7 @@ export interface AnalysisPlayer {
   name: string;
   rating?: string | number | null;
   clock?: string;
+  avatar?: string | null;
 }
 
 export function AnalysisHeader({ onSettings }: { onSettings: () => void }) {
@@ -31,13 +32,21 @@ export function AnalysisHeader({ onSettings }: { onSettings: () => void }) {
   );
 }
 
-export function AnalysisPlayerRow({ color, player }: { color: "white" | "black"; player?: AnalysisPlayer }) {
+export function PlayerAvatar({ color, player }: { color: "white" | "black"; player?: AnalysisPlayer }) {
   const King = SVG_PIECES[color === "white" ? "wk" : "bk"];
+  const [failedUrl, setFailedUrl] = useState<string>();
+  if (player?.avatar && failedUrl !== player.avatar) {
+    return <img src={player.avatar} alt="" onError={() => setFailedUrl(player.avatar || undefined)} className="size-full object-cover rounded-md" />;
+  }
+  return <King size={32} />;
+}
+
+export function AnalysisPlayerRow({ color, player }: { color: "white" | "black"; player?: AnalysisPlayer }) {
   return (
     <div className="analysis-player">
       <div className="flex items-center min-w-0 gap-2.5">
         <div className="size-9 rounded-md bg-[#343434] flex items-center justify-center shrink-0">
-          <King size={32} />
+          <PlayerAvatar color={color} player={player} />
         </div>
         <span className="truncate text-sm font-semibold text-[#eee]">{player?.name || (color === "white" ? "White" : "Black")}</span>
         {player?.rating && <span className="text-xs text-[#b3b3b3] tabular-nums shrink-0">{player.rating}</span>}
@@ -47,14 +56,34 @@ export function AnalysisPlayerRow({ color, player }: { color: "white" | "black";
   );
 }
 
-export function AnalysisWorkspace({ board, tools }: {
+export function MoveNavigation({ onPrev, onNext, canPrev, canNext }: {
+  onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean;
+}) {
+  return (
+    <div className="analysis-move-navigation" aria-label="Move navigation">
+      <button type="button" disabled={!canPrev} onClick={onPrev} aria-label="Previous move">‹</button>
+      <button type="button" disabled={!canNext} onClick={onNext} aria-label="Next move">›</button>
+    </div>
+  );
+}
+
+export function AnalysisWorkspace({ board, tools, coach, report, review = false, evalPlacement = "auto" }: {
   board: ReactNode;
   tools: ReactNode;
+  coach?: ReactNode;
+  report?: ReactNode;
+  review?: boolean;
+  evalPlacement?: "auto" | "top" | "side";
   opening?: { name?: string; eco?: string };
 }) {
   const { focused, toggleFocus } = useAnalysisFocus();
+  const [started, setStarted] = useState(false);
+  const changeReview = (value: boolean) => {
+    setStarted(value);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
   return (
-    <div className="analysis-workspace">
+    <div className="analysis-workspace" data-review={review ? (started || focused ? "analysis" : "overview") : "free"} data-eval-placement={evalPlacement}>
       {focused && (
         <button type="button" onClick={toggleFocus} aria-label="Exit full screen" title="Exit full screen"
           className="analysis-focus-close size-11 grid place-items-center rounded-xl border border-[#393939] bg-[#1d1d1d] text-[#ddd] hover:text-white hover:bg-[#303030] shadow-lg">
@@ -66,7 +95,15 @@ export function AnalysisWorkspace({ board, tools }: {
       <section className="analysis-board-column">
         {board}
       </section>
-      <section className="analysis-tools-column">{tools}</section>
+      <section className="analysis-tools-column">
+        {review && !focused && <button type="button" className="review-overview-link" onClick={() => changeReview(false)}>← Game review</button>}
+        <div className="analysis-coach">{coach}</div>
+        {report && <div className="analysis-report-section">
+          {report}
+          {review && <button type="button" className="review-start-button" onClick={() => changeReview(true)}>Start analysis</button>}
+        </div>}
+        <div className="analysis-detail-tools">{tools}</div>
+      </section>
     </div>
   );
 }

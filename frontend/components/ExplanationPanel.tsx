@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { MoveAnalysis } from "../lib/api";
 import { formatPawns } from "@/lib/engine/format";
 import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
@@ -14,6 +14,30 @@ interface ExplanationPanelProps {
   fen?: string;
   liveMate?: number | null;
   errorMessage?: string;
+}
+
+function ScrollExplanation({ text, moveKey }: { text: string; moveKey: string }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return;
+    box.scrollTop = 0;
+    const update = () => setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 2);
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    update();
+    box.addEventListener("scroll", update, { passive: true });
+    return () => { observer.disconnect(); box.removeEventListener("scroll", update); };
+  }, [text, moveKey]);
+  return (
+    <div className="coach-scroll-wrap">
+      <div className="coach-scroll" ref={scrollRef} tabIndex={0} aria-label="Move explanation">
+        <p>{text}</p>
+      </div>
+      {more && <span className="coach-scroll-more" aria-hidden="true">…</span>}
+    </div>
+  );
 }
 
 export default function ExplanationPanel({
@@ -48,7 +72,7 @@ export default function ExplanationPanel({
   const isLoading = aiWaiting || explainState === "loading";
   const isFailed = explainState === "error" || explainState === "failed";
   const isDone = explainState === "completed" || explainState === "done" || analysis.explanation_source === "llm";
-  const hasExplanation = isDone && Boolean(analysis.explanation);
+  const hasExplanation = Boolean(analysis.explanation);
 
   return (
     <div className="h-full w-full flex items-center gap-2.5">
@@ -62,7 +86,7 @@ export default function ExplanationPanel({
               Coach is analyzing...
             </span>
           </div>
-        ) : hasExplanation ? (
+        ) : hasExplanation && !isFailed ? (
           // 2. When explanation has arrived: Header at top, explanation scrollable below
           <div className="flex flex-col h-full animate-in fade-in duration-200">
             <div className="flex items-center justify-between gap-1.5 shrink-0 pb-1 border-b border-[#363430]/40">
@@ -77,9 +101,7 @@ export default function ExplanationPanel({
               </span>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto text-[length:clamp(12px,1.6dvh,14px)] leading-snug text-[#f1f1f1] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-1.5 pr-0.5">
-              <p>{analysis.explanation}</p>
-            </div>
+            <ScrollExplanation text={analysis.explanation} moveKey={analysis.move_uci} />
           </div>
         ) : isFailed ? (
           // 3. When explanation failed to generate
@@ -137,7 +159,7 @@ export default function ExplanationPanel({
           >
             Retry
           </button>
-        ) : !hasExplanation && onExplain && analysis.move_san ? (
+        ) : onExplain && analysis.move_san ? (
           <button
             onClick={onExplain}
             className="text-[#81b64c] hover:text-[#9fe258] text-[12px] font-black tracking-wide py-0.5 transition active:scale-95 leading-none cursor-pointer"

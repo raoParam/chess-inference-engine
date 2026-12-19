@@ -13,6 +13,7 @@ export function useAnalysisFocus() { return useContext(FocusContext); }
 
 export default function NavigationShell({ children }: NavigationShellProps): React.JSX.Element {
   const pathname = usePathname();
+  const analysisPage = /^\/(analyse|analysis|analyze)(\/|$)/.test(pathname);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [focused, setFocused] = useState(false);
   const [compactNav, setCompactNav] = useState(false);
@@ -105,7 +106,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
     {
       label: "Analysis",
       href: "/analyse",
-      isActive: pathname.startsWith("/analyse") || pathname.startsWith("/analysis") || pathname.startsWith("/analyze"),
+      isActive: analysisPage,
       icon: (
         <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -139,7 +140,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
     <div ref={shellRef} className={`workspace-shell min-h-screen text-[#e0deda] flex flex-col md:flex-row ${focused ? "analysis-focus" : ""}`}>
       {/* Desktop Sidebar (hidden on mobile) */}
       <aside
-        className={`hidden md:flex flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
+        className={`hidden ${analysisPage ? "" : "md:flex"} flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
           isCollapsed ? "w-20" : "w-64"
         }`}
       >
@@ -215,7 +216,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       {/* Main Content Area */}
       <main
         className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${
-          isCollapsed ? "md:pl-20" : "md:pl-64"
+          analysisPage ? "" : isCollapsed ? "md:pl-20" : "md:pl-64"
         } pb-20 md:pb-0`}
       >
         {children}

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 
 const STORAGE_KEY = "mw_engine_settings";
 const VALID_MOVETIMES = [1000, 3000, 5000, 10000];
+export type EvalPlacement = "auto" | "top" | "side";
 
 export function useEngineSettings(initialLlm = true) {
   const [multipv, setMultipvState] = useState<number>(3);
@@ -11,6 +12,7 @@ export function useEngineSettings(initialLlm = true) {
   const [analysisOn, setAnalysisOnState] = useState<boolean>(true);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [useLlm, setUseLlm] = useState<boolean>(initialLlm);
+  const [evalPlacement, setEvalPlacementState] = useState<EvalPlacement>("auto");
 
   useEffect(() => {
     try {
@@ -23,6 +25,9 @@ export function useEngineSettings(initialLlm = true) {
           ? Number(parsed.movetimeMs)
           : 3000;
         setMovetimeMsState(parsedMs);
+        if (parsed.evalPlacement === "top" || parsed.evalPlacement === "side") {
+          setEvalPlacementState(parsed.evalPlacement);
+        }
         if (typeof parsed.analysisOn === "boolean") {
           setAnalysisOnState(parsed.analysisOn);
         }
@@ -54,6 +59,14 @@ export function useEngineSettings(initialLlm = true) {
     } catch {}
   }, []);
 
+  const setEvalPlacement = useCallback((value: EvalPlacement) => {
+    setEvalPlacementState(value);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, evalPlacement: value }));
+    } catch {}
+  }, []);
+
   return {
     multipv,
     setMultipv,
@@ -65,5 +78,7 @@ export function useEngineSettings(initialLlm = true) {
     setShowSettings,
     useLlm,
     setUseLlm,
+    evalPlacement,
+    setEvalPlacement,
   };
 }

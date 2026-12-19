@@ -5,15 +5,16 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { DEFAULT_POSITION } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
-import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow, MoveNavigation } from "@/components/AnalysisWorkspace";
 import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
-import MoveStrip from "@/components/MoveStrip";
+import GameReviewCard from "@/components/GameReviewCard";
+import { readFavouriteGames } from "@/lib/favouriteGames";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
 import SettingsSheet from "@/components/SettingsSheet";
 import AnalysisLines from "@/components/AnalysisLines";
 import NavigationShell from "@/components/NavigationShell";
-import { GameAnalysisResponse, getChessComGame, type MoveAnalysis } from "@/lib/api";
+import { GameAnalysisResponse, getChessComGame, validateChessComProfile, type MoveAnalysis } from "@/lib/api";
 import { readAnalysisPlayers } from "@/lib/analysisPlayers";
 import { parsePgn } from "@/lib/engine/gameAnalysis";
 import { useGameAnalysis } from "@/lib/useGameAnalysis";
@@ -50,6 +51,10 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
           (id.startsWith("pgn-") && stored?.pgn && !stored?.gameId && !stored?.chessComGameUuid);
         let meta = matches ? stored : null;
         let initial = EMPTY_ANALYSIS;
+        const favourite = readFavouriteGames().find(game => game.id === id);
+        if (!meta && favourite) {
+          meta = { ...favourite, gameId: id, isFast: true };
+        }
         if (!meta && !id.startsWith("pgn-")) {
           const game = await getChessComGame(id);
           if (!game.pgn) throw new Error("Game moves are unavailable.");
@@ -65,7 +70,7 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
           else meta = { ...meta, isFast: true };
         }
         if (cancelled) return;
-        setLoaded({ initial, meta });
+        setLoaded({ initial, meta: { ...meta, gameId: id } });
       } catch (error) {
         if (!cancelled) setLoadError(error instanceof Error ? error.message : "Could not load the game.");
       }
@@ -107,6 +112,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     setShowSettings,
     useLlm,
     setUseLlm,
+    evalPlacement,
+    setEvalPlacement,
   } = useEngineSettings(meta?.useLlm ?? true);
 
   const chessComAnalysis = useChessComGameAnalysis(
@@ -260,6 +267,21 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   }, [status, waitingForClassification, initial.game_id, moves, summary, meta]);
 
   const playerData = useMemo(() => readAnalysisPlayers(meta || {}), [meta]);
+  const [avatars, setAvatars] = useState<{ white?: string | null; black?: string | null }>({});
+  useEffect(() => {
+    if (!chessComGameUuid) return;
+    let cancelled = false;
+    Promise.allSettled([
+      validateChessComProfile(playerData.white.name),
+      validateChessComProfile(playerData.black.name),
+    ]).then(([white, black]) => {
+      if (!cancelled) setAvatars({
+        white: white.status === "fulfilled" ? white.value.avatar : undefined,
+        black: black.status === "fulfilled" ? black.value.avatar : undefined,
+      });
+    });
+    return () => { cancelled = true; };
+  }, [chessComGameUuid, playerData.white.name, playerData.black.name]);
   const knownOpening = playerData.opening.name || summary.opening_name;
   const bookOpening = useOpeningName(parsedGame?.ucis || [], !knownOpening && parsedGame?.fens[0] === DEFAULT_POSITION);
   const opening = {
@@ -267,8 +289,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     eco: playerData.opening.eco || summary.opening_eco || bookOpening?.eco,
   };
   const clocks: { white?: string; black?: string } = exploreMode ? {} : playerData.clocks[selectedMoveIndex + 1] || {};
-  const whitePlayer = { ...playerData.white, clock: clocks.white };
-  const blackPlayer = { ...playerData.black, clock: clocks.black };
+  const whitePlayer = { ...playerData.white, clock: clocks.white, avatar: avatars.white };
+  const blackPlayer = { ...playerData.black, clock: clocks.black, avatar: avatars.black };
   const gameResult = computeGameResult(liveFen, exploreMode);
   const scanning = waitingForClassification && !classificationFailed || status === "streaming" || scan !== null;
 
@@ -318,8 +340,38 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
 
       <AnalysisWorkspace
         opening={opening}
+        review
+        evalPlacement={evalPlacement}
+        report={<GameReviewCard moves={moves} fens={mainFens} white={whitePlayer} black={blackPlayer}
+          favourite={{
+            id: meta.gameId || chessComGameUuid, pgn: meta.pgn,
+            white: { username: whitePlayer.name, rating: whitePlayer.rating },
+            black: { username: blackPlayer.name, rating: blackPlayer.rating },
+            chessComGameUuid: chessComGameUuid || undefined, savedAt: 0,
+          }} />}
+        coach={<ExplanationPanel
+          analysis={displayedAnalysis}
+          onExplain={
+            scanning || classificationFailed || classificationPending
+              ? undefined
+              : exploreMode
+                ? explainExplored
+                : () => { void moveExplanation.requestExplanation(selectedMoveIndex); }
+          }
+          explainState={
+            exploreMode
+              ? (exploreExplain === "idle" ? undefined : exploreExplain)
+              : (moveExplanation.states[selectedMoveIndex] === "idle" ? undefined : moveExplanation.states[selectedMoveIndex])
+          }
+          aiWaiting={aiWaiting}
+          errorMessage={moveExplanation.errors[selectedMoveIndex]}
+          emptyText={classificationFailed ? "Analysis failed. Retry analysis to continue." : classificationPending ? "Analyzing moves…" : exploreMode ? "Move analysis unavailable" : `Game review ready. ${summary.total_blunders} blunders, ${summary.total_mistakes} mistakes and ${summary.total_inaccuracies} inaccuracies. Select a move for coaching.`}
+          fen={liveFen}
+          liveMate={liveLines[0]?.mate}
+        />}
         board={<>
-          <div className="w-full max-w-[540px] lg:hidden">
+          <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} player={boardOrientation === "white" ? blackPlayer : whitePlayer} />
+          <div className="analysis-eval-top">
             <EvalBar
               orientation="horizontal"
               boardOrientation={boardOrientation}
@@ -333,9 +385,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />
           </div>
 
-          <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} player={boardOrientation === "white" ? blackPlayer : whitePlayer} />
-          <div className="analysis-board-row w-full max-w-[540px] flex items-stretch gap-2">
-            <div className="hidden lg:flex shrink-0">
+          <div className="analysis-board-row w-full flex items-stretch gap-2">
+            <div className="analysis-eval-side shrink-0">
               <EvalBar
                 orientation="vertical"
                 boardOrientation={boardOrientation}
@@ -379,18 +430,12 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           </div>
 
           <AnalysisPlayerRow color={boardOrientation} player={boardOrientation === "white" ? whitePlayer : blackPlayer} />
-          {/* Move navigation */}
-          <div className="w-full max-w-[540px] h-11 lg:h-9">
-            <MoveStrip
-              moves={stripMoves}
-              selectedMoveIndex={stripIndex}
-              onSelectMove={index => activeVariation && index >= prefixLength ? selectTreeNode(variationLine[index - prefixLength]?.id || null) : handleSelectMove(index)}
+            <MoveNavigation
               onPrev={goToPrevMove}
               onNext={goToNextMove}
               canPrev={stripIndex >= 0}
               canNext={stripIndex < stripMoves.length - 1}
             />
-          </div>
           {exploreMode && (
             <button type="button" onClick={exitExploreMode}
               className="w-full max-w-[540px] rounded-lg border border-[#81b64c]/40 bg-[#81b64c]/15 px-3 py-2 text-xs font-bold text-[#a5ce76]">
@@ -407,31 +452,6 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               multipv={multipv}
               enabled={analysisOn}
               waiting={scanning}
-            />
-          </div>
-
-          <div className="order-1 w-full">
-            <ExplanationPanel
-              analysis={displayedAnalysis}
-              onExplain={
-                scanning || classificationFailed || classificationPending
-                  ? undefined
-                  : exploreMode
-                    ? explainExplored
-                    : () => { void moveExplanation.requestExplanation(selectedMoveIndex); }
-              }
-              explainState={
-                exploreMode
-                  ? (exploreExplain === "idle" ? undefined : exploreExplain)
-                  : (moveExplanation.states[selectedMoveIndex] === "idle"
-                      ? undefined
-                      : moveExplanation.states[selectedMoveIndex])
-              }
-              aiWaiting={aiWaiting}
-              errorMessage={moveExplanation.errors[selectedMoveIndex]}
-              emptyText={classificationFailed ? "Analysis failed. Retry analysis to continue." : classificationPending ? "Analyzing move…" : exploreMode ? "Move analysis unavailable" : "Select a move to see coaching"}
-              fen={liveFen}
-              liveMate={liveLines[0]?.mate}
             />
           </div>
 
@@ -466,6 +486,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         onMovetimeChange={setMovetimeMs}
         analysisOn={analysisOn}
         onAnalysisOnChange={setAnalysisOn}
+        evalPlacement={evalPlacement}
+        onEvalPlacementChange={setEvalPlacement}
       />
     </div>
   );

@@ -75,14 +75,13 @@ export function SquareBadge({
       title={badgeConfig.text}
     >
       <div
-        className={`relative rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg} ring-2 ring-[#f5f4e9]/70`}
+        className={`relative rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg}`}
         style={{
           width: `${badgeSize}px`,
           height: `${badgeSize}px`,
           fontSize: badgeSize * 0.62,
         }}
       >
-        <span className="absolute inset-0 rounded-full pointer-events-none animate-badge-glow" aria-hidden="true" />
         {badgeConfig.icon}
       </div>
     </div>
@@ -129,7 +128,7 @@ export function SquareSpinner({
       title="Analyzing move..."
     >
       <div
-        className={`rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg} ring-2 ring-[#f5f4e9]/70 transition-colors duration-200 ease-in-out`}
+        className={`rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg} transition-colors duration-200 ease-in-out`}
         style={{
           width: `${spinnerSize}px`,
           height: `${spinnerSize}px`,

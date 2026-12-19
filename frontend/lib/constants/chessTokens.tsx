@@ -17,15 +17,15 @@ export const BOARD_THEME = {
 };
 
 export const LAST_MOVE_TINT: Record<string, string> = {
-  BRILLIANT: "rgba(27, 172, 166, 0.55)",
-  GREAT: "rgba(92, 139, 176, 0.55)",
+  BRILLIANT: "rgba(38, 194, 163, 0.55)",
+  GREAT: "rgba(116, 155, 191, 0.55)",
   BEST: "rgba(129, 182, 76, 0.55)",
   EXCELLENT: "rgba(150, 188, 75, 0.55)",
-  GOOD: "rgba(139, 153, 130, 0.55)",
+  GOOD: "rgba(149, 183, 118, 0.55)",
   BOOK: "rgba(213, 164, 125, 0.55)",
   INACCURACY: "rgba(247, 198, 49, 0.55)",
-  MISS: "rgba(235, 97, 118, 0.55)",
-  MISTAKE: "rgba(255, 164, 89, 0.6)",
+  MISS: "rgba(255, 119, 105, 0.55)",
+  MISTAKE: "rgba(230, 145, 44, 0.6)",
   BLUNDER: "rgba(250, 65, 45, 0.55)",
 };
 
@@ -50,20 +50,16 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     icon: (
       <svg
         viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        fill="currentColor"
         className="w-[64%] h-[64%] text-white"
       >
-        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+        <path d="M2 4h5.5A4.5 4.5 0 0 1 11 5.7v14a5 5 0 0 0-4-1.5H2z" />
+        <path d="M22 4h-5.5A4.5 4.5 0 0 0 13 5.7v14a5 5 0 0 1 4-1.5h5z" />
       </svg>
     ),
   },
   BRILLIANT: {
-    bg: "bg-[#1baca6]",
+    bg: "bg-[#26c2a3]",
     border: "border-[#148782]/50",
     text: "Brilliant",
     label: "!!",
@@ -76,12 +72,12 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     ),
   },
   GREAT: {
-    bg: "bg-[#5c8bb0]",
+    bg: "bg-[#749bbf]",
     border: "border-[#406a8e]/50",
     text: "Great Move",
     label: "!",
     title: "is a great move",
-    titleColor: "text-[#5c8bb0]",
+    titleColor: "text-[#749bbf]",
     icon: (
       <span className="font-black text-white text-[1em] leading-none">
         !
@@ -116,12 +112,12 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     ),
   },
   GOOD: {
-    bg: "bg-[#8b9982]",
+    bg: "bg-[#95b776]",
     border: "border-[#626e5a]/50",
     text: "Good",
     label: "✓",
     title: "is a good move",
-    titleColor: "text-[#95bb4a]",
+    titleColor: "text-[#95b776]",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} className="w-[64%] h-[64%] text-white">
         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
@@ -142,7 +138,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     ),
   },
   MISTAKE: {
-    bg: "bg-[#ffa459]",
+    bg: "bg-[#e6912c]",
     border: "border-[#c9742f]/50",
     text: "Mistake",
     label: "?",
@@ -168,7 +164,7 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     ),
   },
   MISS: {
-    bg: "bg-[#eb6176]",
+    bg: "bg-[#ff7769]",
     border: "border-[#b8374a]/50",
     text: "Miss",
     label: "✕",

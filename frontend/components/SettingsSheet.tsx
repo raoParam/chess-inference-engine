@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { useAnalysisFocus } from "@/components/NavigationShell";
+import type { EvalPlacement } from "@/lib/hooks/useEngineSettings";
 
 interface AnalysisAction {
   label: string;
@@ -21,6 +22,8 @@ interface SettingsSheetProps {
   onAnalysisOnChange: (v: boolean) => void;
   onFlipBoard: () => void;
   actions?: AnalysisAction[];
+  evalPlacement: EvalPlacement;
+  onEvalPlacementChange: (value: EvalPlacement) => void;
 }
 
 export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element | null {
@@ -52,6 +55,14 @@ export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element 
           ))}
         </div>
         <div className="border-t border-[#363430]" />
+        <label className="flex flex-col gap-2 text-sm text-[#c3c1be]">
+          Mobile evaluation bar
+          <select value={p.evalPlacement} onChange={event => p.onEvalPlacementChange(event.target.value as EvalPlacement)} className="rounded-lg border border-[#484541] bg-[#262522] p-2 text-white">
+            <option value="auto">Automatic</option>
+            <option value="top">Above board</option>
+            <option value="side">Beside board when space allows</option>
+          </select>
+        </label>
         <label className="flex items-center gap-2 text-sm text-[#c3c1be]">
           <input type="checkbox" checked={p.useLlm} onChange={(e) => p.onToggleLlm(e.target.checked)} className="accent-[#81b64c]" />
           AI explanations
