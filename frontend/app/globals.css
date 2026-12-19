@@ -204,12 +204,57 @@ body {
   will-change: transform, opacity;
 }
 
+@keyframes badge-swap-in {
+  0% {
+    transform: scale(0.68);
+    opacity: 0.25;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-badge-swap {
+  animation: badge-swap-in 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes badge-classified-glow {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.9);
+  }
+  55% {
+    transform: scale(1.7);
+    opacity: 0.7;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 16px 4px rgba(255, 255, 255, 0.55);
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+    border: 1.5px solid rgba(255, 255, 255, 0);
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
+  }
+}
+
+.animate-badge-glow {
+  opacity: 0;
+  animation: badge-classified-glow 700ms 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mobile-nav, .mobile-nav-label { transition: none; }
-  .animate-badge-pop {
+  .animate-badge-pop, .animate-badge-swap, .animate-badge-glow {
     animation: none;
     opacity: 1;
     transform: scale(1);
+  }
+  .animate-badge-glow {
+    display: none;
   }
 }
 

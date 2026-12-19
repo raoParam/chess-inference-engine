@@ -1,7 +1,17 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
+
+const ANALYZING_CYCLE = [
+  "BRILLIANT",
+  "GOOD",
+  "BEST",
+  "BOOK",
+  "INACCURACY",
+  "MISTAKE",
+  "BLUNDER",
+] as const;
 
 export function getSquarePixelOffsets(
   square: string,
@@ -65,13 +75,14 @@ export function SquareBadge({
       title={badgeConfig.text}
     >
       <div
-        className={`rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg} ring-2 ring-[#f5f4e9]/70`}
+        className={`relative rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg} ring-2 ring-[#f5f4e9]/70`}
         style={{
           width: `${badgeSize}px`,
           height: `${badgeSize}px`,
           fontSize: badgeSize * 0.62,
         }}
       >
+        <span className="absolute inset-0 rounded-full pointer-events-none animate-badge-glow" aria-hidden="true" />
         {badgeConfig.icon}
       </div>
     </div>
@@ -87,6 +98,16 @@ export function SquareSpinner({
   boardOrientation: "white" | "black";
   boardWidth: number;
 }): React.JSX.Element | null {
+  const [cycleIndex, setCycleIndex] = useState(0);
+
+  useEffect(() => {
+    if (!square || boardWidth <= 0) return;
+    const id = window.setInterval(() => {
+      setCycleIndex((prev) => (prev + 1) % ANALYZING_CYCLE.length);
+    }, 240);
+    return () => window.clearInterval(id);
+  }, [square, boardWidth]);
+
   const badgePosition = useMemo(() => {
     if (!square || boardWidth <= 0) return null;
     return getSquarePixelOffsets(square, boardOrientation, boardWidth);
@@ -95,6 +116,8 @@ export function SquareSpinner({
   if (!badgePosition) return null;
 
   const spinnerSize = Math.max(16, Math.min(36, Math.round(badgePosition.size * 0.42)));
+  const activeKey = ANALYZING_CYCLE[cycleIndex];
+  const badgeConfig = CLASSIFICATION_CONFIG[activeKey];
 
   return (
     <div
@@ -102,12 +125,21 @@ export function SquareSpinner({
       style={{
         left: `${Math.min(boardWidth - spinnerSize - 2, badgePosition.left + badgePosition.size - spinnerSize * 0.65)}px`,
         top: `${Math.max(2, badgePosition.top - spinnerSize * 0.25)}px`,
-        width: `${spinnerSize}px`,
-        height: `${spinnerSize}px`,
       }}
       title="Analyzing move..."
     >
-      <div className="w-full h-full rounded-full border-2 border-[#81b64c] border-t-transparent animate-spin bg-[#161512]/90 shadow-lg" />
+      <div
+        className={`rounded-full flex items-center justify-center shadow-md ${badgeConfig.bg} ring-2 ring-[#f5f4e9]/70 transition-colors duration-200 ease-in-out`}
+        style={{
+          width: `${spinnerSize}px`,
+          height: `${spinnerSize}px`,
+          fontSize: spinnerSize * 0.62,
+        }}
+      >
+        <span key={activeKey} className="flex items-center justify-center w-full h-full animate-badge-swap">
+          {badgeConfig.icon}
+        </span>
+      </div>
     </div>
   );
 }
