@@ -1,5 +1,12 @@
 "use client";
 import React from "react";
+import { useAnalysisFocus } from "@/components/NavigationShell";
+
+interface AnalysisAction {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}
 
 interface SettingsSheetProps {
   open: boolean;
@@ -12,10 +19,18 @@ interface SettingsSheetProps {
   onMovetimeChange: (ms: number) => void;
   analysisOn: boolean;
   onAnalysisOnChange: (v: boolean) => void;
+  onFlipBoard: () => void;
+  actions?: AnalysisAction[];
 }
 
 export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element | null {
+  const { focused, toggleFocus } = useAnalysisFocus();
   if (!p.open) return null;
+  const actions: AnalysisAction[] = [
+    { label: "Flip board", onClick: p.onFlipBoard },
+    { label: focused ? "Exit full screen" : "Full screen", onClick: toggleFocus },
+    ...(p.actions || []),
+  ];
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 [padding-top:calc(1rem+env(safe-area-inset-top))] [padding-bottom:calc(1rem+env(safe-area-inset-bottom))]" onClick={p.onClose}>
       <div
@@ -27,6 +42,16 @@ export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element 
           <h2 className="text-base font-bold text-white">Settings</h2>
           <button onClick={p.onClose} aria-label="Close" className="p-1 text-[#a8a6a2] hover:text-white">✕</button>
         </div>
+        <div className="grid grid-cols-2 gap-2">
+          {actions.map(action => (
+            <button key={action.label} type="button" disabled={action.disabled}
+              onClick={() => { p.onClose(); action.onClick(); }}
+              className="rounded-lg border border-[#363430] bg-[#262522] px-3 py-2.5 text-sm font-semibold text-[#e0deda] hover:bg-[#363430] disabled:opacity-50">
+              {action.label}
+            </button>
+          ))}
+        </div>
+        <div className="border-t border-[#363430]" />
         <label className="flex items-center gap-2 text-sm text-[#c3c1be]">
           <input type="checkbox" checked={p.useLlm} onChange={(e) => p.onToggleLlm(e.target.checked)} className="accent-[#81b64c]" />
           AI explanations

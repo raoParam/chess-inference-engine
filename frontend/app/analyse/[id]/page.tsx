@@ -3,8 +3,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { DEFAULT_POSITION } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
-import { AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
 import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
 import MoveStrip from "@/components/MoveStrip";
 import ExplanationPanel from "@/components/ExplanationPanel";
@@ -19,6 +20,7 @@ import { useGameAnalysis } from "@/lib/useGameAnalysis";
 import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
 import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
 import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
+import { useOpeningName } from "@/lib/hooks/useOpeningName";
 import { useReviewNavigation } from "@/lib/hooks/useReviewNavigation";
 import { useExploreMode } from "@/lib/hooks/useExploreMode";
 import { useBestMoveArrow } from "@/lib/hooks/useBestMoveArrow";
@@ -51,7 +53,10 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
         if (!meta && !id.startsWith("pgn-")) {
           const game = await getChessComGame(id);
           if (!game.pgn) throw new Error("Game moves are unavailable.");
-          meta = { pgn: game.pgn, gameId: id, chessComGameUuid: id, isFast: true, white: game.white, black: game.black, endTime: game.end_time };
+          meta = {
+            pgn: game.pgn, gameId: id, chessComGameUuid: id, isFast: true,
+            white: game.white, black: game.black, openingName: game.opening_name, openingEco: game.eco,
+          };
         }
         if (!meta?.pgn) throw new Error("Open a game from your library or import a PGN.");
         if (matches && !meta.isFast && !meta.chessComGameUuid) {
@@ -83,7 +88,8 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
 function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: any }): React.JSX.Element {
   const apiKey: string = meta?.apiKey || "";
   const userProvider: string = meta?.userProvider || "gemini";
-  const streamPgn: string | null = meta?.isFast && meta?.pgn ? meta.pgn : null;
+  const [analysisRevision, setAnalysisRevision] = useState(0);
+  const streamPgn: string | null = (meta?.isFast || analysisRevision > 0) && meta?.pgn ? meta.pgn : null;
   const chessComGameUuid: string | null = meta?.chessComGameUuid || null;
 
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
@@ -128,6 +134,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     apiKey: apiKey || undefined,
     userProvider,
     engineMode: "browser",
+    analysisRevision,
   });
 
   const waitingForClassification = chessComGameUuid
@@ -208,9 +215,10 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     userProvider,
   });
 
-  const mainFens = useMemo(() => {
-    try { return meta?.pgn ? parsePgn(meta.pgn).fens : []; } catch { return []; }
+  const parsedGame = useMemo(() => {
+    try { return meta?.pgn ? parsePgn(meta.pgn) : null; } catch { return null; }
   }, [meta?.pgn]);
+  const mainFens = parsedGame?.fens || [];
   const treeNodes: MoveTreeNode[] = [
     ...moves.map((move, index) => ({
       id: `main:${index}`, parentId: index ? `main:${index - 1}` : null,
@@ -252,6 +260,12 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   }, [status, waitingForClassification, initial.game_id, moves, summary, meta]);
 
   const playerData = useMemo(() => readAnalysisPlayers(meta || {}), [meta]);
+  const knownOpening = playerData.opening.name || summary.opening_name;
+  const bookOpening = useOpeningName(parsedGame?.ucis || [], !knownOpening && parsedGame?.fens[0] === DEFAULT_POSITION);
+  const opening = {
+    name: knownOpening || bookOpening?.name,
+    eco: playerData.opening.eco || summary.opening_eco || bookOpening?.eco,
+  };
   const clocks: { white?: string; black?: string } = exploreMode ? {} : playerData.clocks[selectedMoveIndex + 1] || {};
   const whitePlayer = { ...playerData.white, clock: clocks.white };
   const blackPlayer = { ...playerData.black, clock: clocks.black };
@@ -300,69 +314,10 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           progress={chessComPercentage}
         />
       )}
-      {/* Top Header Bar */}
-      <header className="analysis-header">
-        <div className="flex items-center gap-2">
-          <Link
-            href="/"
-            aria-label="Back to home"
-            className="p-1.5 rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors"
-            title="Back to home"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-          </Link>
-          {exploreMode && (
-            <button
-              onClick={exitExploreMode}
-              title="Return to Game"
-              className="px-2 py-1 rounded-md text-xs font-bold bg-[#81b64c]/20 text-[#81b64c] border border-[#81b64c]/40"
-            >
-              ↩ Return
-            </button>
-          )}
-        </div>
-
-        <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">
-          Analysis
-          {playerData.timestamp && <span className="block text-xs font-normal text-[#aaa] tracking-normal">{playerData.timestamp}</span>}
-        </h1>
-
-        <div className="flex items-center gap-1">
-          {chessComGameUuid && (
-            <button
-              type="button"
-              onClick={() => { void chessComAnalysis.run(true); }}
-              disabled={chessComAnalysis.progress.stage === "analyzing" || chessComAnalysis.progress.stage === "coaching" || chessComAnalysis.progress.stage === "saving"}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#d1cec7] hover:text-white hover:bg-[#262522] border border-[#363430] disabled:opacity-50"
-            >
-              Re-analyze
-            </button>
-          )}
-          <button
-            onClick={toggleOrientation}
-            title="Flip board orientation"
-            className="p-1.5 rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
-            </svg>
-          </button>
-          <button
-            onClick={() => setShowSettings(true)}
-            title="Engine Settings"
-            className="p-1.5 rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </button>
-        </div>
-      </header>
+      <AnalysisHeader onSettings={() => setShowSettings(true)} />
 
       <AnalysisWorkspace
+        opening={opening}
         board={<>
           <div className="w-full max-w-[540px]">
             <EvalBar
@@ -421,6 +376,12 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               canNext={stripIndex < stripMoves.length - 1}
             />
           </div>
+          {exploreMode && (
+            <button type="button" onClick={exitExploreMode}
+              className="w-full max-w-[540px] rounded-lg border border-[#81b64c]/40 bg-[#81b64c]/15 px-3 py-2 text-xs font-bold text-[#a5ce76]">
+              Return to game
+            </button>
+          )}
         </>}
         tools={<>
           <div className="order-2 w-full">
@@ -468,6 +429,15 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
       <SettingsSheet
         open={showSettings}
         onClose={() => setShowSettings(false)}
+        onFlipBoard={toggleOrientation}
+        actions={[{
+          label: "Re-analyze",
+          onClick: () => {
+            if (chessComGameUuid) void chessComAnalysis.run(true);
+            else setAnalysisRevision(revision => revision + 1);
+          },
+          disabled: Boolean(chessComRunning) || gameHook.status === "streaming",
+        }]}
         useLlm={useLlm}
         onToggleLlm={setUseLlm}
         multipv={multipv}

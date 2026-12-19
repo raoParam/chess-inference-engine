@@ -216,7 +216,11 @@ export default function HomePage() {
     try {
       const pgn = game.pgn || (await getChessComGame(game.uuid)).pgn;
       if (!pgn) throw new Error("Game moves are unavailable. Sync the archive and try again.");
-      sessionStorage.setItem("analysis_meta", JSON.stringify({ pgn, useLlm: true, userProvider: "gemini", isFast: true, chessComGameUuid: game.uuid, gameId: game.uuid, white: game.white, black: game.black, endTime: game.end_time }));
+      sessionStorage.setItem("analysis_meta", JSON.stringify({
+        pgn, useLlm: true, userProvider: "gemini", isFast: true,
+        chessComGameUuid: game.uuid, gameId: game.uuid, white: game.white, black: game.black,
+        openingName: game.opening_name, openingEco: game.eco,
+      }));
       sessionStorage.removeItem("current_game_analysis");
       router.push(`/analyse/${encodeURIComponent(game.uuid)}`);
     } catch (err) {

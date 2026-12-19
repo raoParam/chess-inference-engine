@@ -93,6 +93,8 @@ export interface GameAnalysisSummary {
   total_inaccuracies: number;
   key_moments: MoveAnalysis[];
   recurring_weaknesses: string[];
+  opening_name?: string | null;
+  opening_eco?: string | null;
 }
 
 export interface GameAnalysisResponse {

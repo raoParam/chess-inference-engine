@@ -38,6 +38,7 @@ interface Options {
   apiKey?: string;
   userProvider?: string;
   engineMode?: "browser" | "server";
+  analysisRevision?: number;
 }
 
 function fenBefore(moves: MoveAnalysis[], index: number): string | null {
@@ -123,7 +124,7 @@ function moveEvidence(moves: MoveAnalysis[], index: number): MoveEvidence | null
 }
 
 export function useGameAnalysis(opts: Options) {
-  const { initial, pgn, useLlm, apiKey, userProvider, engineMode = "browser" } = opts;
+  const { initial, pgn, useLlm, apiKey, userProvider, engineMode = "browser", analysisRevision = 0 } = opts;
 
   const [rawMoves, setRawMoves] = useState<MoveAnalysis[]>(() =>
     initial.moves.map((move) => normalizeMoveAnalysis(move))
@@ -269,7 +270,7 @@ export function useGameAnalysis(opts: Options) {
     }
   };
 
-  // Analyze the game. Runs once per pgn or engineMode.
+  // Analyze the game when it is opened or re-analysis is requested.
   useEffect(() => {
     if (!pgn) return;
     const runId = ++runIdRef.current;
@@ -288,7 +289,7 @@ export function useGameAnalysis(opts: Options) {
       controller.abort();
       runIdRef.current++;
     };
-  }, [pgn, engineMode]);
+  }, [pgn, engineMode, analysisRevision]);
 
   return { moves, summary, status, scan, explainState, requestExplanation };
 }

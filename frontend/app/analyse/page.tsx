@@ -1,11 +1,10 @@
 "use client";
 
 import React, { useState, useMemo, useCallback, Suspense, useEffect, useRef } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
-import { AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
 import EvalBar from "@/components/EvalBar";
 import AnalysisLines from "@/components/AnalysisLines";
 import ExplanationPanel from "@/components/ExplanationPanel";
@@ -18,6 +17,7 @@ import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove } from "@/lib/ap
 import { playMoveSound } from "@/lib/audio";
 import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
 import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
+import { useOpeningName } from "@/lib/hooks/useOpeningName";
 import type { EngineLine } from "@/lib/engine/stockfishEngine";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 import { analyzePlayedPosition, analyzePosition, toPositionEvalEvidence } from "@/lib/engine/gameAnalysis";
@@ -89,6 +89,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     return move ? [move] : [];
   }), [pathIds, treeById]);
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number>(-1);
+  const openingMoves = useMemo(() => playedMoves.slice(0, selectedMoveIndex + 1).map(move => move.move_uci), [playedMoves, selectedMoveIndex]);
+  const opening = useOpeningName(openingMoves, !initialFenParam || initialFenParam === START_FEN);
   const [positionRevision, setPositionRevision] = useState(0);
   const moveSequence = useRef(0);
   const selectedMoveIndexRef = useRef(selectedMoveIndex);
@@ -582,70 +584,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 max-w-7xl mx-auto w-full gap-3">
-      {/* Top Header */}
-      <header className="analysis-header">
-        <div className="flex items-center gap-2">
-          <Link
-            href="/"
-            aria-label="Back to home"
-            className="p-1.5 rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors"
-            title="Back to home"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-          </Link>
-          {playedMoves.length > 0 && (
-            <div className="flex items-center gap-1">
-              <button
-                onClick={handleTakeBack}
-                title="Take back last move"
-                className="px-2 py-1 rounded-md text-xs font-semibold bg-[#262522] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors"
-              >
-                ↩ Take Back
-              </button>
-              <button
-                onClick={handleReset}
-                title="Reset board to start"
-                className="px-2 py-1 rounded-md text-xs font-semibold bg-[#262522] hover:bg-[#363430] text-[#e0deda] border border-[#363430] transition-colors"
-              >
-                ↺ Reset
-              </button>
-            </div>
-          )}
-        </div>
-
-        <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">Analysis</h1>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setShowPgnImport(true)}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#d1cec7] hover:text-white hover:bg-[#262522] border border-transparent hover:border-[#363430]"
-          >
-            Import PGN
-          </button>
-          <button
-            onClick={toggleOrientation}
-            title="Flip board orientation"
-            className="p-1.5 rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
-            </svg>
-          </button>
-          <button
-            onClick={() => setShowSettings(true)}
-            title="Engine Settings"
-            className="p-1.5 rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </button>
-        </div>
-      </header>
+      <AnalysisHeader onSettings={() => setShowSettings(true)} />
 
       {showPgnImport && (
         <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -693,6 +632,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       )}
 
       <AnalysisWorkspace
+        opening={opening}
         board={<>
           <div className="w-full max-w-[540px]">
             <EvalBar
@@ -781,6 +721,16 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       <SettingsSheet
         open={showSettings}
         onClose={() => setShowSettings(false)}
+        onFlipBoard={toggleOrientation}
+        actions={[
+          { label: "Re-analyze position", onClick: () => {
+            setAnalysisOn(true);
+            setPositionRevision(revision => revision + 1);
+          } },
+          { label: "Import PGN", onClick: () => setShowPgnImport(true) },
+          { label: "Take back", onClick: handleTakeBack, disabled: selectedMoveIndex < 0 },
+          { label: "Reset board", onClick: handleReset, disabled: playedMoves.length === 0 },
+        ]}
         useLlm={useLlm}
         onToggleLlm={setUseLlm}
         multipv={multipv}

@@ -5,7 +5,8 @@ interface GameMeta {
   pgn?: string;
   white?: { username: string; rating?: number | null };
   black?: { username: string; rating?: number | null };
-  endTime?: number | null;
+  openingName?: string | null;
+  openingEco?: string | null;
 }
 
 function known(value?: string) {
@@ -41,17 +42,9 @@ export function readAnalysisPlayers(meta: GameMeta) {
     clocks.push({ ...prior, [side]: clock ? formatClockReading(clock) : undefined });
   }
 
-  let timestamp: string | undefined;
-  if (meta.endTime) {
-    timestamp = new Date(meta.endTime * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  } else {
-    const day = known(headers.UTCDate) || known(headers.Date);
-    const time = known(headers.UTCTime);
-    if (day && /^\d{4}\.\d{2}\.\d{2}$/.test(day)) {
-      const date = new Date(day.replaceAll(".", "-") + (time ? `T${time}Z` : "T00:00:00"));
-      if (!Number.isNaN(date.getTime())) timestamp = time ? date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : date.toLocaleDateString(undefined, { dateStyle: "medium" });
-    }
-  }
-
-  return { white, black, clocks, timestamp };
+  const opening = {
+    name: known(meta.openingName || undefined) || known(headers.Opening),
+    eco: known(meta.openingEco || undefined) || known(headers.ECO),
+  };
+  return { white, black, clocks, opening };
 }
