@@ -132,6 +132,16 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     return initialFenParam || START_FEN;
   }, [activeMove, initialFenParam]);
   const activeFenRef = useRef(activeFen);
+  const gameResult = useMemo(() => {
+    if (!activeMove) return undefined;
+    try {
+      const game = new Chess(initialFenParam || START_FEN);
+      for (const move of playedMoves.slice(0, selectedMoveIndex + 1)) game.move(move.move_san);
+      if (game.isCheckmate()) return game.turn() === "w" ? "0-1" : "1-0";
+      if (game.isDraw()) return "1/2-1/2";
+    } catch {}
+    return undefined;
+  }, [activeMove, initialFenParam, playedMoves, selectedMoveIndex]);
   activeFenRef.current = activeFen;
   const positionSnapshot = useMemo<PositionAnalysisSnapshot>(() => {
     let turn: "w" | "b" = "w";
@@ -467,13 +477,13 @@ function AnalyseInteractiveContent(): React.JSX.Element {
 
   // Best eval for EvalBar
   const currentEvalVal = useMemo(() => {
-    if (lines.length === 0) return 0.2;
+    if (lines.length === 0) return activeMove?.classificationStatus === "completed" ? activeMove.eval_after : 0;
     const top = lines[0];
     if (top.mate !== null && top.mate !== 0) {
       return top.mate > 0 ? 999.0 : -999.0;
     }
     return (top.cp ?? 0) / 100.0;
-  }, [lines]);
+  }, [lines, activeMove]);
 
   // Only show the best move green arrow
   const bestMoveArrow = useMemo(() => {
@@ -703,6 +713,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             <ChessBoard
               id="analysis-board"
               position={activeFen}
+              gameResult={gameResult}
               boardOrientation={boardOrientation}
               onPieceDrop={handlePieceDrop}
               lastMove={activeLastMove}

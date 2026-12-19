@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
-import AppearanceSettings from "@/components/AppearanceSettings";
 import { useChessCom } from "@/lib/ChessComContext";
 import { getChessComGame, type ChessComGame } from "@/lib/api";
 import { getLatestAnalysis, subscribeAnalysisStatus, type StoredAnalysisStatus } from "@/lib/analysisStorage";
@@ -246,13 +245,6 @@ export default function HomePage() {
               <h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#f5f5ee]">Game library</h1>
             </div>
             <div className="flex items-center flex-wrap gap-2">
-              <details className="relative">
-                <summary className="library-control cursor-pointer list-none flex items-center gap-2">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
-                  Appearance
-                </summary>
-                <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 z-40 w-[min(320px,calc(100vw-40px))] rounded-xl border border-[#343434] bg-[#181818] shadow-xl p-3"><AppearanceSettings /></div>
-              </details>
               <MonthPicker year={year} month={month} joined={profile.joined} disabled={isSyncing}
                 onSelect={(y, m) => { setVisibleCount(12); setTimeFilter("all"); void sync(y, m); }} />
               <button type="button" onClick={() => void sync(year, month)} disabled={isSyncing} className="library-sync flex items-center gap-2">

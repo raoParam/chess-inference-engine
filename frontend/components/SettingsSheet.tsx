@@ -1,6 +1,5 @@
 "use client";
 import React from "react";
-import AppearanceSettings from "@/components/AppearanceSettings";
 
 interface SettingsSheetProps {
   open: boolean;
@@ -28,8 +27,6 @@ export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element 
           <h2 className="text-base font-bold text-white">Settings</h2>
           <button onClick={p.onClose} aria-label="Close" className="p-1 text-[#a8a6a2] hover:text-white">✕</button>
         </div>
-        <AppearanceSettings />
-        <div className="border-t border-[#343434]" />
         <label className="flex items-center gap-2 text-sm text-[#c3c1be]">
           <input type="checkbox" checked={p.useLlm} onChange={(e) => p.onToggleLlm(e.target.checked)} className="accent-[#81b64c]" />
           AI explanations

@@ -277,6 +277,10 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     (exploreMode && exploreExplain === "loading");
   const displayedAnalysis = exploreMode ? exploreResult : waitingForClassification ? null : currentAnalysis;
   const classificationPending = exploreMode ? exploreLoading !== null : waitingForClassification && !classificationFailed;
+  const liveLine = liveLines[0];
+  const displayedEval = displayedAnalysis?.eval_after ?? (liveLine
+    ? liveLine.mate ? Math.sign(liveLine.mate) * (999 - Math.abs(liveLine.mate)) : (liveLine.cp ?? 0) / 100
+    : undefined);
 
   const chessComProgress = chessComAnalysis.progress;
   const chessComRunning = chessComGameUuid && !["idle", "complete", "failed"].includes(chessComProgress.stage);
@@ -365,11 +369,10 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               orientation="horizontal"
               boardOrientation={boardOrientation}
               evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
-              evalAfter={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_after}
+              evalAfter={displayedEval}
               classification={displayedAnalysis?.classification}
               pending={classificationPending}
               fen={liveFen}
-              gameResult={gameResult}
               liveMate={liveLines[0]?.mate}
               continuation={displayedAnalysis?.continuation}
             />
@@ -380,6 +383,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             <ChessBoard
               id="review-board"
               position={liveFen}
+              gameResult={gameResult}
               lastMove={exploreMode ? exploreLastMove : lastMoveSquares}
               lastMoveColor={displayedAnalysis?.classification ? LAST_MOVE_TINT[displayedAnalysis.classification.toUpperCase()] : undefined}
               classification={displayedAnalysis?.classification}
@@ -451,7 +455,6 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               errorMessage={moveExplanation.errors[selectedMoveIndex]}
               emptyText={classificationFailed ? "Analysis failed. Retry analysis to continue." : classificationPending ? "Analyzing move…" : exploreMode ? "Move analysis unavailable" : "Select a move to see coaching"}
               fen={liveFen}
-              gameResult={gameResult}
               liveMate={liveLines[0]?.mate}
             />
           </div>

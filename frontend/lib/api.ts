@@ -128,6 +128,7 @@ export interface ChessComGame {
   winner?: string | null;
   time_control?: string | null;
   time_class?: string | null;
+  rules?: string | null;
   rated: boolean;
   opening_name?: string | null;
   eco?: string | null;
@@ -141,6 +142,14 @@ export interface ChessComStats {
   unknown: number;
   win_rate?: number | null;
 }
+
+export type ChessTimeClass = "bullet" | "blitz" | "rapid" | "daily";
+
+export type ChessComPlayerStats = Partial<Record<ChessTimeClass, {
+  last?: { rating: number; date: number };
+  best?: { rating: number; date: number };
+  record?: { win: number; draw: number; loss: number };
+}>>;
 
 export interface ChessComGamesResponse {
   username: string;
@@ -228,6 +237,17 @@ export async function syncChessComGames(
   if (!res.ok) {
     const data = await res.json().catch(() => ({ detail: "Could not synchronize recent games." }));
     throw new Error(data.detail || "Could not synchronize recent games.");
+  }
+  return res.json();
+}
+
+export async function getChessComPlayerStats(username: string): Promise<ChessComPlayerStats> {
+  const res = await requestWithRetry(`/chesscom/stats/${encodeURIComponent(username.toLowerCase())}`, {
+    method: "GET",
+  }, 1, 20000);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ detail: "Could not load player statistics." }));
+    throw new Error(data.detail || "Could not load player statistics.");
   }
   return res.json();
 }

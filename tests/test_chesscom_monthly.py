@@ -100,6 +100,20 @@ class TestChessComMonthlyArchive(unittest.TestCase):
         self.assertEqual(data["month"], 11)
         self.assertEqual(data["games"], [])
 
+    def test_player_statistics_return_standard_time_controls(self):
+        client = TestClient(app)
+        rapid = {"last": {"rating": 1500, "date": 1793590301},
+                 "record": {"win": 12, "draw": 3, "loss": 5}}
+        payload = {"chess_rapid": rapid, "chess960_daily": {"record": {"win": 10}}}
+        with patch("backend.api.routes.chesscom.service._get_json", return_value=(payload, False)) as fetch:
+            response = client.get("/chesscom/stats/Param_2904")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"rapid": rapid})
+        fetch.assert_called_once_with(
+            "/player/param_2904/stats", cache_key="stats:param_2904", force_refresh=False
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

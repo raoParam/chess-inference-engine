@@ -44,6 +44,7 @@ export interface ChessBoardProps {
   bestMoveSan?: string;
   isAnalyzing?: boolean;
   analyzingSquare?: string;
+  gameResult?: string;
 }
 
 export default function ChessBoard({
@@ -63,6 +64,7 @@ export default function ChessBoard({
   bestMoveSan,
   isAnalyzing = false,
   analyzingSquare,
+  gameResult,
 }: ChessBoardProps): React.JSX.Element {
   const { wrapRef, boardWidth, reducedMotion } = useBoardDimensions();
   const { boardTheme } = useChessTheme();
@@ -243,6 +245,13 @@ export default function ChessBoard({
             boardWidth={boardWidth}
             position={position}
           />
+        )}
+        {gameResult && (
+          <div key={`${position}:${gameResult}`} role="status" className="board-result absolute inset-0 z-30 grid place-items-center">
+            <span className="rounded-2xl bg-[#161512]/90 px-6 py-3 text-3xl sm:text-5xl font-black text-white shadow-xl tabular-nums">
+              {gameResult}
+            </span>
+          </div>
         )}
       </div>
     </div>

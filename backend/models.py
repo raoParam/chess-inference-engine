@@ -51,6 +51,7 @@ class ChessComGameSchema(BaseModel):
     winner: Optional[str] = None
     time_control: Optional[str] = None
     time_class: Optional[str] = None
+    rules: Optional[str] = None
     rated: bool = False
     opening_name: Optional[str] = None
     eco: Optional[str] = None

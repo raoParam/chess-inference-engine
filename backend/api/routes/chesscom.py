@@ -49,6 +49,14 @@ def validate_profile(username: str):
         raise HTTPException(status_code=exc.status, detail=str(exc))
 
 
+@router.get("/stats/{username}")
+def get_player_stats(username: str, force_refresh: bool = False):
+    try:
+        return service.player_stats(username, force_refresh)
+    except ChessComError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+
+
 @router.get("/games/{username}", response_model=ChessComGamesResponse)
 def get_recent_games(
     username: str,

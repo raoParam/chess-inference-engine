@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
-import { Chess } from "chess.js";
+import React from "react";
 import { evaluationPercentage, formatPawns } from "@/lib/engine/format";
 
 interface EvalBarProps {
@@ -13,7 +12,6 @@ interface EvalBarProps {
   orientation?: "horizontal" | "vertical";
   boardOrientation?: "white" | "black";
   fen?: string;
-  gameResult?: string;
   liveMate?: number | null;
   continuation?: string[];
 }
@@ -25,16 +23,12 @@ export default function EvalBar({
   orientation = "vertical",
   boardOrientation = "white",
   fen,
-  gameResult,
   liveMate,
   continuation,
 }: EvalBarProps): React.JSX.Element {
   const currentEval = evalAfter !== undefined ? evalAfter : evaluation ?? 0;
-  const label = formatPawns(currentEval, fen, gameResult, liveMate, continuation);
-  const checkmated = useMemo(() => {
-    try { return fen ? new Chess(fen).isCheckmate() : false; } catch { return false; }
-  }, [fen]);
-  const whitePct = evaluationPercentage(currentEval, label, checkmated);
+  const label = formatPawns(currentEval, fen, liveMate, continuation);
+  const whitePct = evaluationPercentage(currentEval, label);
   const whiteLeads = whitePct >= 50;
   const horizontal = orientation === "horizontal";
   const isFlipped = boardOrientation === "black";
@@ -72,16 +66,10 @@ export default function EvalBar({
     >
       {/* White bar fill */}
       <div
-        className={`bg-gradient-to-r from-white to-[#f0f0ea] transition-[width,height] duration-350 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none absolute ${
-          horizontal
-            ? isFlipped
-              ? "right-0 top-0 bottom-0"
-              : "left-0 top-0 bottom-0"
-            : isFlipped
-            ? "top-0 left-0 right-0"
-            : "bottom-0 left-0 right-0"
-        }`}
-        style={horizontal ? { width: `${whitePct}%` } : { height: `${whitePct}%` }}
+        className="bg-[#f0f0ea] transition-[width,height] duration-350 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none absolute"
+        style={horizontal
+          ? { width: `${whitePct}%`, top: 0, bottom: 0, left: isFlipped ? "auto" : 0, right: isFlipped ? 0 : "auto" }
+          : { height: `${whitePct}%`, left: 0, right: 0, top: isFlipped ? 0 : "auto", bottom: isFlipped ? "auto" : 0 }}
       />
 
       {/* Numeric score label */}

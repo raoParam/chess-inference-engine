@@ -26,7 +26,10 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       frame = requestAnimationFrame(() => {
         frame = 0;
         const current = Math.max(0, window.scrollY);
-        if (current < 24) setCompactNav(false);
+        if (current < 24) {
+          setCompactNav(false);
+          previous = current;
+        }
         else if (Math.abs(current - previous) > 6) {
           setCompactNav(current > previous);
           previous = current;

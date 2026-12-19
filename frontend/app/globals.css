@@ -97,7 +97,7 @@ body {
 .mobile-nav {
   padding-top: 8px;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
-  transition: padding 180ms ease, transform 180ms ease;
+  transition: padding 180ms ease, left 180ms ease, right 180ms ease, bottom 180ms ease, border-radius 180ms ease;
 }
 .mobile-nav-label {
   max-height: 18px;
@@ -105,7 +105,15 @@ body {
   overflow: hidden;
   transition: max-height 180ms ease, opacity 180ms ease;
 }
-.mobile-nav.compact { padding-top: 3px; padding-bottom: max(3px, env(safe-area-inset-bottom)); }
+.mobile-nav.compact {
+  left: 12px;
+  right: 12px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  padding-top: 3px;
+  padding-bottom: 3px;
+  border: 1px solid #363430;
+  border-radius: 999px;
+}
 .mobile-nav.compact .mobile-nav-label { max-height: 0; opacity: 0; }
 .mobile-nav.compact a { gap: 0; }
 .analysis-focus { min-height: 100dvh; overflow-y: auto; }
@@ -120,7 +128,8 @@ body {
 .analysis-focus .analysis-board-column > div {
   max-width: min(850px, calc(100dvh - 200px));
 }
-.analysis-focus .analysis-tools-column > :is(.order-1, .order-2) { display: none; }
+.analysis-focus .analysis-tools-column > .order-1 { display: none; }
+.analysis-focus .analysis-tools-column > .order-2 { order: 0; }
 .analysis-focus .analysis-focus-controls { position: sticky; top: 0; z-index: 35; }
 @media (max-width: 1023px) {
   .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 540px; margin-inline: auto; gap: 14px; }
@@ -177,5 +186,21 @@ body {
     opacity: 1;
     transform: scale(1);
   }
+}
+
+.board-result {
+  opacity: 0;
+  animation: board-result-flash 1s 180ms forwards;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes board-result-flash {
+    0%, 99% { opacity: 1; visibility: visible; }
+    100% { opacity: 0; visibility: hidden; }
+  }
+}
+@keyframes board-result-flash {
+  0%, 80% { opacity: 1; visibility: visible; }
+  100% { opacity: 0; visibility: hidden; }
 }
 

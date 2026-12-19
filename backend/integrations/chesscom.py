@@ -121,6 +121,19 @@ class ChessComService:
             raise ChessComError("Chess.com archive metadata is unavailable.", 502)
         return [url for url in archives if isinstance(url, str) and url.startswith("https://api.chess.com/pub/player/")]
 
+    def player_stats(self, username: str, force_refresh: bool = False) -> Dict:
+        normalized = self.normalize_username(username)
+        payload, _ = self._get_json(
+            f"/player/{normalized}/stats",
+            cache_key=f"stats:{normalized}",
+            force_refresh=force_refresh,
+        )
+        return {
+            mode: payload[f"chess_{mode}"]
+            for mode in ("bullet", "blitz", "rapid", "daily")
+            if isinstance(payload.get(f"chess_{mode}"), dict)
+        }
+
     def _opening_from_pgn(self, pgn: str) -> Tuple[Optional[str], Optional[str]]:
         opening_name = None
         opening_eco = None
@@ -292,6 +305,7 @@ class ChessComService:
             winner=winner,
             time_control=raw.get("time_control"),
             time_class=raw.get("time_class"),
+            rules=raw.get("rules"),
             rated=bool(raw.get("rated", False)),
             opening_name=opening_name,
             eco=opening_eco,

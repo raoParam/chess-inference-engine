@@ -144,7 +144,7 @@ export function useReviewNavigation({
         if (isRepetition || isDraw) {
           return "1/2-1/2";
         }
-        if (selectedMoveIndex === moves.length - 1 && pgnResult) {
+        if (selectedMoveIndex >= 0 && selectedMoveIndex === moves.length - 1 && pgnResult) {
           return pgnResult;
         }
       }

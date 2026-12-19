@@ -12,7 +12,6 @@ interface ExplanationPanelProps {
   aiWaiting?: boolean;
   emptyText?: string;
   fen?: string;
-  gameResult?: string;
   liveMate?: number | null;
   errorMessage?: string;
 }
@@ -24,7 +23,6 @@ export default function ExplanationPanel({
   aiWaiting = false,
   emptyText = "Select a move",
   fen,
-  gameResult,
   liveMate,
   errorMessage,
 }: ExplanationPanelProps): React.JSX.Element {
@@ -75,7 +73,7 @@ export default function ExplanationPanel({
                 </span>
               </div>
               <span className="font-mono text-[11px] bg-[#1b1a17] border border-[#363430] rounded px-1.5 py-0.5 text-white shrink-0">
-                {formatPawns(analysis.eval_after, fen, gameResult, liveMate, analysis.continuation)}
+                {formatPawns(analysis.eval_after, fen, liveMate, analysis.continuation)}
               </span>
             </div>
 
@@ -100,7 +98,7 @@ export default function ExplanationPanel({
                 {analysis.move_san || "Move"} {CLASSIFICATION_CONFIG[cls]?.title ?? ""}
               </span>
               <span className="font-mono text-[11px] bg-[#1b1a17] border border-[#363430] rounded px-1.5 py-0.5 text-white/90">
-                {formatPawns(analysis.eval_after, fen, gameResult, liveMate, analysis.continuation)}
+                {formatPawns(analysis.eval_after, fen, liveMate, analysis.continuation)}
               </span>
             </div>
           </div>

@@ -2,12 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import NavigationShell from "@/components/NavigationShell";
+import AppearanceSettings from "@/components/AppearanceSettings";
+import ProfileStatistics from "@/components/ProfileStatistics";
 import { useChessCom } from "@/lib/ChessComContext";
 
 export default function ProfilePage(): React.JSX.Element {
-  const router = useRouter();
   const { profile, username, isRestoring, isSyncing, error, connect, sync, disconnect } = useChessCom();
   const [input, setInput] = useState("");
 
@@ -20,7 +20,7 @@ export default function ProfilePage(): React.JSX.Element {
       <div className="flex-1 w-full max-w-4xl mx-auto p-4 sm:p-8 flex flex-col gap-6">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Profile</h1>
-          <p className="text-sm text-[#9e9b94] mt-1">Manage your public Chess.com game connection.</p>
+          <p className="text-sm text-[#9e9b94] mt-1">Track your performance and customize your board.</p>
         </div>
 
         {isRestoring ? (
@@ -54,13 +54,12 @@ export default function ProfilePage(): React.JSX.Element {
                     disabled={isSyncing}
                     className="px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-white text-sm font-bold"
                   >
-                    {isSyncing ? "Syncing…" : "Sync Recent Games"}
+                    {isSyncing ? "Syncing…" : "Sync games"}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       disconnect();
-                      router.push("/");
                     }}
                     className="px-4 py-2.5 rounded-xl border border-[#484541] text-[#d1cec7] hover:bg-[#363430] text-sm font-bold"
                   >
@@ -78,7 +77,7 @@ export default function ProfilePage(): React.JSX.Element {
               </div>
               <h2 className="text-xl font-bold text-white mt-4">Connect your Chess.com profile</h2>
               <p className="text-sm text-[#a9a69f] mt-2 leading-relaxed">
-                Enter a public username to retrieve all games from the selected month. Chesslysis is independent and is not affiliated with Chess.com. This does not prove account ownership and we never ask for your password.
+                Enter a public username to view ratings, game statistics and the game library. Chesslysis is independent of Chess.com. No password is required, and connecting a profile does not verify account ownership.
               </p>
 
               <form
@@ -88,7 +87,6 @@ export default function ProfilePage(): React.JSX.Element {
                   if (!input.trim()) return;
                   try {
                     await connect(input);
-                    router.push("/");
                   } catch {}
                 }}
               >
@@ -121,6 +119,12 @@ export default function ProfilePage(): React.JSX.Element {
             {error}
           </div>
         )}
+
+        {profile && username && <ProfileStatistics key={username} username={username} />}
+
+        <div className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
+          <AppearanceSettings />
+        </div>
 
         <div className="flex justify-start">
           <Link href="/analyse" className="text-sm font-bold text-[#81b64c] hover:text-[#9bd15d]">

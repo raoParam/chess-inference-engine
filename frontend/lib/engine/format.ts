@@ -35,12 +35,10 @@ export function uciLineToSan(fen: string, pv: string[], maxPlies = 10): string {
 
 export const MATE_EVAL_MAX = 999;
 
-export function evaluationPercentage(pawns: number, label: string, checkmated = false): number {
-  if (label.startsWith("M") || (checkmated && label === "1-0")) return 100;
-  if (label.startsWith("-M") || (checkmated && label === "0-1")) return 0;
-  if (label === "1/2-1/2") return 50;
-  if (label === "1-0") return 98.5;
-  if (label === "0-1") return 1.5;
+export function evaluationPercentage(pawns: number, label: string): number {
+  if (label.startsWith("M")) return 100;
+  if (label.startsWith("-M")) return 0;
+  if (label === "0.0") return 50;
   // Saturate smoothly while retaining a visible margin for finite evaluations.
   return 50 + 48.5 * Math.tanh((Number.isFinite(pawns) ? pawns : 0) / 3.5);
 }
@@ -75,33 +73,25 @@ export function getMateDistanceFromContinuation(fen?: string, continuation?: str
 export function formatPawns(
   v: number,
   fen?: string,
-  gameResult?: string,
   liveMate?: number | null,
   continuation?: string[]
 ): string {
-  // 1. Explicit game termination result (1-0, 0-1, 1/2-1/2)
-  if (gameResult) {
-    const norm = gameResult.trim();
-    if (norm === "1-0" || norm === "0-1") return norm;
-    if (norm === "1/2-1/2" || norm === "½-½" || norm.includes("1/2")) return "1/2-1/2";
-  }
-
-  // 2. FEN evaluation for terminal positions (checkmate, draw by stalemate, insufficient material)
+  // Terminal board positions have an exact evaluation.
   if (fen) {
     try {
       const c = new Chess(fen);
       if (c.isCheckmate()) {
-        return c.turn() === "w" ? "0-1" : "1-0";
+        return c.turn() === "w" ? "-M0" : "M0";
       }
       if (c.isDraw() || c.isStalemate() || c.isInsufficientMaterial()) {
-        return "1/2-1/2";
+        return "0.0";
       }
     } catch {
       // Invalid FEN, ignore
     }
   }
 
-  // 3. If live engine found a forced mate on the current position, use its exact mate distance
+  // Use the live engine's exact mate distance when available.
   if (liveMate !== null && liveMate !== undefined && liveMate !== 0) {
     const dist = Math.min(99, Math.abs(liveMate));
     return `${liveMate < 0 ? "-" : ""}M${dist}`;
@@ -110,7 +100,7 @@ export function formatPawns(
   const a = Math.abs(v);
   const neg = v < 0;
 
-  // 4. Forced mate detection (|v| >= MATE_EVAL_MAX - 100)
+  // Forced mate detection (|v| >= MATE_EVAL_MAX - 100)
   if (a >= MATE_EVAL_MAX - 100) {
     const diff = Math.round(MATE_EVAL_MAX - a);
     if (diff > 0) {
@@ -144,7 +134,7 @@ export function formatPawns(
     return `${neg ? "-" : ""}M`;
   }
 
-  // 5. Standard pawns evaluation
+  // Standard pawns evaluation
   if (a >= 10) return `${neg ? "-" : "+"}${Math.min(99, Math.round(a))}`;
   const s = a.toFixed(1);
   if (s === "0.0") return "0.0";
