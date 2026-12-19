@@ -10,6 +10,9 @@ export const BOARD_THEMES = {
 } as const;
 
 export const PIECE_THEMES = {
+  maestro: { label: "Maestro", directory: "maestro" },
+  merida: { label: "Merida", directory: "merida" },
+  staunty: { label: "Staunty", directory: "staunty" },
   sahne: { label: "Sahne", directory: "sahne" },
   chessnut: { label: "Chessnut", directory: "chessnut" },
   minimal: { label: "Minimal", directory: "" },

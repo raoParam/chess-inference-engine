@@ -137,13 +137,25 @@ body {
   z-index: 50;
 }
 @media (min-width: 1024px) {
+  .analysis-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 370px);
+    gap: 16px;
+  }
+  .analysis-header {
+    padding: 2px 8px;
+  }
   .analysis-board-column {
     position: sticky;
-    top: 16px;
+    top: 8px;
+    gap: 6px;
   }
   .analysis-board-column > div,
   .analysis-board-column > button {
-    max-width: min(540px, calc(100dvh - 330px));
+    max-width: min(800px, calc(100dvh - 220px));
+  }
+  .analysis-player {
+    min-height: 34px;
+    padding: 2px;
   }
 }
 @media (max-width: 1023px) {

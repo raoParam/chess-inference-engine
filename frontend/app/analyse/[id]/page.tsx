@@ -307,7 +307,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 max-w-7xl mx-auto w-full gap-3">
+    <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
       {chessComRunning && (
         <AnalysisProgressModal
           status={chessComProgress.status}
@@ -319,7 +319,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
       <AnalysisWorkspace
         opening={opening}
         board={<>
-          <div className="w-full max-w-[540px]">
+          <div className="w-full max-w-[540px] lg:hidden">
             <EvalBar
               orientation="horizontal"
               boardOrientation={boardOrientation}
@@ -334,38 +334,53 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           </div>
 
           <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} player={boardOrientation === "white" ? blackPlayer : whitePlayer} />
-          <div className="w-full max-w-[540px]">
-            <ChessBoard
-              id="review-board"
-              position={liveFen}
-              gameResult={gameResult}
-              lastMove={exploreMode ? exploreLastMove : lastMoveSquares}
-              lastMoveColor={displayedAnalysis?.classification ? LAST_MOVE_TINT[displayedAnalysis.classification.toUpperCase()] : undefined}
-              classification={displayedAnalysis?.classification}
-              isAnalyzing={classificationPending}
-              analyzingSquare={exploreMode ? exploreLastMove?.to : lastMoveSquares?.to}
-              badgeSquare={
-                exploreMode
-                  ? exploreLastMove?.to
-                  : (lastMoveSquares?.to || currentAnalysis?.position_delta?.to_square || (currentAnalysis?.move_uci && currentAnalysis.move_uci.length >= 4 ? currentAnalysis.move_uci.slice(2, 4) : undefined))
-              }
-              bestMoveArrow={analysisOn ? bestMoveArrow : null}
-              boardOrientation={boardOrientation}
-              mode="interactive"
-              onPieceDrop={(from, to, promotion) => {
-                const next = moves[selectedMoveIndex + 1]?.move_uci;
-                if (!exploreMode && next && (next === from + to || next === from + to + promotion)) {
-                  handleSelectMove(selectedMoveIndex + 1);
-                  return true;
+          <div className="analysis-board-row w-full max-w-[540px] flex items-stretch gap-2">
+            <div className="hidden lg:flex shrink-0">
+              <EvalBar
+                orientation="vertical"
+                boardOrientation={boardOrientation}
+                evalBefore={exploreMode && !exploreResult ? currentAnalysis?.eval_after : displayedAnalysis?.eval_before}
+                evalAfter={displayedEval}
+                classification={displayedAnalysis?.classification}
+                pending={classificationPending}
+                fen={liveFen}
+                liveMate={liveLines[0]?.mate}
+                continuation={displayedAnalysis?.continuation}
+              />
+            </div>
+            <div className="flex-1 min-w-0">
+              <ChessBoard
+                id="review-board"
+                position={liveFen}
+                gameResult={gameResult}
+                lastMove={exploreMode ? exploreLastMove : lastMoveSquares}
+                lastMoveColor={displayedAnalysis?.classification ? LAST_MOVE_TINT[displayedAnalysis.classification.toUpperCase()] : undefined}
+                classification={displayedAnalysis?.classification}
+                isAnalyzing={classificationPending}
+                analyzingSquare={exploreMode ? exploreLastMove?.to : lastMoveSquares?.to}
+                badgeSquare={
+                  exploreMode
+                    ? exploreLastMove?.to
+                    : (lastMoveSquares?.to || currentAnalysis?.position_delta?.to_square || (currentAnalysis?.move_uci && currentAnalysis.move_uci.length >= 4 ? currentAnalysis.move_uci.slice(2, 4) : undefined))
                 }
-                return handleExploreMove(from, to, promotion);
-              }}
-            />
+                bestMoveArrow={analysisOn ? bestMoveArrow : null}
+                boardOrientation={boardOrientation}
+                mode="interactive"
+                onPieceDrop={(from, to, promotion) => {
+                  const next = moves[selectedMoveIndex + 1]?.move_uci;
+                  if (!exploreMode && next && (next === from + to || next === from + to + promotion)) {
+                    handleSelectMove(selectedMoveIndex + 1);
+                    return true;
+                  }
+                  return handleExploreMove(from, to, promotion);
+                }}
+              />
+            </div>
           </div>
 
           <AnalysisPlayerRow color={boardOrientation} player={boardOrientation === "white" ? whitePlayer : blackPlayer} />
           {/* Move navigation */}
-          <div className="w-full max-w-[540px] h-11">
+          <div className="w-full max-w-[540px] h-11 lg:h-9">
             <MoveStrip
               moves={stripMoves}
               selectedMoveIndex={stripIndex}

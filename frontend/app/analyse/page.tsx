@@ -583,7 +583,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 max-w-7xl mx-auto w-full gap-3">
+    <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
       <AnalysisHeader onSettings={() => setShowSettings(true)} />
 
       {showPgnImport && (
@@ -634,7 +634,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       <AnalysisWorkspace
         opening={opening}
         board={<>
-          <div className="w-full max-w-[540px]">
+          <div className="w-full max-w-[540px] lg:hidden">
             <EvalBar
               orientation="horizontal"
               boardOrientation={boardOrientation}
@@ -649,31 +649,46 @@ function AnalyseInteractiveContent(): React.JSX.Element {
           </div>
 
           <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} />
-          <div className="w-full max-w-[540px]">
-            <ChessBoard
-              id="analysis-board"
-              position={activeFen}
-              gameResult={gameResult}
-              boardOrientation={boardOrientation}
-              onPieceDrop={handlePieceDrop}
-              lastMove={activeLastMove}
-              lastMoveColor={activeLastMoveColor}
-              classification={activeClassification}
-              badgeSquare={activeBadgeSquare}
-              isAnalyzing={
-                activeMove?.classificationStatus === "analyzing" ||
-                activeMove?.classificationStatus === "pending"
-              }
-              analyzingSquare={activeMove?.toSquare}
-              bestMoveArrow={bestMoveArrow}
-              bestMoveSan={lines[0]?.sans?.[0]}
-              mode="interactive"
-            />
+          <div className="analysis-board-row w-full max-w-[540px] flex items-stretch gap-2">
+            <div className="hidden lg:flex shrink-0">
+              <EvalBar
+                orientation="vertical"
+                boardOrientation={boardOrientation}
+                evalBefore={currentEvalVal}
+                evalAfter={currentEvalVal}
+                evaluation={currentEvalVal}
+                classification={activeClassification}
+                fen={activeFen}
+                liveMate={lines[0]?.mate}
+                continuation={activeMove?.continuation || lines[0]?.pv}
+              />
+            </div>
+            <div className="flex-1 min-w-0">
+              <ChessBoard
+                id="analysis-board"
+                position={activeFen}
+                gameResult={gameResult}
+                boardOrientation={boardOrientation}
+                onPieceDrop={handlePieceDrop}
+                lastMove={activeLastMove}
+                lastMoveColor={activeLastMoveColor}
+                classification={activeClassification}
+                badgeSquare={activeBadgeSquare}
+                isAnalyzing={
+                  activeMove?.classificationStatus === "analyzing" ||
+                  activeMove?.classificationStatus === "pending"
+                }
+                analyzingSquare={activeMove?.toSquare}
+                bestMoveArrow={bestMoveArrow}
+                bestMoveSan={lines[0]?.sans?.[0]}
+                mode="interactive"
+              />
+            </div>
           </div>
 
           <AnalysisPlayerRow color={boardOrientation} />
           {/* Move navigation */}
-          <div className="w-full max-w-[540px] h-11">
+          <div className="w-full max-w-[540px] h-11 lg:h-9">
             <MoveStrip
               moves={playedMoves}
               selectedMoveIndex={selectedMoveIndex}
