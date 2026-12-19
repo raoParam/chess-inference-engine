@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
+import { useAnalysisFocus } from "@/components/NavigationShell";
 
 export interface AnalysisPlayer {
   name: string;
@@ -26,9 +27,21 @@ export function AnalysisPlayerRow({ color, player }: { color: "white" | "black";
 }
 
 export function AnalysisWorkspace({ board, tools }: { board: ReactNode; tools: ReactNode }) {
+  const { focused, toggleFocus } = useAnalysisFocus();
   return (
     <div className="analysis-workspace">
-      <section className="analysis-board-column">{board}</section>
+      <section className="analysis-board-column">
+        <div className="analysis-focus-controls w-full max-w-[540px] flex justify-end">
+          <button type="button" onClick={toggleFocus} aria-pressed={focused}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#393939] bg-[#1d1d1d] px-2.5 py-1.5 text-xs font-semibold text-[#ddd] hover:text-white hover:bg-[#303030]">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d={focused ? "M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6" : "M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"} />
+            </svg>
+            {focused ? "Exit full screen" : "Full screen"}
+          </button>
+        </div>
+        {board}
+      </section>
       <section className="analysis-tools-column">{tools}</section>
     </div>
   );

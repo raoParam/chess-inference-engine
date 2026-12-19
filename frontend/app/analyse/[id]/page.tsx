@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import ChessBoard from "@/components/ChessBoard";
 import { AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
-import MoveList from "@/components/MoveList";
+import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
 import MoveStrip from "@/components/MoveStrip";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
@@ -180,13 +180,13 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     moves,
     pgn: meta?.pgn,
     onBeforeNavigate: () => exitExploreMode(),
+    onStep: step => navigateVariation(step),
     onToggleOrientation: toggleOrientation,
   });
 
   // Interactive explore mode hook
   const {
     exploreMode,
-    exploreFen,
     exploreResult,
     exploreLastMove,
     exploreLoading,
@@ -195,11 +195,53 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     exitExploreMode,
     handleExploreMove,
     explainExplored,
+    variations,
+    activeVariation,
+    variationLine,
+    selectVariation,
+    navigateVariation,
   } = useExploreMode({
     boardPosition,
+    selectedMoveIndex,
+    mainline: moves,
     apiKey: apiKey || undefined,
     userProvider,
   });
+
+  const mainFens = useMemo(() => {
+    try { return meta?.pgn ? parsePgn(meta.pgn).fens : []; } catch { return []; }
+  }, [meta?.pgn]);
+  const treeNodes: MoveTreeNode[] = [
+    ...moves.map((move, index) => ({
+      id: `main:${index}`, parentId: index ? `main:${index - 1}` : null,
+      san: move.move_san, beforeFen: mainFens[index], classification: move.classification, status: move.classificationStatus,
+    })),
+    ...variations.map(node => ({
+      id: node.id, parentId: node.parentId, san: node.san, beforeFen: node.beforeFen,
+      classification: node.result?.classification, status: node.status,
+    })),
+  ];
+  const selectedTreeId = activeVariation?.id || (selectedMoveIndex >= 0 ? `main:${selectedMoveIndex}` : null);
+  const selectTreeNode = (id: string | null) => {
+    if (!id || id.startsWith("main:")) {
+      handleSelectMove(id ? Number(id.slice(5)) : -1);
+      return;
+    }
+    const node = variations.find(item => item.id === id);
+    if (!node) return;
+    handleSelectMove(node.rootIndex);
+    selectVariation(id);
+  };
+  const prefixLength = activeVariation ? activeVariation.rootIndex + 1 : moves.length;
+  const stripMoves = activeVariation ? [
+    ...moves.slice(0, prefixLength),
+    ...variationLine.map(node => node.result || ({
+      move_san: node.san, move_uci: node.uci, classification: "", classificationStatus: node.status,
+    } as MoveAnalysis)),
+  ] : moves;
+  const stripIndex = activeVariation
+    ? prefixLength + variationLine.findIndex(node => node.id === activeVariation.id)
+    : selectedMoveIndex;
 
   useEffect(() => {
     if (status !== "done" || waitingForClassification) return;
@@ -351,7 +393,14 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               bestMoveArrow={analysisOn ? bestMoveArrow : null}
               boardOrientation={boardOrientation}
               mode="interactive"
-              onPieceDrop={handleExploreMove}
+              onPieceDrop={(from, to, promotion) => {
+                const next = moves[selectedMoveIndex + 1]?.move_uci;
+                if (!exploreMode && next && (next === from + to || next === from + to + promotion)) {
+                  handleSelectMove(selectedMoveIndex + 1);
+                  return true;
+                }
+                return handleExploreMove(from, to, promotion);
+              }}
             />
           </div>
 
@@ -359,13 +408,13 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           {/* Move navigation */}
           <div className="w-full max-w-[540px] h-11">
             <MoveStrip
-              moves={moves}
-              selectedMoveIndex={selectedMoveIndex}
-              onSelectMove={handleSelectMove}
+              moves={stripMoves}
+              selectedMoveIndex={stripIndex}
+              onSelectMove={index => activeVariation && index >= prefixLength ? selectTreeNode(variationLine[index - prefixLength]?.id || null) : handleSelectMove(index)}
               onPrev={goToPrevMove}
               onNext={goToNextMove}
-              canPrev={selectedMoveIndex >= 0}
-              canNext={selectedMoveIndex < moves.length - 1}
+              canPrev={stripIndex >= 0}
+              canNext={stripIndex < stripMoves.length - 1}
             />
           </div>
         </>}
@@ -407,12 +456,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />
           </div>
 
-          <div className="order-3 hidden lg:block w-full">
-            <MoveList
-              moves={moves}
-              selectedMoveIndex={selectedMoveIndex}
-              onSelectMove={handleSelectMove}
-            />
+          <div className="order-3 w-full">
+            <MoveTree nodes={treeNodes} activeId={selectedTreeId} onSelect={selectTreeNode} />
           </div>
         </>}
       />

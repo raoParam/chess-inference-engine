@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, createContext, useContext, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -8,9 +8,61 @@ interface NavigationShellProps {
   children: React.ReactNode;
 }
 
+const FocusContext = createContext({ focused: false, toggleFocus: () => {} });
+export function useAnalysisFocus() { return useContext(FocusContext); }
+
 export default function NavigationShell({ children }: NavigationShellProps): React.JSX.Element {
   const pathname = usePathname();
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [focused, setFocused] = useState(false);
+  const [compactNav, setCompactNav] = useState(false);
+  const shellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let previous = window.scrollY;
+    let frame = 0;
+    const scroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const current = Math.max(0, window.scrollY);
+        if (current < 24) setCompactNav(false);
+        else if (Math.abs(current - previous) > 6) {
+          setCompactNav(current > previous);
+          previous = current;
+        }
+      });
+    };
+    window.addEventListener("scroll", scroll, { passive: true });
+    return () => { window.removeEventListener("scroll", scroll); cancelAnimationFrame(frame); };
+  }, []);
+
+  useEffect(() => {
+    const synchronize = () => {
+      if (!document.fullscreenElement) setFocused(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFocused(false);
+    };
+    document.addEventListener("fullscreenchange", synchronize);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("fullscreenchange", synchronize);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
+
+  const toggleFocus = () => {
+    if (focused) {
+      setFocused(false);
+      if (document.fullscreenElement === shellRef.current) void document.exitFullscreen().catch(() => {});
+    } else {
+      setFocused(true);
+      if (shellRef.current?.requestFullscreen && !document.fullscreenElement) {
+        void shellRef.current.requestFullscreen().catch(() => {});
+      }
+    }
+  };
 
   // Load collapsed preference from localStorage
   useEffect(() => {
@@ -80,7 +132,8 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
   ];
 
   return (
-    <div className="workspace-shell min-h-screen text-[#e0deda] flex flex-col md:flex-row">
+    <FocusContext.Provider value={{ focused, toggleFocus }}>
+    <div ref={shellRef} className={`workspace-shell min-h-screen text-[#e0deda] flex flex-col md:flex-row ${focused ? "analysis-focus" : ""}`}>
       {/* Desktop Sidebar (hidden on mobile) */}
       <aside
         className={`hidden md:flex flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
@@ -166,7 +219,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       </main>
 
       {/* Mobile Bottom Navigation (fixed at bottom, hidden on desktop) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 py-2 shadow-2xl flex justify-around items-center">
+      <nav aria-label="Mobile navigation" className={`mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 shadow-2xl flex justify-around items-center ${compactNav ? "compact" : ""}`}>
         {navItems.map((item) => {
           const active = item.isActive;
           return (
@@ -180,11 +233,12 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
               <div className="relative">
                 {item.icon}
               </div>
-              <span className={`text-[11px] ${active ? "font-bold" : "font-medium"}`}>{item.label}</span>
+              <span className={`mobile-nav-label text-[11px] ${active ? "font-bold" : "font-medium"}`}>{item.label}</span>
             </Link>
           );
         })}
       </nav>
     </div>
+    </FocusContext.Provider>
   );
 }

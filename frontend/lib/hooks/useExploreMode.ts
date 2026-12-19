@@ -1,202 +1,167 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { Chess } from "chess.js";
 import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, normalizeMoveAnalysis } from "../api";
-import { getSharedEngine } from "../engine/shared";
+import { StockfishEngine } from "../engine/stockfishEngine";
 import { playMoveSound } from "../audio";
 import type { MoveEvidence } from "../types/evidence";
 import { analyzePlayedPosition, analyzePosition, toPositionEvalEvidence } from "../engine/gameAnalysis";
 
+export interface VariationMove {
+  id: string;
+  parentId: string | null;
+  rootIndex: number;
+  beforeFen: string;
+  afterFen: string;
+  san: string;
+  uci: string;
+  status: "pending" | "analyzing" | "completed" | "failed";
+  result?: MoveAnalysis;
+  evidence?: MoveEvidence;
+  explainState?: "idle" | "loading" | "done" | "failed";
+}
+
 interface UseExploreModeOptions {
   boardPosition: string;
+  selectedMoveIndex: number;
+  mainline: MoveAnalysis[];
   apiKey?: string;
   userProvider?: string;
 }
 
-export function useExploreMode({ boardPosition, apiKey, userProvider }: UseExploreModeOptions) {
-  const [exploreMode, setExploreMode] = useState<boolean>(false);
-  const [exploreFen, setExploreFen] = useState<string | null>(null);
-  const [exploreResult, setExploreResult] = useState<MoveAnalysis | null>(null);
-  const [exploreLastMove, setExploreLastMove] = useState<{ from: string; to: string } | undefined>(undefined);
-  const [exploreLoading, setExploreLoading] = useState<"quick" | "deep" | null>(null);
-  const [exploreBaseFen, setExploreBaseFen] = useState<string | null>(null);
-  const [exploreExplain, setExploreExplain] = useState<"idle" | "loading" | "done" | "failed">("idle");
-  const [exploreEvidence, setExploreEvidence] = useState<MoveEvidence | null>(null);
+export function useExploreMode({ boardPosition, selectedMoveIndex, mainline, apiKey, userProvider }: UseExploreModeOptions) {
+  const [variations, setVariations] = useState<VariationMove[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const sequence = useRef(0);
+  const generation = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const engineRef = useRef<StockfishEngine | null>(null);
 
-  const exploreReqRef = useRef(0);
-  const exploreAbortRef = useRef<AbortController | null>(null);
+  const byId = useMemo(() => new Map(variations.map(node => [node.id, node])), [variations]);
+  const activeVariation = activeId ? byId.get(activeId) : undefined;
+  const exploreMode = Boolean(activeVariation);
+  const liveFen = activeVariation?.afterFen || boardPosition;
 
-  const liveFen = exploreMode ? (exploreFen || boardPosition) : boardPosition;
-
-  useEffect(() => {
-    return () => {
-      exploreAbortRef.current?.abort();
-    };
+  useEffect(() => () => {
+    generation.current++;
+    engineRef.current?.terminate();
+    engineRef.current = null;
   }, []);
 
-  const exitExploreMode = useCallback(() => {
-    getSharedEngine().stop();
-    exploreReqRef.current++;
-    exploreAbortRef.current?.abort();
-    setExploreLoading(null);
-    setExploreMode(false);
-    setExploreFen(null);
-    setExploreResult(null);
-    setExploreLastMove(undefined);
-    setExploreExplain("idle");
-    setExploreEvidence(null);
+  const exitExploreMode = useCallback(() => setActiveId(null), []);
+  const selectVariation = useCallback((id: string) => setActiveId(id), []);
+  const update = useCallback((id: string, changes: Partial<VariationMove>) => {
+    setVariations(old => old.map(node => node.id === id ? { ...node, ...changes } : node));
   }, []);
 
-  const handleExploreMove = useCallback(
-    (
-      sourceSquare: string,
-      targetSquare: string,
-      promotion: "q" | "r" | "b" | "n" = "q"
-    ): boolean => {
-      try {
-        const currentFen = liveFen;
-        const tempGame = new Chess(currentFen === "start" ? undefined : currentFen);
+  const variationLine = useMemo(() => {
+    if (!activeVariation) return [];
+    const line: VariationMove[] = [];
+    let cursor: VariationMove | undefined = activeVariation;
+    while (cursor) {
+      line.unshift(cursor);
+      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+    }
+    let child = variations.find(node => node.parentId === activeVariation.id);
+    while (child) {
+      line.push(child);
+      child = variations.find(node => node.parentId === child!.id);
+    }
+    return line;
+  }, [activeVariation, byId, variations]);
 
-        const pieceOnSource = tempGame.get(sourceSquare as any);
-        const isPromotion =
-          pieceOnSource?.type === "p" &&
-          ((pieceOnSource.color === "w" && targetSquare.endsWith("8")) ||
-            (pieceOnSource.color === "b" && targetSquare.endsWith("1")));
+  const navigateVariation = useCallback((step: -1 | 1) => {
+    if (!activeVariation) return false;
+    const index = variationLine.findIndex(node => node.id === activeVariation.id);
+    const target = variationLine[index + step];
+    if (target) setActiveId(target.id);
+    else if (step === -1) setActiveId(null);
+    return true;
+  }, [activeVariation, variationLine]);
 
-        const move = tempGame.move({
-          from: sourceSquare,
-          to: targetSquare,
-          promotion: isPromotion ? promotion : undefined,
-        });
-
-        if (!move) return false;
-
-        const isCap = Boolean(move.captured);
-        const isChkMate = tempGame.isCheckmate();
-        const isChk = tempGame.inCheck() && !isChkMate;
-        const isCastle = move.san.startsWith("O-O");
-        playMoveSound(isCap, isChk, isChkMate, isCastle);
-
-        if (!exploreMode) setExploreMode(true);
-        setExploreBaseFen(currentFen);
-        setExploreExplain("idle");
-
-        const newFen = tempGame.fen();
-        setExploreFen(newFen);
-        setExploreLastMove({ from: sourceSquare, to: targetSquare });
-
-        const id = ++exploreReqRef.current;
-        exploreAbortRef.current?.abort();
-        const ctrl = new AbortController();
-        exploreAbortRef.current = ctrl;
-        setExploreResult(null);
-        setExploreEvidence(null);
-        setExploreLoading("deep");
-        const engine = getSharedEngine();
-        engine.stop();
-
-        const run = async (ms: number, stage: 1 | 2) => {
-          const before = await analyzePlayedPosition(engine, currentFen, move.from + move.to + (move.promotion || ""), stage, {
-            movetimeMs: ms,
-            multipv: 3,
-            isStale: () => id !== exploreReqRef.current,
-          });
-          if (id !== exploreReqRef.current) return;
-          const after = await analyzePosition(engine, newFen, {
-            movetimeMs: ms,
-            multipv: 3,
-            isStale: () => id !== exploreReqRef.current,
-          });
-          if (id !== exploreReqRef.current) return;
-          const evidence: MoveEvidence = {
-            index: 0,
-            turn: currentFen.split(" ")[1] === "b" ? "b" : "w",
-            san: move.san,
-            uci: move.from + move.to + (move.promotion || ""),
-            fen_before: currentFen,
-            fen_after: newFen,
-            eval_before: toPositionEvalEvidence({ ...before, stage }),
-            eval_after: toPositionEvalEvidence({ ...after, stage }),
-            stage,
-          };
-          const res = await analyzeEvidenceMove(evidence, "intermediate", false);
-          if (id !== exploreReqRef.current) return;
-          setExploreEvidence(evidence);
-          setExploreResult(normalizeMoveAnalysis({
-            ...res, move_san: res.san, move_uci: res.uci,
-            best_move_explanation: res.classification_reason,
-            continuation: evidence.eval_before.pv,
-            classificationStatus: "completed",
-          }));
-        };
-
-        run(1500, 2)
-          .catch(() => {
-            if (id !== exploreReqRef.current) return;
-            setExploreResult(null);
-          })
-          .finally(() => {
-            if (id === exploreReqRef.current) setExploreLoading(null);
-          });
-
+  const handleExploreMove = useCallback((sourceSquare: string, targetSquare: string, promotion: "q" | "r" | "b" | "n" = "q") => {
+    try {
+      const chess = new Chess(liveFen);
+      const move = chess.move({ from: sourceSquare, to: targetSquare, promotion });
+      const uci = move.from + move.to + (move.promotion || "");
+      const parentId = activeVariation?.id || (selectedMoveIndex >= 0 ? `main:${selectedMoveIndex}` : null);
+      const rootIndex = activeVariation?.rootIndex ?? selectedMoveIndex;
+      const existing = variations.find(node => node.parentId === parentId && node.uci === uci);
+      playMoveSound(Boolean(move.captured), chess.inCheck() && !chess.isCheckmate(), chess.isCheckmate(), move.san.startsWith("O-O"));
+      if (existing) {
+        setActiveId(existing.id);
         return true;
-      } catch {
-        return false;
       }
-    },
-    [liveFen, exploreMode, apiKey, userProvider]
-  );
+      const node: VariationMove = {
+        id: `variation:${++sequence.current}`, parentId, rootIndex,
+        beforeFen: liveFen, afterFen: chess.fen(), san: move.san, uci, status: "pending",
+      };
+      setVariations(old => [...old, node]);
+      setActiveId(node.id);
+      const history = [
+        ...mainline.slice(0, rootIndex + 1).map(item => item.move_uci),
+        ...variationLine.slice(0, variationLine.findIndex(item => item.id === activeVariation?.id) + 1).map(item => item.uci),
+      ];
+      const run = generation.current;
+      const isStale = () => run !== generation.current;
+      queue.current = queue.current.then(async () => {
+        if (isStale()) return;
+        update(node.id, { status: "analyzing" });
+        try {
+          const engine = engineRef.current ?? (engineRef.current = new StockfishEngine("lite", 16));
+          const options = { movetimeMs: 1500, multipv: 3, isStale };
+          const before = await analyzePlayedPosition(engine, node.beforeFen, node.uci, 2, options);
+          if (isStale()) return;
+          const after = await analyzePosition(engine, node.afterFen, options);
+          if (isStale()) return;
+          const evidence: MoveEvidence = {
+            index: history.length, turn: node.beforeFen.split(" ")[1] === "b" ? "b" : "w",
+            san: node.san, uci: node.uci, fen_before: node.beforeFen, fen_after: node.afterFen,
+            eval_before: toPositionEvalEvidence(before),
+            eval_after: toPositionEvalEvidence({ ...after, stage: 2 }),
+            stage: 2, history_uci: history,
+          };
+          const result = await analyzeEvidenceMove(evidence, "intermediate", false);
+          if (isStale()) return;
+          update(node.id, {
+            evidence, status: "completed",
+            result: normalizeMoveAnalysis({ ...result, move_san: result.san, move_uci: result.uci,
+              best_move_explanation: result.classification_reason, continuation: evidence.eval_before.pv, classificationStatus: "completed" }),
+          });
+        } catch {
+          if (!isStale()) update(node.id, { status: "failed" });
+        }
+      });
+      return true;
+    } catch { return false; }
+  }, [liveFen, activeVariation, selectedMoveIndex, variations, mainline, variationLine, update]);
 
   const explainExplored = useCallback(async () => {
-    if (!exploreResult || !exploreBaseFen || !exploreEvidence) {
-      setExploreExplain("failed");
-      return;
-    }
-    const id = exploreReqRef.current;
-    setExploreExplain("loading");
+    const node = activeVariation;
+    if (!node?.result || !node.evidence || node.explainState === "loading") return;
+    const run = generation.current;
+    update(node.id, { explainState: "loading" });
     try {
-      const res = await explainEvidenceMove(
-        exploreEvidence,
-        "intermediate",
-        apiKey || undefined,
-        userProvider,
-        undefined,
-        exploreResult.classification
-      );
-      if (id !== exploreReqRef.current) return;
-      if (res && res.explanation) {
-        setExploreResult((prev) =>
-          prev
-            ? {
-                ...prev,
-                explanation: res.explanation,
-                lesson: res.lesson || prev.lesson,
-                explanation_source: res.explanation_source || "llm",
-              }
-            : prev
-        );
-        setExploreExplain("done");
-      } else {
-        setExploreExplain("failed");
-      }
+      const res = await explainEvidenceMove(node.evidence, "intermediate", apiKey, userProvider, undefined, node.result.classification);
+      if (run !== generation.current) return;
+      if (!res.explanation) throw new Error("Missing explanation");
+      update(node.id, {
+        explainState: "done",
+        result: { ...node.result, explanation: res.explanation, lesson: res.lesson || node.result.lesson, explanation_source: res.explanation_source || "llm" },
+      });
     } catch {
-      if (id === exploreReqRef.current) setExploreExplain("failed");
+      if (run === generation.current) update(node.id, { explainState: "failed" });
     }
-  }, [exploreResult, exploreBaseFen, exploreEvidence, apiKey, userProvider]);
+  }, [activeVariation, apiKey, userProvider, update]);
 
   return {
     exploreMode,
-    exploreFen,
-    exploreResult,
-    exploreLastMove,
-    exploreLoading,
-    exploreBaseFen,
-    exploreExplain,
-    exploreEvidence,
-    liveFen,
-    exitExploreMode,
-    handleExploreMove,
-    explainExplored,
+    exploreResult: activeVariation?.result || null,
+    exploreLastMove: activeVariation ? { from: activeVariation.uci.slice(0, 2), to: activeVariation.uci.slice(2, 4) } : undefined,
+    exploreLoading: activeVariation?.status === "pending" || activeVariation?.status === "analyzing" ? "deep" : null,
+    exploreExplain: activeVariation?.explainState || "idle",
+    liveFen, exitExploreMode, handleExploreMove, explainExplored,
+    variations, activeVariation, variationLine, selectVariation, navigateVariation,
   };
 }

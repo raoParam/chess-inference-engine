@@ -35,6 +35,16 @@ export function uciLineToSan(fen: string, pv: string[], maxPlies = 10): string {
 
 export const MATE_EVAL_MAX = 999;
 
+export function evaluationPercentage(pawns: number, label: string, checkmated = false): number {
+  if (label.startsWith("M") || (checkmated && label === "1-0")) return 100;
+  if (label.startsWith("-M") || (checkmated && label === "0-1")) return 0;
+  if (label === "1/2-1/2") return 50;
+  if (label === "1-0") return 98.5;
+  if (label === "0-1") return 1.5;
+  // Saturate smoothly while retaining a visible margin for finite evaluations.
+  return 50 + 48.5 * Math.tanh((Number.isFinite(pawns) ? pawns : 0) / 3.5);
+}
+
 export function getMateDistanceFromContinuation(fen?: string, continuation?: string[]): number | null {
   if (!fen || !continuation || continuation.length === 0) return null;
   try {

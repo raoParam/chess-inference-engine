@@ -2,10 +2,10 @@
 
 :root {
   --background: #101010;
-  --workspace-background: #0d100e;
-  --workspace-accent: #a5ce76;
-  --board-light: #e9edcf;
-  --board-dark: #769653;
+  --workspace-background: #16110f;
+  --workspace-accent: #d4b184;
+  --board-light: #efdab4;
+  --board-dark: #a77956;
   --foreground: #e0deda;
 }
 
@@ -78,10 +78,56 @@ body {
 .analysis-tools-column > div {
   min-width: 0;
 }
+.move-tree { background: #25231f; border: 1px solid #383630; border-radius: 10px; overflow: hidden; }
+.move-tree-scroll { max-height: 330px; overflow: auto; padding: 6px; }
+.move-tree-node {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: #d5d3cb;
+  cursor: pointer;
+}
+.move-tree-node:hover { background: #34312c; }
+.move-tree-node.selected { background: #3d392f; box-shadow: inset 3px 0 #a6c650; color: #fff; }
+.move-tree-branch { margin: 3px 0 3px 12px; padding-left: 6px; border-left: 2px solid #6f6757; }
+.mobile-nav {
+  padding-top: 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  transition: padding 180ms ease, transform 180ms ease;
+}
+.mobile-nav-label {
+  max-height: 18px;
+  opacity: 1;
+  overflow: hidden;
+  transition: max-height 180ms ease, opacity 180ms ease;
+}
+.mobile-nav.compact { padding-top: 3px; padding-bottom: max(3px, env(safe-area-inset-bottom)); }
+.mobile-nav.compact .mobile-nav-label { max-height: 0; opacity: 0; }
+.mobile-nav.compact a { gap: 0; }
+.analysis-focus { min-height: 100dvh; overflow-y: auto; }
+.analysis-focus > aside, .analysis-focus > nav, .analysis-focus .analysis-header { display: none !important; }
+.analysis-focus > main { padding: 0 !important; }
+.analysis-focus .analysis-workspace {
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 340px);
+  align-items: start;
+  max-width: 1320px;
+  margin-inline: auto;
+}
+.analysis-focus .analysis-board-column > div {
+  max-width: min(850px, calc(100dvh - 200px));
+}
+.analysis-focus .analysis-tools-column > :is(.order-1, .order-2) { display: none; }
+.analysis-focus .analysis-focus-controls { position: sticky; top: 0; z-index: 35; }
 @media (max-width: 1023px) {
   .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 540px; margin-inline: auto; gap: 14px; }
   .analysis-header { gap: 6px; padding: 8px; }
   .analysis-header > h1 { order: -1; width: 100%; }
+  .analysis-focus .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
+  .analysis-focus .analysis-board-column > div { max-width: min(100%, calc(100dvh - 180px)); }
 }
 
 /* Chess.com style sleek dark scrollbars */
@@ -125,6 +171,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mobile-nav, .mobile-nav-label { transition: none; }
   .animate-badge-pop {
     animation: none;
     opacity: 1;

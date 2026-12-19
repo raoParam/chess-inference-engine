@@ -23,6 +23,7 @@ interface UseReviewNavigationOptions {
   initialIndex?: number;
   pgn?: string;
   onBeforeNavigate?: () => void;
+  onStep?: (step: -1 | 1) => boolean;
   onToggleOrientation?: () => void;
 }
 
@@ -31,6 +32,7 @@ export function useReviewNavigation({
   initialIndex,
   pgn,
   onBeforeNavigate,
+  onStep,
   onToggleOrientation,
 }: UseReviewNavigationOptions) {
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number>(() => {
@@ -152,11 +154,13 @@ export function useReviewNavigation({
   );
 
   const goToPrevMove = useCallback(() => {
+    if (onStep?.(-1)) return;
     onBeforeNavigate?.();
     setSelectedMoveIndex((prev) => Math.max(-1, prev - 1));
-  }, [onBeforeNavigate]);
+  }, [onBeforeNavigate, onStep]);
 
   const goToNextMove = useCallback(() => {
+    if (onStep?.(1)) return;
     onBeforeNavigate?.();
     setSelectedMoveIndex((prev) => {
       const nextIdx = Math.min(moves.length - 1, prev + 1);
@@ -179,7 +183,7 @@ export function useReviewNavigation({
       }
       return nextIdx;
     });
-  }, [moves, onBeforeNavigate]);
+  }, [moves, onBeforeNavigate, onStep]);
 
   const goToFirstMove = useCallback(() => {
     onBeforeNavigate?.();

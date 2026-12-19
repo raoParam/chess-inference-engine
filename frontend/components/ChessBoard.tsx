@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { Chessboard } from "react-chessboard";
 import { TouchBackend } from "react-dnd-touch-backend";
 import { Chess } from "chess.js";
@@ -67,6 +67,7 @@ export default function ChessBoard({
   const { wrapRef, boardWidth, reducedMotion } = useBoardDimensions();
   const { boardTheme } = useChessTheme();
   const theme = BOARD_THEMES[boardTheme];
+  const previousPosition = useRef(position);
 
   // Current chess.js instance representing the current board position
   const chess = useMemo(() => {
@@ -76,6 +77,16 @@ export default function ChessBoard({
       return new Chess();
     }
   }, [position]);
+  const promotionTransition = useMemo(() => {
+    if (previousPosition.current === position || !lastMove) return false;
+    try {
+      const before = new Chess(previousPosition.current === "start" ? undefined : previousPosition.current);
+      const from = lastMove.from as import("chess.js").Square;
+      const to = lastMove.to as import("chess.js").Square;
+      return before.get(from)?.type === "p" && Boolean(chess.get(to) && chess.get(to)?.type !== "p");
+    } catch { return false; }
+  }, [position, lastMove, chess]);
+  useEffect(() => { previousPosition.current = position; }, [position]);
 
   const {
     selectedSquare,
@@ -199,7 +210,7 @@ export default function ChessBoard({
           customSquareStyles={customSquareStyles}
           customDarkSquareStyle={{ backgroundColor: customDarkSquareColor ?? theme.dark }}
           customLightSquareStyle={{ backgroundColor: customLightSquareColor ?? theme.light }}
-          animationDuration={reducedMotion ? 0 : 180}
+          animationDuration={reducedMotion || promotionTransition ? 0 : 180}
           customArrows={(combinedArrows as any) ?? []}
           snapToCursor={false}
           allowDragOutsideBoard={true}

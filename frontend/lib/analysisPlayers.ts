@@ -13,11 +13,15 @@ function known(value?: string) {
 }
 
 function formatClock(seconds: number) {
-  const total = Math.floor(seconds);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor(total / 60) % 60;
+  const total = Math.floor(Math.max(0, seconds));
+  const minutes = Math.floor(total / 60);
   const remainder = String(total % 60).padStart(2, "0");
-  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${remainder}` : `${minutes}:${remainder}`;
+  return `${String(minutes).padStart(2, "0")}:${remainder}`;
+}
+
+export function formatClockReading(reading: string) {
+  const seconds = reading.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+  return Number.isFinite(seconds) ? formatClock(seconds) : undefined;
 }
 
 export function readAnalysisPlayers(meta: GameMeta) {
@@ -34,7 +38,7 @@ export function readAnalysisPlayers(meta: GameMeta) {
     const prior = clocks[clocks.length - 1];
     const clock = comments.get(move.after)?.match(/\[%clk\s+(\d+:\d{2}(?::\d{2})?(?:\.\d+)?)\]/i)?.[1];
     const side = move.color === "w" ? "white" : "black";
-    clocks.push({ ...prior, [side]: clock });
+    clocks.push({ ...prior, [side]: clock ? formatClockReading(clock) : undefined });
   }
 
   let timestamp: string | undefined;

@@ -88,8 +88,6 @@ export function useBoardInteractions({
         const isLegalTarget = legal.some((m) => m.to === targetSquare);
         if (!isLegalTarget) return false;
 
-        setPromotionFromSquare(sourceSquare);
-        setPromotionToSquare(targetSquare);
         return true;
       }
       return false;
@@ -122,7 +120,10 @@ export function useBoardInteractions({
       if (mode === "review") return false;
 
       if (onPieceDrop) {
-        return onPieceDrop(from, to, promoChar);
+        onPieceDrop(from, to, promoChar);
+        // The controlled FEN has already been updated. Prevent the library
+        // from invoking its drop callback a second time for the same move.
+        return false;
       }
       return true;
     },

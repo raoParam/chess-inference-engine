@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { formatPawns } from "@/lib/engine/format";
+import React, { useMemo } from "react";
+import { Chess } from "chess.js";
+import { evaluationPercentage, formatPawns } from "@/lib/engine/format";
 
 interface EvalBarProps {
   evalBefore?: number;
@@ -20,7 +21,6 @@ interface EvalBarProps {
 export default function EvalBar({
   evalAfter,
   evaluation,
-  classification,
   pending = false,
   orientation = "vertical",
   boardOrientation = "white",
@@ -30,36 +30,12 @@ export default function EvalBar({
   continuation,
 }: EvalBarProps): React.JSX.Element {
   const currentEval = evalAfter !== undefined ? evalAfter : evaluation ?? 0;
-  const [flash, setFlash] = useState(false);
-
-  useEffect(() => {
-    if (classification === "BLUNDER") {
-      setFlash(true);
-      const t = setTimeout(() => setFlash(false), 800);
-      return () => clearTimeout(t);
-    }
-  }, [currentEval, classification]);
-
   const label = formatPawns(currentEval, fen, gameResult, liveMate, continuation);
-
-  let whitePct: number;
-  if (label === "1-0") {
-    whitePct = 100;
-  } else if (label === "0-1") {
-    whitePct = 0;
-  } else if (label === "1/2-1/2") {
-    whitePct = 50;
-  } else if (label.startsWith("M")) {
-    whitePct = 100;
-  } else if (label.startsWith("-M")) {
-    whitePct = 0;
-  } else {
-    const clamped = Math.max(-5, Math.min(5, currentEval));
-    whitePct = 50 + (clamped / 5) * 50;
-  }
-
-  const whiteLeads =
-    label === "1-0" ? true : label === "0-1" ? false : label === "1/2-1/2" ? true : currentEval >= 0;
+  const checkmated = useMemo(() => {
+    try { return fen ? new Chess(fen).isCheckmate() : false; } catch { return false; }
+  }, [fen]);
+  const whitePct = evaluationPercentage(currentEval, label, checkmated);
+  const whiteLeads = whitePct >= 50;
   const horizontal = orientation === "horizontal";
   const isFlipped = boardOrientation === "black";
 
@@ -91,9 +67,8 @@ export default function EvalBar({
     <div
       className={`relative overflow-hidden rounded-md border bg-[#1b1a17] shadow-lg transition-colors duration-300 flex ${
         horizontal ? "w-full h-5 flex-row" : "w-7 self-stretch flex-col"
-      } ${flash ? "border-[#fa412d] ring-2 ring-[#fa412d]/50" : "border-[#363430]"} ${
-        pending ? "opacity-60 animate-pulse" : ""
-      }`}
+      } border-[#363430] ${pending ? "opacity-70" : ""}`}
+      role="meter" aria-label={`Evaluation ${label}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(whitePct)}
     >
       {/* White bar fill */}
       <div
@@ -111,7 +86,7 @@ export default function EvalBar({
 
       {/* Numeric score label */}
       <span
-        className={`absolute top-1/2 -translate-y-1/2 text-[10px] font-mono font-black tracking-tight select-none z-10 transition-all duration-200 ${labelPositionClass}`}
+        className={`absolute ${horizontal ? "top-1/2 -translate-y-1/2" : "left-1/2 -translate-x-1/2"} text-[10px] font-mono font-black tracking-tight select-none z-10 transition-all duration-200 ${labelPositionClass}`}
       >
         {label}
       </span>

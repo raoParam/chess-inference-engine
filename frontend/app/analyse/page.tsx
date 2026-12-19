@@ -9,7 +9,7 @@ import { AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorks
 import EvalBar from "@/components/EvalBar";
 import AnalysisLines from "@/components/AnalysisLines";
 import ExplanationPanel from "@/components/ExplanationPanel";
-import MoveList from "@/components/MoveList";
+import MoveTree from "@/components/MoveTree";
 import MoveStrip from "@/components/MoveStrip";
 import SettingsSheet from "@/components/SettingsSheet";
 import NavigationShell from "@/components/NavigationShell";
@@ -27,6 +27,7 @@ const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 interface PlayedMoveItem extends MoveAnalysis {
   moveId: string;
+  parentId: string | null;
   beforeFen: string;
   afterFen: string;
   fromSquare: string;
@@ -80,9 +81,16 @@ function AnalyseInteractiveContent(): React.JSX.Element {
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
   const [showPgnImport, setShowPgnImport] = useState(false);
   const [pgnImport, setPgnImport] = useState("");
-  const [playedMoves, setPlayedMoves] = useState<PlayedMoveItem[]>([]);
+  const [treeMoves, setTreeMoves] = useState<PlayedMoveItem[]>([]);
+  const [pathIds, setPathIds] = useState<string[]>([]);
+  const treeById = useMemo(() => new Map(treeMoves.map(move => [move.moveId, move])), [treeMoves]);
+  const playedMoves = useMemo(() => pathIds.flatMap(id => {
+    const move = treeById.get(id);
+    return move ? [move] : [];
+  }), [pathIds, treeById]);
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number>(-1);
   const [positionRevision, setPositionRevision] = useState(0);
+  const moveSequence = useRef(0);
   const selectedMoveIndexRef = useRef(selectedMoveIndex);
   selectedMoveIndexRef.current = selectedMoveIndex;
 
@@ -100,7 +108,6 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     setUseLlm,
   } = useEngineSettings(true);
 
-  const [explanationStates, setExplanationStates] = useState<Record<number, PlayedMoveItem["explanationState"]>>({});
   const explanationRequestRef = useRef(0);
   const classificationRequestRef = useRef(0);
   const classificationQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -175,7 +182,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     const engine = classificationEngineRef.current;
 
     // Mark as analyzing immediately when engine work begins
-    setPlayedMoves((prev) => prev.map((item) =>
+    setTreeMoves((prev) => prev.map((item) =>
       item.moveId === move.moveId
         ? { ...item, classificationStatus: "analyzing" }
         : item
@@ -210,7 +217,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       const result = await analyzeEvidenceMove(evidence, "intermediate", false);
       if (requestId !== classificationRequestRef.current) return;
 
-      setPlayedMoves((prev) => prev.map((item) =>
+      setTreeMoves((prev) => prev.map((item) =>
         item.moveId === move.moveId
           ? {
               ...item,
@@ -234,7 +241,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       ));
     } catch {
       if (requestId !== classificationRequestRef.current) return;
-      setPlayedMoves((prev) => prev.map((item) =>
+      setTreeMoves((prev) => prev.map((item) =>
         item.moveId === move.moveId
           ? { ...item, classificationStatus: "failed" }
           : item
@@ -272,7 +279,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
           const evalAfter = 0;
 
           const moveObj: PlayedMoveItem = {
-            moveId: `${positionRevision}-${moveUci}-${Date.now()}`,
+            moveId: `move-${++moveSequence.current}`,
+            parentId: playedMoves[selectedMoveIndexRef.current]?.moveId ?? null,
             move_san: move.san,
             move_uci: moveUci,
             classification: "",
@@ -297,22 +305,29 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             beforeEvalEvidence: linesToEvidence(lines, depth),
           };
 
-          // Slice forward history if player made a move from a previous move
           const selectedIndex = selectedMoveIndexRef.current;
-          const baseHistory = selectedIndex >= 0 ? playedMoves.slice(0, selectedIndex + 1) : [];
+          const baseHistory = playedMoves.slice(0, selectedIndex + 1);
           const newIndex = baseHistory.length;
+          const existing = treeMoves.find(item => item.parentId === moveObj.parentId && item.move_uci === moveUci);
+          const nextMove = existing || moveObj;
+          const nextIds = [...baseHistory.map(item => item.moveId), nextMove.moveId];
+          // Keep existing descendants available when replaying an existing branch.
+          let child = treeMoves.find(item => item.parentId === nextMove.moveId);
+          while (child) {
+            nextIds.push(child.moveId);
+            child = treeMoves.find(item => item.parentId === child!.moveId);
+          }
+          setPathIds(nextIds);
           selectedMoveIndexRef.current = newIndex;
           setSelectedMoveIndex(newIndex);
-          setPlayedMoves((prev) => {
-            const baseHistory = selectedIndex >= 0 ? prev.slice(0, selectedIndex + 1) : [];
-            const newIndex = baseHistory.length;
-            return [...baseHistory, moveObj];
-          });
-          const requestId = classificationRequestRef.current;
-          const historyUci = baseHistory.map(m => m.move_uci);
-          classificationQueueRef.current = classificationQueueRef.current.then(() =>
-            classifyManualMove(moveObj, newIndex, requestId, historyUci)
-          );
+          if (!existing) {
+            setTreeMoves(prev => [...prev, moveObj]);
+            const requestId = classificationRequestRef.current;
+            const historyUci = baseHistory.map(m => m.move_uci);
+            classificationQueueRef.current = classificationQueueRef.current.then(() =>
+              classifyManualMove(moveObj, newIndex, requestId, historyUci)
+            );
+          }
 
           return true;
         }
@@ -321,7 +336,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       }
       return false;
     },
-    [activeMove, initialFenParam, lines, depth, playedMoves, selectedMoveIndex, classifyManualMove, positionRevision]
+    [lines, depth, playedMoves, treeMoves, classifyManualMove, positionRevision]
   );
 
   const handleReset = () => {
@@ -329,21 +344,24 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     classificationEngineRef.current?.stop();
     activeFenRef.current = initialFenParam || START_FEN;
     setPositionRevision((revision) => revision + 1);
-    setPlayedMoves([]);
+    setTreeMoves([]);
+    setPathIds([]);
+    explanationRequestRef.current++;
     selectedMoveIndexRef.current = -1;
     setSelectedMoveIndex(-1);
   };
 
   const handleTakeBack = useCallback(() => {
     if (playedMoves.length === 0) return;
-    const targetIdx = selectedMoveIndex >= 0 ? selectedMoveIndex : playedMoves.length - 1;
+    if (selectedMoveIndex < 0) return;
+    const targetIdx = selectedMoveIndex;
     const nextMoves = playedMoves.slice(0, targetIdx);
     const nextFen = nextMoves.length > 0
       ? nextMoves[nextMoves.length - 1].afterFen
       : (initialFenParam || START_FEN);
     activeFenRef.current = nextFen;
     setPositionRevision((revision) => revision + 1);
-    setPlayedMoves(nextMoves);
+    // Taking back a move keeps its variation available in the tree.
     selectedMoveIndexRef.current = nextMoves.length - 1;
     setSelectedMoveIndex(nextMoves.length - 1);
   }, [playedMoves, selectedMoveIndex, initialFenParam]);
@@ -361,6 +379,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
         playMoveSound(isCap, isChk, isChkMate, isCastle);
         activeFenRef.current = m.afterFen;
         setPositionRevision((revision) => revision + 1);
+        selectedMoveIndexRef.current = idx;
         setSelectedMoveIndex(idx);
       }
     },
@@ -373,6 +392,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     } else if (selectedMoveIndex === 0) {
       activeFenRef.current = initialFenParam || START_FEN;
       setPositionRevision((revision) => revision + 1);
+      selectedMoveIndexRef.current = -1;
       setSelectedMoveIndex(-1);
     }
   }, [selectedMoveIndex, handleSelectMove, initialFenParam]);
@@ -386,8 +406,30 @@ function AnalyseInteractiveContent(): React.JSX.Element {
   const handleFirst = useCallback(() => {
     activeFenRef.current = initialFenParam || START_FEN;
     setPositionRevision((revision) => revision + 1);
+    selectedMoveIndexRef.current = -1;
     setSelectedMoveIndex(-1);
   }, [initialFenParam]);
+
+  const selectTreeMove = useCallback((id: string | null) => {
+    const ids: string[] = [];
+    let cursor = id ? treeById.get(id) : undefined;
+    while (cursor) {
+      ids.unshift(cursor.moveId);
+      cursor = cursor.parentId ? treeById.get(cursor.parentId) : undefined;
+    }
+    const index = ids.length - 1;
+    let child = treeMoves.find(move => move.parentId === id);
+    while (child) {
+      ids.push(child.moveId);
+      child = treeMoves.find(move => move.parentId === child!.moveId);
+    }
+    setPathIds(ids);
+    const target = id ? treeById.get(id) : undefined;
+    activeFenRef.current = target?.afterFen || initialFenParam || START_FEN;
+    selectedMoveIndexRef.current = index;
+    setSelectedMoveIndex(index);
+    setPositionRevision(revision => revision + 1);
+  }, [treeById, treeMoves, initialFenParam]);
 
   const handleLast = useCallback(() => {
     if (playedMoves.length > 0) {
@@ -491,18 +533,16 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     if (!activeMove || activeMove.classificationStatus !== "completed" || !activeMove.finalEvidence) return;
     const state = activeMove.explanationState;
     if (state === "loading" || state === "completed") return;
-    const moveIndex = selectedMoveIndex;
     const moveId = activeMove.moveId;
-    const requestId = ++explanationRequestRef.current;
-    setExplanationStates((prev) => ({ ...prev, [moveIndex]: "loading" }));
-    setPlayedMoves((prev) => prev.map((item) =>
+    const requestId = explanationRequestRef.current;
+    setTreeMoves((prev) => prev.map((item) =>
       item.moveId === moveId ? { ...item, explanationState: "loading" } : item
     ));
     try {
       const res = await explainEvidenceMove(activeMove.finalEvidence, "intermediate", undefined, "gemini", undefined, activeMove.classification);
       if (requestId !== explanationRequestRef.current) return;
       if (res && res.explanation) {
-        setPlayedMoves((prev) => {
+        setTreeMoves((prev) => {
           const next = [...prev];
           const idx = next.findIndex((item) => item.moveId === moveId);
           if (idx >= 0) {
@@ -516,18 +556,15 @@ function AnalyseInteractiveContent(): React.JSX.Element {
           }
           return next;
         });
-        setExplanationStates((prev) => ({ ...prev, [moveIndex]: "completed" }));
       } else {
-        setExplanationStates((prev) => ({ ...prev, [moveIndex]: "error" }));
-        setPlayedMoves((prev) => prev.map((item) =>
+        setTreeMoves((prev) => prev.map((item) =>
           item.moveId === moveId ? { ...item, explanationState: "error" } : item
         ));
       }
     } catch (err) {
       console.warn("Explain move failed:", err);
       if (requestId !== explanationRequestRef.current) return;
-      setExplanationStates((prev) => ({ ...prev, [moveIndex]: "error" }));
-      setPlayedMoves((prev) => prev.map((item) =>
+      setTreeMoves((prev) => prev.map((item) =>
         item.moveId === moveId ? { ...item, explanationState: "error" } : item
       ));
     }
@@ -713,22 +750,18 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             <ExplanationPanel
               analysis={activeMove?.classificationStatus === "completed" ? activeAnalysis : null}
               onExplain={activeMove?.classificationStatus === "completed" ? handleExplain : undefined}
-              explainState={
-                selectedMoveIndex >= 0
-                  ? explanationStates[selectedMoveIndex] || activeMove?.explanationState
-                  : undefined
-              }
+              explainState={activeMove?.explanationState}
               emptyText={activeMove ? (activeMove.classificationStatus === "failed" ? "Move analysis failed" : "Analyzing move…") : "Explore moves freely on the board"}
               fen={activeFen}
               liveMate={lines[0]?.mate}
             />
           </div>
 
-          <div className="order-3 hidden lg:block w-full">
-            <MoveList
-              moves={playedMoves}
-              selectedMoveIndex={selectedMoveIndex}
-              onSelectMove={handleSelectMove}
+          <div className="order-3 w-full">
+            <MoveTree
+              nodes={treeMoves.map(move => ({ id: move.moveId, parentId: move.parentId, san: move.move_san, beforeFen: move.beforeFen, classification: move.classification, status: move.classificationStatus }))}
+              activeId={activeMove?.moveId || null}
+              onSelect={selectTreeMove}
             />
           </div>
         </>}
