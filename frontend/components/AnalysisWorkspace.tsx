@@ -47,7 +47,7 @@ export function AnalysisPlayerRow({ color, player }: { color: "white" | "black";
   );
 }
 
-export function AnalysisWorkspace({ board, tools, opening }: {
+export function AnalysisWorkspace({ board, tools }: {
   board: ReactNode;
   tools: ReactNode;
   opening?: { name?: string; eco?: string };
@@ -64,12 +64,6 @@ export function AnalysisWorkspace({ board, tools, opening }: {
         </button>
       )}
       <section className="analysis-board-column">
-        {opening?.name && (
-          <div className="w-full max-w-[540px] flex items-baseline gap-2 rounded-lg border border-[#363430] bg-[#262522] px-3 py-2 text-sm">
-            {opening.eco && <span className="shrink-0 font-mono text-xs font-bold text-[#a5ce76]">{opening.eco}</span>}
-            <span className="min-w-0 font-medium text-[#e0deda]">{opening.name}</span>
-          </div>
-        )}
         {board}
       </section>
       <section className="analysis-tools-column">{tools}</section>

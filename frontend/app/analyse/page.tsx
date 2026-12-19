@@ -723,7 +723,12 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             />
           </div>
 
-          <div className="order-3 w-full">
+          <div className="order-3 w-full flex flex-col gap-2">
+            {opening?.name && (
+              <div className="w-full rounded-lg border border-[#363430] bg-[#262522] px-3 py-2 text-sm font-medium text-[#e0deda]">
+                {opening.name}
+              </div>
+            )}
             <MoveTree
               nodes={treeMoves.map(move => ({ id: move.moveId, parentId: move.parentId, san: move.move_san, beforeFen: move.beforeFen, classification: move.classification, status: move.classificationStatus }))}
               activeId={activeMove?.moveId || null}

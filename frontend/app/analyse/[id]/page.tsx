@@ -435,7 +435,12 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />
           </div>
 
-          <div className="order-3 w-full">
+          <div className="order-3 w-full flex flex-col gap-2">
+            {opening?.name && (
+              <div className="w-full rounded-lg border border-[#363430] bg-[#262522] px-3 py-2 text-sm font-medium text-[#e0deda]">
+                {opening.name}
+              </div>
+            )}
             <MoveTree nodes={treeNodes} activeId={selectedTreeId} onSelect={selectTreeNode} />
           </div>
         </>}
