@@ -9,6 +9,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
@@ -344,6 +345,58 @@ class ChessComService:
         games.sort(key=lambda g: g.end_time or 0, reverse=True)
         limited_games = games if limit is None else games[:max(1, limit)]
         return profile, limited_games, len(raw_games), requested_year, requested_month, cache_hit
+
+    def year_games(
+        self,
+        username: str,
+        year: int,
+        force_refresh: bool = False,
+    ) -> Tuple[ChessComProfileSchema, List[ChessComGameSchema], int, bool]:
+        if year < 2005 or year > datetime.now(timezone.utc).year + 1:
+            raise ChessComError("Invalid archive year.", 400)
+
+        normalized = self.normalize_username(username)
+        profile = self.validate_profile(normalized, force_refresh=force_refresh)
+        archives = self._get_archives(normalized, force_refresh=force_refresh)
+
+        months: List[int] = []
+        year_suffix = re.compile(rf"/games/{year}/(\d{{2}})$")
+        for url in archives:
+            match = year_suffix.search(url)
+            if match:
+                month_num = int(match.group(1))
+                if 1 <= month_num <= 12 and month_num not in months:
+                    months.append(month_num)
+        months.sort()
+
+        if not months:
+            return profile, [], 0, True
+
+        def fetch_month(m: int) -> Tuple[List[Dict], bool]:
+            return self._monthly_archive(normalized, year, m, force_refresh=force_refresh)
+
+        if len(months) == 1:
+            month_results = [fetch_month(months[0])]
+        else:
+            with ThreadPoolExecutor(max_workers=min(4, len(months))) as executor:
+                month_results = list(executor.map(fetch_month, months))
+
+        games: List[ChessComGameSchema] = []
+        seen: set[str] = set()
+        total_raw = 0
+        all_cached = True
+        for raw_games, cache_hit in month_results:
+            total_raw += len(raw_games)
+            all_cached = all_cached and cache_hit
+            for raw in raw_games:
+                game = self._normalize_game(raw, normalized)
+                if game.uuid in seen:
+                    continue
+                seen.add(game.uuid)
+                games.append(game.model_copy(update={"pgn": None, "fen": None}))
+
+        games.sort(key=lambda g: g.end_time or 0, reverse=True)
+        return profile, games, total_raw, all_cached
 
     def get_game(self, uuid: str) -> Optional[ChessComGameSchema]:
         return self.game_cache.get(uuid)

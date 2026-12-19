@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useChessCom } from "@/lib/ChessComContext";
-import { getChessComPlayerStats, type ChessComPlayerStats, type ChessTimeClass, type ChessComGame } from "@/lib/api";
+import {
+  getChessComPlayerStats,
+  getChessComYearGames,
+  type ChessComPlayerStats,
+  type ChessTimeClass,
+  type ChessComGame,
+} from "@/lib/api";
 
 const MODES: ChessTimeClass[] = ["bullet", "blitz", "rapid", "daily"];
 const PANEL = "rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-6";
@@ -52,8 +58,8 @@ function OutcomeBar({ record }: { record: RecordStats }) {
   );
 }
 
-function RatingChart({ points }: { points: RatingPoint[] }) {
-  if (!points.length) return <div className="grid min-h-36 place-items-center text-sm text-[#aaa] text-center">No rated games for this time control in the selected month.</div>;
+function RatingChart({ points, periodLabel = "month" }: { points: RatingPoint[]; periodLabel?: "month" | "year" }) {
+  if (!points.length) return <div className="grid min-h-36 place-items-center text-sm text-[#aaa] text-center">No rated games for this time control in the selected {periodLabel}.</div>;
   const ratings = points.map(point => point.rating);
   const minimum = Math.floor((Math.min(...ratings) - 10) / 25) * 25;
   const maximum = Math.ceil((Math.max(...ratings) + 10) / 25) * 25;
@@ -64,6 +70,10 @@ function RatingChart({ points }: { points: RatingPoint[] }) {
   const coordinates = points.map(point => `${x(point.date)},${y(point.rating)}`).join(" ");
   const dateLabel = (date: number) => new Date(date * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const last = points[points.length - 1];
+  const step = points.length > 120 ? Math.ceil(points.length / 80) : 1;
+  const markerPoints = step === 1
+    ? points
+    : points.filter((_, index) => index === 0 || index === points.length - 1 || index % step === 0);
   return (
     <svg viewBox="0 0 552 184" className="w-full overflow-visible" role="img" aria-label={`Rating history from ${points[0].rating} to ${last.rating}, ${points.length} rated games`}>
       {[maximum, Math.round((minimum + maximum) / 2), minimum].map(rating => (
@@ -76,8 +86,8 @@ function RatingChart({ points }: { points: RatingPoint[] }) {
         <polygon points={`${x(start)},152 ${coordinates} ${x(end)},152`} fill="#81b64c" opacity=".10" />
         <polyline points={coordinates} fill="none" stroke="#a5ce76" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       </>}
-      {points.map((point, index) => (
-        <circle key={index} cx={x(point.date)} cy={y(point.rating)} r={points.length > 100 ? 1.5 : 3} fill="#a5ce76">
+      {markerPoints.map((point, index) => (
+        <circle key={index} cx={x(point.date)} cy={y(point.rating)} r={points.length > 100 ? 1.75 : 3} fill="#a5ce76">
           <title>{dateLabel(point.date)} · {point.rating}</title>
         </circle>
       ))}
@@ -90,9 +100,30 @@ function RatingChart({ points }: { points: RatingPoint[] }) {
 export default function ProfileStatistics({ username }: { username: string }) {
   const { profile, games, selectedYear, selectedMonth, sync, isSyncing } = useChessCom();
   const [mode, setMode] = useState<ChessTimeClass>("rapid");
+  const [timeframe, setTimeframe] = useState<"monthly" | "yearly">("monthly");
   const [stats, setStats] = useState<ChessComPlayerStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
+  const year = selectedYear ?? currentYear;
+  const month = selectedMonth ?? now.getUTCMonth() + 1;
+  const monthValue = `${year}-${String(month).padStart(2, "0")}`;
+
+  const [chartYear, setChartYear] = useState<number>(year);
+  const [yearlyGames, setYearlyGames] = useState<Record<number, ChessComGame[]>>({});
+  const [yearlyLoading, setYearlyLoading] = useState(false);
+  const [yearlyError, setYearlyError] = useState<string | null>(null);
+  const [yearlyAttempt, setYearlyAttempt] = useState(0);
+
+  const joinedYear = profile?.joined ? new Date(profile.joined * 1000).getUTCFullYear() : 2005;
+  const availableYears = useMemo(() => {
+    const startYear = Math.min(joinedYear, currentYear);
+    const list: number[] = [];
+    for (let y = currentYear; y >= startYear; y--) list.push(y);
+    return list;
+  }, [joinedYear, currentYear]);
 
   useEffect(() => {
     if (isSyncing) return;
@@ -108,14 +139,38 @@ export default function ProfileStatistics({ username }: { username: string }) {
     return () => { cancelled = true; };
   }, [username, attempt, isSyncing]);
 
-  const now = new Date();
-  const year = selectedYear ?? now.getUTCFullYear();
-  const month = selectedMonth ?? now.getUTCMonth() + 1;
-  const monthValue = `${year}-${String(month).padStart(2, "0")}`;
-  const standardGames = useMemo(() => games.filter(game => game.rated && game.player_result !== "unknown" &&
-    (!game.rules || game.rules === "chess") && game.time_class && MODES.includes(game.time_class as ChessTimeClass)), [games]);
+  useEffect(() => {
+    if (timeframe !== "yearly") return;
+    if (yearlyGames[chartYear]) {
+      setYearlyError(null);
+      setYearlyLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setYearlyLoading(true);
+    setYearlyError(null);
+    getChessComYearGames(username, chartYear)
+      .then(data => {
+        if (!cancelled) {
+          setYearlyGames(prev => ({ ...prev, [chartYear]: data.games }));
+        }
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setYearlyError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setYearlyLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [timeframe, chartYear, username, yearlyGames, yearlyAttempt]);
+
+  const activeGames = timeframe === "monthly" ? games : (yearlyGames[chartYear] ?? []);
+  const chartLoading = timeframe === "monthly" ? isSyncing : yearlyLoading;
+
+  const standardGames = useMemo(() => activeGames.filter(game => game.rated && game.player_result !== "unknown" &&
+    (!game.rules || game.rules === "chess") && game.time_class && MODES.includes(game.time_class as ChessTimeClass)), [activeGames]);
   const selectedGames = useMemo(() => standardGames.filter(game => game.time_class === mode), [standardGames, mode]);
-  const monthlyRecord = countResults(selectedGames);
+  const periodRecord = countResults(selectedGames);
   const lifetimeRecord = stats?.[mode]?.record;
   const points = useMemo(() => selectedGames.flatMap(game => {
     const color = game.player_color;
@@ -168,23 +223,75 @@ export default function ProfileStatistics({ username }: { username: string }) {
         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
             <h3 className="font-bold capitalize text-white">{mode} rating history</h3>
-            <p className="text-xs mt-1 text-[#aaa]">Ratings from each rated game in this month</p>
+            <p className="text-xs mt-1 text-[#aaa]">
+              {timeframe === "monthly"
+                ? "Ratings from each rated game in this month"
+                : `Ratings from each rated game in ${chartYear}`}
+            </p>
           </div>
-          <input type="month" aria-label="Rating history month" value={monthValue} disabled={isSyncing}
-            min={profile?.joined ? new Date(profile.joined * 1000).toISOString().slice(0, 7) : "2005-01"}
-            max={now.toISOString().slice(0, 7)}
-            onChange={event => {
-              const [y, m] = event.target.value.split("-").map(Number);
-              if (y && m) void sync(y, m);
-            }}
-            className="rounded-lg border border-[#484541] bg-[#1b1a17] px-3 py-2 text-sm text-white [color-scheme:dark]" />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-[#484541] bg-[#1b1a17] p-0.5" role="group" aria-label="Rating history timeframe">
+              {(["monthly", "yearly"] as const).map(option => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={timeframe === option}
+                  onClick={() => setTimeframe(option)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-colors ${
+                    timeframe === option
+                      ? "bg-[#34492a] text-[#a5ce76]"
+                      : "text-[#b9b6af] hover:text-white"
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            {timeframe === "monthly" ? (
+              <input type="month" aria-label="Rating history month" value={monthValue} disabled={isSyncing}
+                min={profile?.joined ? new Date(profile.joined * 1000).toISOString().slice(0, 7) : "2005-01"}
+                max={now.toISOString().slice(0, 7)}
+                onChange={event => {
+                  const [y, m] = event.target.value.split("-").map(Number);
+                  if (y && m) void sync(y, m);
+                }}
+                className="rounded-lg border border-[#484541] bg-[#1b1a17] px-3 py-2 text-sm text-white [color-scheme:dark]" />
+            ) : (
+              <select
+                aria-label="Rating history year"
+                value={chartYear}
+                disabled={yearlyLoading}
+                onChange={event => setChartYear(Number(event.target.value))}
+                className="rounded-lg border border-[#484541] bg-[#1b1a17] px-3 py-2 text-sm text-white [color-scheme:dark]"
+              >
+                {availableYears.map(y => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2 mb-3">
-          <div><p className="text-xs text-[#aaa]">Last rating this month</p><p className="font-bold text-xl text-white">{points.at(-1)?.rating ?? "—"}</p></div>
+          <div><p className="text-xs text-[#aaa]">{timeframe === "monthly" ? "Last rating this month" : `Last rating in ${chartYear}`}</p><p className="font-bold text-xl text-white">{points.at(-1)?.rating ?? "—"}</p></div>
           <div><p className="text-xs text-[#aaa]">Change across games</p><p className={`font-bold text-xl ${change !== null && change < 0 ? "text-[#e07871]" : "text-[#a5ce76]"}`}>{change === null ? "—" : change > 0 ? `+${change}` : change}</p></div>
           <div><p className="text-xs text-[#aaa]">Lifetime peak</p><p className="font-bold text-xl text-white">{stats?.[mode]?.best?.rating ?? "—"}</p></div>
         </div>
-        {isSyncing ? <div className="min-h-36 grid place-items-center text-sm text-[#aaa]" role="status">Loading games…</div> : <RatingChart points={points} />}
+        {chartLoading ? (
+          <div className="min-h-36 grid place-items-center text-sm text-[#aaa]" role="status">
+            {timeframe === "monthly" ? "Loading games…" : `Loading ${chartYear} games…`}
+          </div>
+        ) : timeframe === "yearly" && yearlyError ? (
+          <div className="min-h-36 grid place-items-center text-sm text-[#e0b9a5] text-center" role="status">
+            <div>
+              {yearlyError}{" "}
+              <button type="button" className="underline font-semibold" onClick={() => setYearlyAttempt(v => v + 1)}>
+                Retry
+              </button>
+            </div>
+          </div>
+        ) : (
+          <RatingChart points={points} periodLabel={timeframe === "monthly" ? "month" : "year"} />
+        )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className={PANEL}>
@@ -192,12 +299,12 @@ export default function ProfileStatistics({ username }: { username: string }) {
           {lifetimeRecord ? <><p className="text-2xl font-bold text-[#a5ce76] my-3">{winRate(lifetimeRecord)} <span className="text-xs text-[#aaa] font-normal">win rate</span></p><OutcomeBar record={lifetimeRecord} /></> : <p className="text-sm mt-3 text-[#aaa]">No lifetime record available.</p>}
         </div>
         <div className={PANEL}>
-          <h3 className="font-bold text-white capitalize">{mode} monthly record</h3>
-          <p className="text-2xl font-bold text-[#a5ce76] my-3">{winRate(monthlyRecord)} <span className="text-xs text-[#aaa] font-normal">win rate · {gameCount(monthlyRecord)} games</span></p>
-          <OutcomeBar record={monthlyRecord} />
+          <h3 className="font-bold text-white capitalize">{mode} {timeframe === "monthly" ? "monthly" : "yearly"} record</h3>
+          <p className="text-2xl font-bold text-[#a5ce76] my-3">{winRate(periodRecord)} <span className="text-xs text-[#aaa] font-normal">win rate · {gameCount(periodRecord)} games</span></p>
+          <OutcomeBar record={periodRecord} />
         </div>
       </div>
-      <div className={`${PANEL} grid grid-cols-3 gap-3`} aria-label="Monthly statistics by color and opponent rating">
+      <div className={`${PANEL} grid grid-cols-3 gap-3`} aria-label={`${timeframe === "monthly" ? "Monthly" : "Yearly"} statistics by color and opponent rating`}>
         <div><p className="text-xs text-[#aaa]">White win rate</p><p className="text-xl font-bold text-white mt-1">{winRate(countResults(selectedGames.filter(game => game.player_color === "white")))}</p></div>
         <div><p className="text-xs text-[#aaa]">Black win rate</p><p className="text-xl font-bold text-white mt-1">{winRate(countResults(selectedGames.filter(game => game.player_color === "black")))}</p></div>
         <div><p className="text-xs text-[#aaa]">Avg. opponent rating</p><p className="text-xl font-bold text-white mt-1">{opponents.length ? Math.round(opponents.reduce((sum, rating) => sum + rating, 0) / opponents.length) : "—"}</p></div>

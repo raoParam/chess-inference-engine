@@ -85,6 +85,28 @@ def get_recent_games(
         raise HTTPException(status_code=exc.status, detail=str(exc))
 
 
+@router.get("/games/{username}/year/{year}", response_model=ChessComGamesResponse)
+def get_year_games(username: str, year: int, force_refresh: bool = False):
+    try:
+        profile, games, archived_count, cache_hit = service.year_games(
+            username, year, force_refresh=force_refresh
+        )
+        stats = _statistics(games)
+        return ChessComGamesResponse(
+            username=profile.username,
+            profile=profile,
+            games=games,
+            synced_count=len(games),
+            archived_count=archived_count,
+            cache_hit=cache_hit,
+            year=year,
+            month=None,
+            stats=stats,
+        )
+    except ChessComError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+
+
 @router.post("/sync", response_model=ChessComGamesResponse)
 def sync_games(request: SyncRequest):
     try:

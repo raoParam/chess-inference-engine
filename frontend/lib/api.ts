@@ -254,6 +254,23 @@ export async function getChessComPlayerStats(username: string): Promise<ChessCom
   return res.json();
 }
 
+export async function getChessComYearGames(
+  username: string,
+  year: number,
+  forceRefresh = false
+): Promise<ChessComGamesResponse> {
+  const normalized = username.trim().toLowerCase();
+  const query = forceRefresh ? "?force_refresh=true" : "";
+  const res = await requestWithRetry(`/chesscom/games/${encodeURIComponent(normalized)}/year/${year}${query}`, {
+    method: "GET",
+  }, 1, 60000);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ detail: "Could not load yearly rating history." }));
+    throw new Error(data.detail || "Could not load yearly rating history.");
+  }
+  return res.json();
+}
+
 export async function getChessComGame(uuid: string): Promise<ChessComGame> {
   const res = await requestWithRetry(`/chesscom/game/${encodeURIComponent(uuid)}`, {
     method: "GET",

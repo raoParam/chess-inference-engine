@@ -136,6 +136,16 @@ body {
   right: max(8px, env(safe-area-inset-right));
   z-index: 50;
 }
+@media (min-width: 1024px) {
+  .analysis-board-column {
+    position: sticky;
+    top: 16px;
+  }
+  .analysis-board-column > div,
+  .analysis-board-column > button {
+    max-width: min(540px, calc(100dvh - 330px));
+  }
+}
 @media (max-width: 1023px) {
   .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 540px; margin-inline: auto; gap: 14px; }
   .analysis-focus .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
