@@ -2,7 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import ChessBoard from "@/components/ChessBoard";
+import { AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
 import MoveList from "@/components/MoveList";
 import MoveStrip from "@/components/MoveStrip";
 import ExplanationPanel from "@/components/ExplanationPanel";
@@ -10,7 +12,8 @@ import EvalBar from "@/components/EvalBar";
 import SettingsSheet from "@/components/SettingsSheet";
 import AnalysisLines from "@/components/AnalysisLines";
 import NavigationShell from "@/components/NavigationShell";
-import { GameAnalysisResponse, type MoveAnalysis } from "@/lib/api";
+import { GameAnalysisResponse, getChessComGame, type MoveAnalysis } from "@/lib/api";
+import { readAnalysisPlayers } from "@/lib/analysisPlayers";
 import { parsePgn } from "@/lib/engine/gameAnalysis";
 import { useGameAnalysis } from "@/lib/useGameAnalysis";
 import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
@@ -23,105 +26,56 @@ import { useChessComGameAnalysis } from "@/lib/useChessComGameAnalysis";
 import AnalysisProgressModal from "@/components/AnalysisProgressModal";
 import { useMoveExplanation } from "@/lib/useMoveExplanation";
 
-const DEFAULT_SAMPLE_ANALYSIS: GameAnalysisResponse = {
-  game_id: "sample-game",
-  moves: [
-    {
-      move_san: "e4",
-      move_uci: "e2e4",
-      classification: "BOOK",
-      eval_before: 0.2,
-      eval_after: 0.3,
-      eval_delta: 0.1,
-      best_move: "e4",
-      best_move_explanation: "Claims central space and opens bishop and queen diagonals.",
-      continuation: ["e4", "e5", "Nf3"],
-      position_delta: {
-        move_uci: "e2e4",
-        move_san: "e4",
-        color: "white",
-        piece_moved: "pawn",
-        from_square: "e2",
-        to_square: "e4",
-        new_attackers_on_moved_piece: [],
-        removed_attackers_on_moved_piece: [],
-        new_pieces_attacked_by_move: ["d5", "f5"],
-        removed_pieces_attacked_by_move: [],
-        pieces_losing_defenders: [],
-        pieces_gaining_defenders: [],
-        opened_files: [],
-        closed_files: [],
-        opened_diagonals: ["f1-a6", "d1-h5"],
-        closed_diagonals: [],
-        mobility_delta: 5,
-        king_safety_delta: 0,
-        material_delta: 0,
-        pins_created: [],
-        forks_created: [],
-        discoveries_created: [],
-        checks_available: false,
-        moved_piece_attacked: false,
-        moved_piece_defender_count_after: 1,
-        piece_moved_value: 1,
-        new_isolated_pawns: [],
-        new_doubled_pawns: [],
-        new_passed_pawns: [],
-        castling_rights_changed: false,
-        is_check: false,
-        is_castling: false,
-        is_en_passant: false,
-        is_promotion: false,
-      },
-      concepts_matched: [
-        {
-          concept_id: "develops_piece",
-          confidence: "high",
-          evidence: ["mobility_delta > 0"],
-          disqualifiers_present: [],
-        },
-      ],
-      reasoning_chain: [
-        "Pawn moved from e2 to e4",
-        "Evaluation: +0.2 → +0.3 (+0.1 pawns)",
-        "Classification: BOOK",
-      ],
-      explanation: "Good opening pawn push claiming central space and liberating the king's bishop.",
-      lesson: "Control the center early in the opening.",
-      explanation_source: "template",
-    },
-  ],
-  summary: {
-    total_blunders: 0,
-    total_mistakes: 0,
-    total_inaccuracies: 0,
-    key_moments: [],
-    recurring_weaknesses: [],
-  },
+const EMPTY_ANALYSIS: GameAnalysisResponse = {
+  game_id: "",
+  moves: [],
+  summary: { total_blunders: 0, total_mistakes: 0, total_inaccuracies: 0, key_moments: [], recurring_weaknesses: [] },
 };
 
 export default function AnalyseGameReviewPage(): React.JSX.Element {
+  const { id } = useParams<{ id: string }>();
   const [loaded, setLoaded] = useState<{ initial: GameAnalysisResponse; meta: any } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    let initial = DEFAULT_SAMPLE_ANALYSIS;
-    let meta: any = null;
-    try {
-      const s = sessionStorage.getItem("current_game_analysis");
-      if (s) {
-        const p = JSON.parse(s);
-        if (p?.moves?.length) initial = p;
+    let cancelled = false;
+    async function load() {
+      setLoaded(null);
+      setLoadError(null);
+      try {
+        const stored = JSON.parse(sessionStorage.getItem("analysis_meta") || "null");
+        const matches = stored?.gameId === id || stored?.chessComGameUuid === id ||
+          (id.startsWith("pgn-") && stored?.pgn && !stored?.gameId && !stored?.chessComGameUuid);
+        let meta = matches ? stored : null;
+        let initial = EMPTY_ANALYSIS;
+        if (!meta && !id.startsWith("pgn-")) {
+          const game = await getChessComGame(id);
+          if (!game.pgn) throw new Error("Game moves are unavailable.");
+          meta = { pgn: game.pgn, gameId: id, chessComGameUuid: id, isFast: true, white: game.white, black: game.black, endTime: game.end_time };
+        }
+        if (!meta?.pgn) throw new Error("Open a game from your library or import a PGN.");
+        if (matches && !meta.isFast && !meta.chessComGameUuid) {
+          const saved = JSON.parse(sessionStorage.getItem("current_game_analysis") || "null");
+          if (saved?.moves?.length) initial = saved;
+          else meta = { ...meta, isFast: true };
+        }
+        if (cancelled) return;
+        setLoaded({ initial, meta });
+      } catch (error) {
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : "Could not load the game.");
       }
-      const m = sessionStorage.getItem("analysis_meta");
-      if (m) meta = JSON.parse(m);
-    } catch {}
-    setLoaded({ initial, meta });
-  }, []);
-
-  if (!loaded) return <div className="min-h-screen bg-[#161512]" />;
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [id]);
 
   return (
     <NavigationShell>
-      <GameReview initial={loaded.initial} meta={loaded.meta} />
+      {loaded ? <GameReview key={id} initial={loaded.initial} meta={loaded.meta} /> :
+        <div className="mx-auto max-w-lg p-8 text-center text-sm text-[#bcbcbc]" role="status">
+          {loadError || "Loading game…"}
+          {loadError && <Link href="/" className="block mt-4 font-semibold text-[#a5ce76]">Back to game library</Link>}
+        </div>}
     </NavigationShell>
   );
 }
@@ -255,6 +209,10 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     } catch {}
   }, [status, waitingForClassification, initial.game_id, moves, summary, meta]);
 
+  const playerData = useMemo(() => readAnalysisPlayers(meta || {}), [meta]);
+  const clocks: { white?: string; black?: string } = exploreMode ? {} : playerData.clocks[selectedMoveIndex + 1] || {};
+  const whitePlayer = { ...playerData.white, clock: clocks.white };
+  const blackPlayer = { ...playerData.black, clock: clocks.black };
   const gameResult = computeGameResult(liveFen, exploreMode);
   const scanning = waitingForClassification && !classificationFailed || status === "streaming" || scan !== null;
 
@@ -297,7 +255,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         />
       )}
       {/* Top Header Bar */}
-      <header className="px-3 py-2 flex items-center justify-between border-b border-[#363430] bg-[#1b1a17] rounded-xl shadow-md">
+      <header className="analysis-header">
         <div className="flex items-center gap-2">
           <Link
             href="/"
@@ -320,7 +278,10 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           )}
         </div>
 
-        <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">Analysis</h1>
+        <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">
+          Analysis
+          {playerData.timestamp && <span className="block text-xs font-normal text-[#aaa] tracking-normal">{playerData.timestamp}</span>}
+        </h1>
 
         <div className="flex items-center gap-1">
           {chessComGameUuid && (
@@ -355,10 +316,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         </div>
       </header>
 
-      {/* Unified Responsive Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start flex-1 min-h-0 w-full max-w-[540px] lg:max-w-none mx-auto">
-        {/* Left Column on Desktop / Bottom Block on Mobile: EvalBar + Chessboard + MoveStrip */}
-        <section className="order-1 col-span-1 lg:col-span-7 xl:col-span-8 flex flex-col items-center gap-2 w-full">
+      <AnalysisWorkspace
+        board={<>
           <div className="w-full max-w-[540px]">
             <EvalBar
               orientation="horizontal"
@@ -374,6 +333,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />
           </div>
 
+          <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} player={boardOrientation === "white" ? blackPlayer : whitePlayer} />
           <div className="w-full max-w-[540px]">
             <ChessBoard
               id="review-board"
@@ -395,8 +355,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />
           </div>
 
-          {/* MoveStrip for mobile viewports */}
-          <div className="w-full max-w-[540px] h-11 lg:hidden">
+          <AnalysisPlayerRow color={boardOrientation} player={boardOrientation === "white" ? whitePlayer : blackPlayer} />
+          {/* Move navigation */}
+          <div className="w-full max-w-[540px] h-11">
             <MoveStrip
               moves={moves}
               selectedMoveIndex={selectedMoveIndex}
@@ -407,11 +368,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               canNext={selectedMoveIndex < moves.length - 1}
             />
           </div>
-        </section>
-
-        {/* Right Column on Desktop / Top Block on Mobile: AnalysisLines + ExplanationPanel + MoveList */}
-        <section className="order-2 col-span-1 lg:col-span-5 xl:col-span-4 flex flex-col gap-3 w-full">
-          <div className="order-1 lg:order-2 w-full">
+        </>}
+        tools={<>
+          <div className="order-2 w-full">
             <AnalysisLines
               fen={liveFen}
               lines={liveLines}
@@ -422,7 +381,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />
           </div>
 
-          <div className="order-2 lg:order-1 w-full">
+          <div className="order-1 w-full">
             <ExplanationPanel
               analysis={displayedAnalysis}
               onExplain={
@@ -455,8 +414,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
               onSelectMove={handleSelectMove}
             />
           </div>
-        </section>
-      </div>
+        </>}
+      />
 
       <SettingsSheet
         open={showSettings}

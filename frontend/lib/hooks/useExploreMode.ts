@@ -6,7 +6,7 @@ import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, normalizeMoveAn
 import { getSharedEngine } from "../engine/shared";
 import { playMoveSound } from "../audio";
 import type { MoveEvidence } from "../types/evidence";
-import { analyzePosition, toPositionEvalEvidence } from "../engine/gameAnalysis";
+import { analyzePlayedPosition, analyzePosition, toPositionEvalEvidence } from "../engine/gameAnalysis";
 
 interface UseExploreModeOptions {
   boardPosition: string;
@@ -97,7 +97,7 @@ export function useExploreMode({ boardPosition, apiKey, userProvider }: UseExplo
         engine.stop();
 
         const run = async (ms: number, stage: 1 | 2) => {
-          const before = await analyzePosition(engine, currentFen, {
+          const before = await analyzePlayedPosition(engine, currentFen, move.from + move.to + (move.promotion || ""), stage, {
             movetimeMs: ms,
             multipv: 3,
             isStale: () => id !== exploreReqRef.current,

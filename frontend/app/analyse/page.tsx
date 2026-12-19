@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
+import { AnalysisWorkspace, AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
 import EvalBar from "@/components/EvalBar";
 import AnalysisLines from "@/components/AnalysisLines";
 import ExplanationPanel from "@/components/ExplanationPanel";
@@ -19,7 +20,7 @@ import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
 import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
 import type { EngineLine } from "@/lib/engine/stockfishEngine";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
-import { analyzePosition, toPositionEvalEvidence } from "@/lib/engine/gameAnalysis";
+import { analyzePlayedPosition, analyzePosition, toPositionEvalEvidence } from "@/lib/engine/gameAnalysis";
 import type { MoveEvidence, PositionEvalEvidence } from "@/lib/types/evidence";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -181,7 +182,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     ));
 
     try {
-      const before = await analyzePosition(engine, move.beforeFen, {
+      const before = await analyzePlayedPosition(engine, move.beforeFen, move.move_uci, 2, {
         movetimeMs: Math.max(1200, movetimeMs),
         multipv: Math.max(3, multipv),
         isStale: () => requestId !== classificationRequestRef.current,
@@ -535,7 +536,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 max-w-7xl mx-auto w-full gap-3">
       {/* Top Header */}
-      <header className="px-3 py-2 flex items-center justify-between border-b border-[#363430] bg-[#1b1a17] rounded-xl shadow-md">
+      <header className="analysis-header">
         <div className="flex items-center gap-2">
           <Link
             href="/"
@@ -626,6 +627,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
                   const id = `pgn-${Date.now()}`;
                   sessionStorage.setItem("analysis_meta", JSON.stringify({
                     pgn: pgnImport,
+                    gameId: id,
                     useLlm: true,
                     userProvider: "gemini",
                     isFast: true,
@@ -643,10 +645,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
         </div>
       )}
 
-      {/* Unified Responsive Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start flex-1 min-h-0 w-full max-w-[540px] lg:max-w-none mx-auto">
-        {/* Left Column on Desktop / Bottom Block on Mobile: EvalBar + Chessboard + MoveStrip */}
-        <section className="order-2 lg:order-1 col-span-1 lg:col-span-7 xl:col-span-8 flex flex-col items-center gap-2 w-full">
+      <AnalysisWorkspace
+        board={<>
           <div className="w-full max-w-[540px]">
             <EvalBar
               orientation="horizontal"
@@ -661,6 +661,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             />
           </div>
 
+          <AnalysisPlayerRow color={boardOrientation === "white" ? "black" : "white"} />
           <div className="w-full max-w-[540px]">
             <ChessBoard
               id="analysis-board"
@@ -682,8 +683,9 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             />
           </div>
 
-          {/* MoveStrip for mobile viewports */}
-          <div className="w-full max-w-[540px] h-11 lg:hidden">
+          <AnalysisPlayerRow color={boardOrientation} />
+          {/* Move navigation */}
+          <div className="w-full max-w-[540px] h-11">
             <MoveStrip
               moves={playedMoves}
               selectedMoveIndex={selectedMoveIndex}
@@ -694,11 +696,9 @@ function AnalyseInteractiveContent(): React.JSX.Element {
               canNext={selectedMoveIndex < playedMoves.length - 1}
             />
           </div>
-        </section>
-
-        {/* Right Column on Desktop / Top Block on Mobile: AnalysisLines + ExplanationPanel + MoveList */}
-        <section className="order-1 lg:order-2 col-span-1 lg:col-span-5 xl:col-span-4 flex flex-col gap-3 w-full">
-          <div className="order-1 lg:order-2 w-full">
+        </>}
+        tools={<>
+          <div className="order-2 w-full">
             <AnalysisLines
               fen={activeFen}
               lines={lines}
@@ -709,7 +709,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
             />
           </div>
 
-          <div className="order-2 lg:order-1 w-full">
+          <div className="order-1 w-full">
             <ExplanationPanel
               analysis={activeMove?.classificationStatus === "completed" ? activeAnalysis : null}
               onExplain={activeMove?.classificationStatus === "completed" ? handleExplain : undefined}
@@ -731,8 +731,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
               onSelectMove={handleSelectMove}
             />
           </div>
-        </section>
-      </div>
+        </>}
+      />
 
       <SettingsSheet
         open={showSettings}

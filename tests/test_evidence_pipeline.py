@@ -20,6 +20,7 @@ from backend.api.main import app
 from backend.api.routes.analyze import _EXPLAIN_CACHE, _EXPLAIN_RATE_LIMIT
 from backend.models import (
     AnalysisEvidenceSchema,
+    EngineCandidateLineSchema,
     ExplainEvidenceRequest,
     MoveAnalysisEvidenceRequest,
     MoveEvidenceSchema,
@@ -69,6 +70,18 @@ class TestEvidencePipeline(unittest.TestCase):
             stage=2,
             time_spent_ms=800,
         )
+
+    def test_explicit_played_line_is_used_for_classification(self):
+        evidence = self._sample_qh5_evidence()
+        evidence.eval_before.played_line = EngineCandidateLineSchema(
+            multipv=1, depth=15, score_cp=75, best_move_uci=evidence.uci, pv=[evidence.uci]
+        )
+        response = self.client.post("/analyze/evidence/move", json={
+            "schema_version": "1.0", "move_evidence": evidence.model_dump()
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["classification"], "EXCELLENT")
+        self.assertLess(response.json()["ep_loss"], 0.02)
 
     def test_post_analyze_evidence_game_success(self) -> None:
         """Tests POST /analyze/evidence/game processes complete game evidence without raw PGN."""

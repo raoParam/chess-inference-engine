@@ -139,7 +139,8 @@ export function useChessComGameAnalysis(
             percentage,
           });
         },
-        cancel
+        cancel,
+        parsed.ucis
       );
       latestEval = evals;
       if (controller.signal.aborted) return null;

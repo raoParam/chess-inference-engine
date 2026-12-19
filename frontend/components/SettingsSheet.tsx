@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import AppearanceSettings from "@/components/AppearanceSettings";
 
 interface SettingsSheetProps {
   open: boolean;
@@ -17,15 +18,18 @@ interface SettingsSheetProps {
 export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element | null {
   if (!p.open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 [padding-top:calc(1rem+env(safe-area-inset-top))] [padding-bottom:calc(1rem+env(safe-area-inset-bottom))]" onClick={p.onClose}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 [padding-top:calc(1rem+env(safe-area-inset-top))] [padding-bottom:calc(1rem+env(safe-area-inset-bottom))]" onClick={p.onClose}>
       <div
-        className="w-full max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto bg-[#262522] border border-[#363430] rounded-2xl p-4 [padding-bottom:calc(1rem+env(safe-area-inset-bottom))] flex flex-col gap-4"
+        role="dialog" aria-modal="true" aria-label="Analysis settings"
+        className="w-full max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto bg-[#181818] border border-[#363636] rounded-2xl p-4 [padding-bottom:calc(1rem+env(safe-area-inset-bottom))] flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-white">Settings</h2>
           <button onClick={p.onClose} aria-label="Close" className="p-1 text-[#a8a6a2] hover:text-white">✕</button>
         </div>
+        <AppearanceSettings />
+        <div className="border-t border-[#343434]" />
         <label className="flex items-center gap-2 text-sm text-[#c3c1be]">
           <input type="checkbox" checked={p.useLlm} onChange={(e) => p.onToggleLlm(e.target.checked)} className="accent-[#81b64c]" />
           AI explanations

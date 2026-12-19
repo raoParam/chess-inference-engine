@@ -5,6 +5,7 @@ import { Chessboard } from "react-chessboard";
 import { TouchBackend } from "react-dnd-touch-backend";
 import { Chess } from "chess.js";
 import { BOARD_PIECES } from "@/lib/pieces/ChessPieceSvg";
+import { BOARD_THEMES, useChessTheme } from "@/lib/ChessThemeContext";
 import { BOARD_THEME, CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 import { useBoardDimensions } from "./chessboard/useBoardDimensions";
 import { useSquareHighlights } from "./chessboard/useSquareHighlights";
@@ -51,8 +52,8 @@ export default function ChessBoard({
   lastMove,
   onPieceDrop,
   boardOrientation = "white",
-  customDarkSquareColor = BOARD_THEME.darkSquare,
-  customLightSquareColor = BOARD_THEME.lightSquare,
+  customDarkSquareColor,
+  customLightSquareColor,
   mode = "review",
   arrows,
   lastMoveColor,
@@ -64,6 +65,8 @@ export default function ChessBoard({
   analyzingSquare,
 }: ChessBoardProps): React.JSX.Element {
   const { wrapRef, boardWidth, reducedMotion } = useBoardDimensions();
+  const { boardTheme } = useChessTheme();
+  const theme = BOARD_THEMES[boardTheme];
 
   // Current chess.js instance representing the current board position
   const chess = useMemo(() => {
@@ -194,8 +197,8 @@ export default function ChessBoard({
           boardOrientation={boardOrientation}
           boardWidth={boardWidth}
           customSquareStyles={customSquareStyles}
-          customDarkSquareStyle={{ backgroundColor: customDarkSquareColor }}
-          customLightSquareStyle={{ backgroundColor: customLightSquareColor }}
+          customDarkSquareStyle={{ backgroundColor: customDarkSquareColor ?? theme.dark }}
+          customLightSquareStyle={{ backgroundColor: customLightSquareColor ?? theme.light }}
           animationDuration={reducedMotion ? 0 : 180}
           customArrows={(combinedArrows as any) ?? []}
           snapToCursor={false}

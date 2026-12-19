@@ -26,6 +26,7 @@ export interface PositionEvalEvidence {
   best_move_san?: string;
   pv: string[];
   alt_lines?: EngineCandidateLine[];
+  played_line?: EngineCandidateLine;
 }
 
 export interface MoveEvidence {

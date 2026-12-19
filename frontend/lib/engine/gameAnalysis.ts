@@ -9,6 +9,7 @@ import type {
 
 export interface PositionEval extends EngineEval {
   stage: 1 | 2;
+  playedLine?: EngineCandidateLine;
 }
 
 export interface ScanPreset {
@@ -20,7 +21,7 @@ export interface ScanPreset {
   minLossCp: number;
 }
 
-export const FAST_PRESET: ScanPreset = { fastMs: 350, deepMs: 1500, fastMultipv: 3, deepMultipv: 3, maxCritical: 10, minLossCp: 55 };
+export const FAST_PRESET: ScanPreset = { fastMs: 500, deepMs: 2000, fastMultipv: 3, deepMultipv: 3, maxCritical: 14, minLossCp: 45 };
 export const DEEP_PRESET: ScanPreset = { fastMs: 400, deepMs: 2500, fastMultipv: 2, deepMultipv: 3, maxCritical: 10, minLossCp: 60 };
 
 export function evalToCp(e: { cp: number | null; mate: number | null }): number {
@@ -44,6 +45,35 @@ export async function analyzePosition(engine: StockfishEngine, fen: string, opti
     throw new Error("Stockfish did not finish evaluating the position.");
   }
   return evaluation;
+}
+
+/** Evaluate the actual move at its original root when MultiPV omitted it. */
+export async function analyzePlayedPosition(
+  engine: StockfishEngine,
+  fen: string,
+  playedUci: string | undefined,
+  stage: 1 | 2,
+  options: Parameters<StockfishEngine["analyze"]>[1],
+): Promise<PositionEval> {
+  const root = await analyzePosition(engine, fen, options);
+  const result: PositionEval = { ...root, stage };
+  if (!playedUci || root.bestMove === playedUci || root.lines.some(line =>
+    line.pv[0] === playedUci && line.depth >= root.depth - 1
+  ) || terminalEval(fen)) return result;
+
+  const played = await analyzePosition(engine, fen, {
+    movetimeMs: options.movetimeMs,
+    multipv: 1,
+    searchMove: playedUci,
+    isStale: options.isStale,
+  });
+  if (played.bestMove === playedUci && played.depth >= root.depth - 1) {
+    result.playedLine = {
+      multipv: 1, depth: played.depth, best_move_uci: playedUci,
+      score_cp: played.cp, mate_in: played.mate, pv: played.pv.slice(0, 20),
+    };
+  }
+  return result;
 }
 
 export interface ParsedGame {
@@ -82,19 +112,16 @@ export async function scanGame(
   preset: ScanPreset,
   onProgress: (p: ScanProgress, evals: (PositionEval | null)[]) => void,
   cancel?: { cancelled: boolean },
-  onPass1Done?: (evals: PositionEval[]) => void
+  playedMoves?: string[]
 ): Promise<PositionEval[]> {
   const evals: (PositionEval | null)[] = new Array(fens.length).fill(null);
 
   // Pass 1: fast scan of every position
   for (let i = 0; i < fens.length; i++) {
     if (cancel?.cancelled) throw new Error("cancelled");
-    const e = await analyzePosition(engine, fens[i], { movetimeMs: preset.fastMs, multipv: preset.fastMultipv });
-    evals[i] = { ...e, stage: 1 };
+    evals[i] = await analyzePlayedPosition(engine, fens[i], playedMoves?.[i], 1, { movetimeMs: preset.fastMs, multipv: preset.fastMultipv, isStale: () => !!cancel?.cancelled });
     onProgress({ phase: 1, done: i + 1, total: fens.length }, evals);
   }
-
-  onPass1Done?.(evals.slice() as PositionEval[]);
 
   // Find critical moves: biggest loss for the side that moved
   const losses: { i: number; loss: number; expectedLoss: number }[] = [];
@@ -102,7 +129,12 @@ export async function scanGame(
     const moverWhite = fens[i].split(" ")[1] !== "b";
     const sign = moverWhite ? 1 : -1;
     const before = evalToCp(evals[i]!) * sign;
-    const after = evalToCp(evals[i + 1]!) * sign;
+    const root = evals[i]!;
+    const played = root.playedLine;
+    const candidate = root.lines.find(line => line.pv[0] === playedMoves?.[i] && line.depth >= root.depth - 1);
+    const after = played && played.best_move_uci === playedMoves?.[i]
+      ? evalToCp({ cp: played.score_cp ?? null, mate: played.mate_in ?? null }) * sign
+      : candidate ? evalToCp(candidate) * sign : evalToCp(evals[i + 1]!) * sign;
     const points = (cp: number) => 1 / (1 + Math.exp(-0.00368208 * cp));
     losses.push({ i, loss: before - after, expectedLoss: points(before) - points(after) });
   }
@@ -122,8 +154,7 @@ export async function scanGame(
   let done = 0;
   for (const idx of todo) {
     if (cancel?.cancelled) throw new Error("cancelled");
-    const e = await analyzePosition(engine, fens[idx], { movetimeMs: preset.deepMs, multipv: preset.deepMultipv });
-    evals[idx] = { ...e, stage: 2 };
+    evals[idx] = await analyzePlayedPosition(engine, fens[idx], playedMoves?.[idx], 2, { movetimeMs: preset.deepMs, multipv: preset.deepMultipv, isStale: () => !!cancel?.cancelled });
     done++;
     onProgress({ phase: 2, done, total: todo.length }, evals);
   }
@@ -147,6 +178,7 @@ export function toPositionEvalEvidence(e: PositionEval): PositionEvalEvidence {
     best_move_uci: e.bestMove || (e.pv[0] || ""),
     pv: (e.pv || []).slice(0, 20),
     alt_lines,
+    played_line: e.playedLine,
   };
 }
 

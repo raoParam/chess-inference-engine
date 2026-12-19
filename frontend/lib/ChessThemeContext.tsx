@@ -1,0 +1,63 @@
+"use client";
+
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
+export const BOARD_THEMES = {
+  forest: { label: "Forest", light: "#e9edcf", dark: "#769653", background: "#0d100e", accent: "#a5ce76" },
+  walnut: { label: "Walnut", light: "#efdab4", dark: "#a77956", background: "#16110f", accent: "#d4b184" },
+  slate: { label: "Slate", light: "#e1e8ed", dark: "#688499", background: "#101419", accent: "#9dbed8" },
+  graphite: { label: "Graphite", light: "#e1ded8", dark: "#777b80", background: "#101011", accent: "#b9babb" },
+} as const;
+
+export const PIECE_THEMES = {
+  sahne: { label: "Sahne", directory: "sahne" },
+  chessnut: { label: "Chessnut", directory: "chessnut" },
+  minimal: { label: "Minimal", directory: "" },
+} as const;
+
+export type BoardTheme = keyof typeof BOARD_THEMES;
+export type PieceTheme = keyof typeof PIECE_THEMES;
+type ThemeState = {
+  boardTheme: BoardTheme;
+  pieceTheme: PieceTheme;
+  setBoardTheme: (theme: BoardTheme) => void;
+  setPieceTheme: (theme: PieceTheme) => void;
+};
+
+const STORAGE_KEY = "chesslysis_appearance";
+const ThemeContext = createContext<ThemeState>({
+  boardTheme: "forest", pieceTheme: "sahne", setBoardTheme: () => {}, setPieceTheme: () => {},
+});
+
+export function ChessThemeProvider({ children }: { children: ReactNode }) {
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>("forest");
+  const [pieceTheme, setPieceTheme] = useState<PieceTheme>("sahne");
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      if (Object.hasOwn(BOARD_THEMES, stored.boardTheme)) setBoardTheme(stored.boardTheme);
+      if (Object.hasOwn(PIECE_THEMES, stored.pieceTheme)) setPieceTheme(stored.pieceTheme);
+    } catch {}
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    const theme = BOARD_THEMES[boardTheme];
+    const root = document.documentElement;
+    root.style.setProperty("--board-light", theme.light);
+    root.style.setProperty("--board-dark", theme.dark);
+    root.style.setProperty("--workspace-background", theme.background);
+    root.style.setProperty("--workspace-accent", theme.accent);
+    if (ready) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ boardTheme, pieceTheme })); } catch {}
+    }
+  }, [boardTheme, pieceTheme, ready]);
+
+  return <ThemeContext.Provider value={{ boardTheme, pieceTheme, setBoardTheme, setPieceTheme }}>{children}</ThemeContext.Provider>;
+}
+
+export function useChessTheme() {
+  return useContext(ThemeContext);
+}

@@ -80,7 +80,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
   ];
 
   return (
-    <div className="min-h-screen bg-[#161512] text-[#e0deda] flex flex-col md:flex-row">
+    <div className="workspace-shell min-h-screen text-[#e0deda] flex flex-col md:flex-row">
       {/* Desktop Sidebar (hidden on mobile) */}
       <aside
         className={`hidden md:flex flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${

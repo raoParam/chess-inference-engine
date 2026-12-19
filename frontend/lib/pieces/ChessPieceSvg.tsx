@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { PIECE_THEMES, useChessTheme, type PieceTheme } from "@/lib/ChessThemeContext";
 
 export type PieceColor = "w" | "b";
 export type PieceType = "p" | "n" | "b" | "r" | "q" | "k";
@@ -12,12 +13,18 @@ export interface SvgPieceProps {
   style?: React.CSSProperties;
 }
 
+export function pieceAsset(code: PieceCode, theme: PieceTheme) {
+  const directory = PIECE_THEMES[theme].directory;
+  return `/pieces/${directory ? directory + "/" : ""}${code}.svg`;
+}
+
 function createPiece(code: PieceCode) {
   return React.memo(function ChessPiece({ size = 48, className, style }: SvgPieceProps) {
+    const { pieceTheme } = useChessTheme();
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={`/pieces/${code}.svg`} alt="" width={size} height={size}
-        className={className} style={style} draggable={false} />
+      <img src={pieceAsset(code, pieceTheme)} alt="" width={size} height={size}
+        className={className} style={{ padding: "3.5%", boxSizing: "border-box", objectFit: "contain", ...style }} draggable={false} />
     );
   });
 }

@@ -301,7 +301,9 @@ def classify_move(
             return "GREAT", "The only move that maintains the advantage."
 
     # 4. BEST: engine top move (or loss <= 0.001)
-    if is_best_move or loss <= 0.000001:
+    if is_best_move or (
+        loss <= 0.001 and delta.move_uci in stockfish_before.candidate_evals
+    ):
         return "BEST", "Matches the engine's top choice."
 
     # 5. EXCELLENT: loss <= 0.02

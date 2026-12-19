@@ -25,6 +25,7 @@ export interface AnalyzeOptions {
   movetimeMs: number;
   multipv?: number;
   depth?: number;
+  searchMove?: string;
   onUpdate?: (lines: EngineLine[], depth: number) => void;
   isStale?: () => boolean;
 }
@@ -191,7 +192,6 @@ export class StockfishEngine {
     return new Promise<void>((resolve) => {
       const timeout = window.setTimeout(() => {
         if (!search.settled) {
-          search.settled = true;
           search.resolve("");
         }
         this.resetWorker();
@@ -283,7 +283,7 @@ export class StockfishEngine {
 
     this.send(`setoption name MultiPV value ${multipv}`);
     this.send(`position fen ${fen}`);
-    this.send(`go movetime ${opts.multipv ? opts.movetimeMs : opts.movetimeMs}${opts.depth ? ` depth ${opts.depth}` : ""}`);
+    this.send(`go movetime ${opts.movetimeMs}${opts.depth ? ` depth ${opts.depth}` : ""}${opts.searchMove ? ` searchmoves ${opts.searchMove}` : ""}`);
 
     const bestLine = await bestmovePromise;
     if (this.activeSearch?.id === id) this.activeSearch = null;
@@ -293,17 +293,22 @@ export class StockfishEngine {
 
     const lines = this.parsePvs(fen, infoLines);
     const ordered = [...lines.values()].sort((a, b) => a.multipv - b.multipv);
-    const main = ordered[0];
-    if (ordered.length > 0) opts.onUpdate?.(ordered, main?.depth ?? 0);
+    const bestMove = bestLine.split(/\s+/)[1] ?? "";
+    const main = ordered.find(line => line.pv[0] === bestMove) ??
+      [...this.parsePvs(fen, infoLines.filter(line => line.split(" pv ")[1]?.split(" ")[0] === bestMove)).values()].sort((a, b) => b.depth - a.depth)[0];
+    const finalLines = main
+      ? [{ ...main, multipv: 1 }, ...ordered.filter(line => line.pv[0] !== bestMove).map((line, index) => ({ ...line, multipv: index + 2 }))]
+      : [];
+    if (finalLines.length > 0) opts.onUpdate?.(finalLines, main?.depth ?? 0);
 
     return {
       fen,
-      bestMove: bestLine.split(/\s+/)[1] ?? "",
+      bestMove,
       depth: main?.depth ?? 0,
       cp: main?.cp ?? null,
       mate: main?.mate ?? null,
       pv: main?.pv ?? [],
-      lines: ordered,
+      lines: finalLines,
       nps,
       ms: Math.round(performance.now() - t0),
     };

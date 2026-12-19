@@ -250,7 +250,8 @@ export function useGameAnalysis(opts: Options) {
       const finalEvals = await scanGame(
         engine, parsed.fens, FAST_PRESET,
         (p) => { if (runId === runIdRef.current) setScan(p); },
-        cancel
+        cancel,
+        parsed.ucis
       );
       if (cancel.cancelled || runId !== runIdRef.current) return;
       const res = await analyzeGameWithEvals(pgn as string, finalEvals);

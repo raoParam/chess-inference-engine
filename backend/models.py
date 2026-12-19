@@ -367,6 +367,7 @@ class PositionEvalEvidenceSchema(BaseModel):
     best_move_san: Optional[str] = Field(default=None, max_length=15)
     pv: List[str] = Field(default_factory=list, max_length=30)
     alt_lines: List[EngineCandidateLineSchema] = Field(default_factory=list, max_length=5)
+    played_line: Optional[EngineCandidateLineSchema] = None
 
 
 class MoveEvidenceSchema(BaseModel):

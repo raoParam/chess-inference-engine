@@ -3,7 +3,7 @@
 import type { GameAnalysisResponse } from "@/lib/api";
 import type { AnalysisEvidence } from "@/lib/types/evidence";
 
-export const ANALYSIS_SCHEMA_VERSION = "1.2";
+export const ANALYSIS_SCHEMA_VERSION = "1.3";
 export const ANALYSIS_DB_NAME = "chesslysis-analysis";
 
 export type StoredAnalysisStatus = "analyzing" | "completed" | "failed";

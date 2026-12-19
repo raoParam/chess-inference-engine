@@ -1,5 +1,6 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import { ChessComProvider } from "@/lib/ChessComContext";
+import { ChessThemeProvider } from "@/lib/ChessThemeContext";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -36,7 +37,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased dark`}
     >
       <body className="min-h-full flex flex-col bg-[#161512] text-[#e0deda] selection:bg-[#81b64c] selection:text-white">
-        <ChessComProvider>{children}</ChessComProvider>
+        <ChessThemeProvider><ChessComProvider>{children}</ChessComProvider></ChessThemeProvider>
       </body>
     </html>
   );

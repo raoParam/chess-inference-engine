@@ -1,7 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #161512;
+  --background: #101010;
+  --workspace-background: #0d100e;
+  --workspace-accent: #a5ce76;
+  --board-light: #e9edcf;
+  --board-dark: #769653;
   --foreground: #e0deda;
 }
 
@@ -13,9 +17,71 @@
 }
 
 body {
-  background: #161512;
+  background: var(--workspace-background);
   color: #e0deda;
   font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.workspace-shell {
+  background:
+    radial-gradient(ellipse at 85% 0%, color-mix(in srgb, var(--workspace-accent) 7%, transparent), transparent 42%),
+    var(--workspace-background);
+}
+
+.analysis-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #303030;
+  border-radius: 12px;
+  background: #171717;
+}
+.analysis-header > div { flex-wrap: wrap; }
+.analysis-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  width: 100%;
+}
+.analysis-board-column, .analysis-tools-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+}
+.analysis-board-column { align-items: center; }
+.analysis-player {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 540px;
+  min-height: 42px;
+  border-radius: 8px;
+  padding: 3px 2px;
+}
+.analysis-clock {
+  background: #242424;
+  color: #f1f1f1;
+  border: 1px solid #393939;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: 600 14px var(--font-geist-mono), monospace;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-tools-column > div {
+  min-width: 0;
+}
+@media (max-width: 1023px) {
+  .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 540px; margin-inline: auto; gap: 14px; }
+  .analysis-header { gap: 6px; padding: 8px; }
+  .analysis-header > h1 { order: -1; width: 100%; }
 }
 
 /* Chess.com style sleek dark scrollbars */

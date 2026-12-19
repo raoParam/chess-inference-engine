@@ -130,6 +130,22 @@ def evidence_eval_to_stockfish_result(
             if line.best_move_uci:
                 candidate_evals[line.best_move_uci] = alt_val
 
+    played = pos.played_line
+    if played and played.depth >= pos.depth - 1 and played.best_move_uci:
+        if played.mate_in is not None and played.mate_in != 0:
+            score = (1 if played.mate_in > 0 else -1) * (MATE_EVAL_MAX - min(99, abs(played.mate_in)))
+        elif played.score_cp is not None:
+            score = played.score_cp / 100.0
+        else:
+            score = None
+        if score is not None:
+            try:
+                candidate = chess.Move.from_uci(played.best_move_uci)
+                if candidate in board.legal_moves:
+                    candidate_evals[played.best_move_uci] = score
+            except ValueError:
+                pass
+
     return StockfishResult(
         eval=eval_val,
         best_move=best_move_san,
