@@ -6,6 +6,7 @@ import NavigationShell from "@/components/NavigationShell";
 import AppearanceSettings from "@/components/AppearanceSettings";
 import ProfileStatistics from "@/components/ProfileStatistics";
 import { useChessCom } from "@/lib/ChessComContext";
+import { getFallbackAvatarUrl } from "@/lib/avatars";
 import { updateFavourite, useFavouriteGames } from "@/lib/favouriteGames";
 
 export default function ProfilePage(): React.JSX.Element {
@@ -72,14 +73,12 @@ export default function ProfilePage(): React.JSX.Element {
         ) : profile && username ? (
           <div className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
-              {profile.avatar ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={profile.avatar} alt="" className="w-20 h-20 rounded-2xl object-cover border border-[#484541]" />
-              ) : (
-                <div className="w-20 h-20 rounded-2xl bg-[#363430] border border-[#484541] flex items-center justify-center text-3xl font-black text-[#81b64c]">
-                  {username.charAt(0).toUpperCase()}
-                </div>
-              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={profile.avatar || getFallbackAvatarUrl(username)}
+                alt=""
+                className="w-20 h-20 rounded-2xl object-cover border border-[#484541] bg-[#1b1a17]"
+              />
               <div className="flex-1 min-w-0 text-center sm:text-left">
                 <p className="text-xl font-bold text-white">{profile.name || username}</p>
                 {profile.title && <p className="text-xs text-[#81b64c] font-bold mt-1">{profile.title}</p>}

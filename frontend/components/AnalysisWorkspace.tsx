@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { useAnalysisFocus } from "@/components/NavigationShell";
+import { getFallbackAvatarUrl, warmAvatarUrl } from "@/lib/avatars";
 
 export interface AnalysisPlayer {
   name: string;
@@ -43,10 +44,20 @@ export function AnalysisHeader({ onSettings }: { onSettings: () => void }) {
 export function PlayerAvatar({ color, player }: { color: "white" | "black"; player?: AnalysisPlayer }) {
   const King = SVG_PIECES[color === "white" ? "wk" : "bk"];
   const [failedUrl, setFailedUrl] = useState<string>();
-  if (player?.avatar && failedUrl !== player.avatar) {
-    return <img src={player.avatar} alt="" onError={() => setFailedUrl(player.avatar || undefined)} className="size-full object-cover rounded-md" />;
+  const fallbackSrc = getFallbackAvatarUrl(player?.name || color);
+  const src = player?.avatar && failedUrl !== player.avatar ? player.avatar : fallbackSrc;
+
+  useEffect(() => {
+    warmAvatarUrl(src);
+  }, [src]);
+
+  if (failedUrl === src) {
+    return <King size={32} />;
   }
-  return <King size={32} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" onError={() => setFailedUrl(src)} className="size-full object-cover rounded-md" />
+  );
 }
 
 export function AnalysisPlayerRow({ color, player }: { color: "white" | "black"; player?: AnalysisPlayer }) {

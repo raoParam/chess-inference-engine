@@ -144,6 +144,7 @@ body {
 .mobile-nav {
   padding-top: 10px;
   padding-bottom: max(10px, env(safe-area-inset-bottom));
+  transition: padding 180ms ease, left 180ms ease, right 180ms ease, bottom 180ms ease, border-radius 180ms ease;
 }
 .mobile-nav-label {
   max-height: 18px;

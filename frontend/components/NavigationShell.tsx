@@ -16,7 +16,29 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
   const analysisPage = /^\/(analyse|analysis|analyze)(\/|$)/.test(pathname);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [focused, setFocused] = useState(false);
+  const [compactNav, setCompactNav] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let previous = window.scrollY;
+    let frame = 0;
+    const scroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const current = Math.max(0, window.scrollY);
+        if (current < 24) {
+          setCompactNav(false);
+          previous = current;
+        } else if (Math.abs(current - previous) > 6) {
+          setCompactNav(current > previous);
+          previous = current;
+        }
+      });
+    };
+    window.addEventListener("scroll", scroll, { passive: true });
+    return () => { window.removeEventListener("scroll", scroll); cancelAnimationFrame(frame); };
+  }, []);
 
   useEffect(() => {
     const synchronize = () => {
@@ -200,7 +222,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       </main>
 
       {/* Mobile Bottom Navigation (fixed at bottom, hidden on desktop) */}
-      <nav aria-label="Mobile navigation" className="mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 shadow-2xl flex justify-around items-center">
+      <nav aria-label="Mobile navigation" className={`mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 shadow-2xl flex justify-around items-center ${compactNav ? "compact" : ""}`}>
         {navItems.map((item) => {
           const active = item.isActive;
           return (
