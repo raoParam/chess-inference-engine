@@ -313,6 +313,29 @@ body {
   animation: badge-swap-in 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes flame-flicker {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  35% {
+    transform: scale(1.07, 1.12) rotate(-2.5deg);
+  }
+  70% {
+    transform: scale(0.97, 1.05) rotate(2deg);
+  }
+}
+
+.animate-flame {
+  transform-origin: center bottom;
+  animation: flame-flicker 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-flame {
+    animation: none;
+  }
+}
+
 @keyframes badge-classified-glow {
   0% {
     transform: scale(1);

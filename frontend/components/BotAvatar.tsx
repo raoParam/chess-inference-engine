@@ -17,7 +17,7 @@ export default function BotAvatar({
   if (attempt >= EXTENSIONS.length) {
     return (
       <div
-        className={`${className} rounded-xl flex items-center justify-center font-black text-white border border-[#484541] shrink-0 select-none`}
+        className={`${className} rounded-xl flex items-center justify-center font-black text-white shrink-0 select-none`}
         style={{ backgroundColor: `${bot.accent}24`, color: bot.accent }}
         aria-hidden="true"
       >
@@ -32,7 +32,7 @@ export default function BotAvatar({
       src={`/bots/${bot.name}.${EXTENSIONS[attempt]}`}
       alt={bot.name}
       onError={() => setAttempt((prev) => prev + 1)}
-      className={`${className} rounded-xl object-cover border border-[#484541] bg-[#1b1a17] shrink-0`}
+      className={`${className} rounded-xl object-cover shrink-0`}
     />
   );
 }

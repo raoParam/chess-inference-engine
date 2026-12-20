@@ -204,12 +204,12 @@ export default function HomePage() {
   const WhiteKing = SVG_PIECES.wk;
   const streakColors =
     currentStreak >= 14
-      ? { bg: "bg-[#ef4444]/15 border-[#ef4444]/40 text-[#fca5a5]", flame: "#ef4444", inner: "#fde047" }
+      ? { text: "text-[#fca5a5]", flame: "#ef4444", inner: "#fde047" }
       : currentStreak >= 7
-        ? { bg: "bg-[#f97316]/15 border-[#f97316]/40 text-[#fdba74]", flame: "#f97316", inner: "#fef08a" }
+        ? { text: "text-[#fdba74]", flame: "#f97316", inner: "#fef08a" }
         : currentStreak >= 3
-          ? { bg: "bg-[#f59e0b]/15 border-[#f59e0b]/40 text-[#fcd34d]", flame: "#f59e0b", inner: "#fef9c3" }
-          : { bg: "bg-[#3b82f6]/15 border-[#3b82f6]/35 text-[#93c5fd]", flame: "#3b82f6", inner: "#bae6fd" };
+          ? { text: "text-[#fcd34d]", flame: "#f59e0b", inner: "#fef9c3" }
+          : { text: "text-[#93c5fd]", flame: "#3b82f6", inner: "#bae6fd" };
 
   return (
     <NavigationShell>
@@ -221,14 +221,14 @@ export default function HomePage() {
             <img src="/icon.png" alt="Chesslysis" className="size-9 rounded-xl object-contain shrink-0" />
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-3.5 shrink-0">
             <Link
               href="/profile#streak"
               title={`Learning streak: ${currentStreak} ${currentStreak === 1 ? "day" : "days"}`}
               aria-label={`Learning streak ${currentStreak} days`}
-              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold tabular-nums transition-colors ${streakColors.bg}`}
+              className={`flex items-center gap-1 text-sm font-extrabold tabular-nums transition-opacity hover:opacity-85 ${streakColors.text}`}
             >
-              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <svg className="size-5 shrink-0 animate-flame" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
                   d="M12.5 2C12.5 2 18 6.8 18 12.6C18 16.5 15.2 20 12 20C8.8 20 6 16.8 6 13.2C6 10.1 7.8 7.5 9.2 6.1C9.2 6.1 8.9 8.7 10.5 9.8C10.5 9.8 10.1 5.8 12.5 2Z"
                   fill={streakColors.flame}
@@ -242,19 +242,22 @@ export default function HomePage() {
             </Link>
             <Link
               href="/profile"
-              className="flex items-center gap-2 rounded-xl border border-[#363430] bg-[#262522] hover:border-[#69665d] px-3 py-2 text-xs font-bold text-white shrink-0 transition-colors"
+              aria-label={username ? `Profile (${username})` : "Connect Chess.com profile"}
+              title={username ? `Profile (${username})` : "Connect Chess.com profile"}
+              className="shrink-0 rounded-full transition-opacity hover:opacity-85"
             >
               {username ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={profile?.avatar || getFallbackAvatarUrl(username)}
-                  alt=""
-                  className="size-5 rounded-md object-cover"
+                  alt={username}
+                  className="size-8 rounded-full object-cover"
                 />
               ) : (
-                <WhiteKing size={18} />
+                <div className="size-8 rounded-full bg-[#262522] grid place-items-center">
+                  <WhiteKing size={22} />
+                </div>
               )}
-              <span>{username ? "Profile" : "Connect"}</span>
             </Link>
           </div>
         </header>
@@ -341,6 +344,22 @@ export default function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* Free Board Analysis & PGN Import Access */}
+        <Link
+          href="/analyse"
+          className="rounded-2xl border border-[#363430] bg-[#262522] hover:border-[#81b64c] px-4 py-3.5 flex items-center justify-between gap-3 transition-colors group"
+        >
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-white group-hover:text-[#a5ce76]">Free Board Analysis</h2>
+            <p className="text-xs text-[#a8a6a2] mt-0.5">
+              Analyze any position with Stockfish, explore variations, or import a PGN.
+            </p>
+          </div>
+          <span className="shrink-0 rounded-xl bg-[#1b1a17] border border-[#363430] group-hover:border-[#81b64c] px-3.5 py-2 text-xs font-extrabold text-[#a5ce76]">
+            Open Board →
+          </span>
+        </Link>
 
         {/* Learning Progress: Streak + Opening Repertoire Preview */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Learning progress">
