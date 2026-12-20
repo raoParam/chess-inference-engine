@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.chesslysis.twa",
+        "sha256_cert_fingerprints": ["33:33:D6:DD:88:0B:79:37:26:58:82:E5:4E:F7:33:97:7E:D1:35:33:00:95:D3:86:D9:DF:E3:BF:9C:1D:56:4D"]
+      }
+    }]
