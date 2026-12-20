@@ -108,7 +108,7 @@ export function AnalysisWorkspace({ board, tools, coach, report, review = false,
         <div className="analysis-coach">{coach}</div>
         {report && <div className="analysis-report-section">
           {report}
-          {review && <button type="button" className="review-start-button" onClick={() => changeReview(true)}>Start analysis</button>}
+          {review && !started && !focused && <button type="button" className="review-start-button" onClick={() => changeReview(true)}>Start analysis</button>}
         </div>}
         <div className="analysis-detail-tools">{tools}</div>
       </section>

@@ -92,20 +92,22 @@ export function SquareSpinner({
   square,
   boardOrientation,
   boardWidth,
+  variant = "flipping",
 }: {
   square?: string;
   boardOrientation: "white" | "black";
   boardWidth: number;
+  variant?: "flipping" | "simple";
 }): React.JSX.Element | null {
   const [cycleIndex, setCycleIndex] = useState(0);
 
   useEffect(() => {
-    if (!square || boardWidth <= 0) return;
+    if (variant !== "flipping" || !square || boardWidth <= 0) return;
     const id = window.setInterval(() => {
       setCycleIndex((prev) => (prev + 1) % ANALYZING_CYCLE.length);
     }, 240);
     return () => window.clearInterval(id);
-  }, [square, boardWidth]);
+  }, [variant, square, boardWidth]);
 
   const badgePosition = useMemo(() => {
     if (!square || boardWidth <= 0) return null;
@@ -115,6 +117,24 @@ export function SquareSpinner({
   if (!badgePosition) return null;
 
   const spinnerSize = Math.max(16, Math.min(36, Math.round(badgePosition.size * 0.42)));
+
+  if (variant === "simple") {
+    return (
+      <div
+        className="absolute pointer-events-none z-30 flex items-center justify-center drop-shadow-md"
+        style={{
+          left: `${Math.min(boardWidth - spinnerSize - 2, badgePosition.left + badgePosition.size - spinnerSize * 0.65)}px`,
+          top: `${Math.max(2, badgePosition.top - spinnerSize * 0.25)}px`,
+          width: `${spinnerSize}px`,
+          height: `${spinnerSize}px`,
+        }}
+        title="Analyzing move..."
+      >
+        <div className="w-full h-full rounded-full border-2 border-[#81b64c] border-t-transparent animate-spin bg-[#161512]/90 shadow-lg" />
+      </div>
+    );
+  }
+
   const activeKey = ANALYZING_CYCLE[cycleIndex];
   const badgeConfig = CLASSIFICATION_CONFIG[activeKey];
 

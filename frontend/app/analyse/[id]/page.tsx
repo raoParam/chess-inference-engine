@@ -114,6 +114,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     setUseLlm,
     evalPlacement,
     setEvalPlacement,
+    loaderAnimation,
+    setLoaderAnimation,
   } = useEngineSettings(meta?.useLlm ?? true);
 
   const chessComAnalysis = useChessComGameAnalysis(
@@ -409,6 +411,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
                 classification={displayedAnalysis?.classification}
                 isAnalyzing={classificationPending}
                 analyzingSquare={exploreMode ? exploreLastMove?.to : lastMoveSquares?.to}
+                loaderAnimation={loaderAnimation}
                 badgeSquare={
                   exploreMode
                     ? exploreLastMove?.to
@@ -488,6 +491,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         onAnalysisOnChange={setAnalysisOn}
         evalPlacement={evalPlacement}
         onEvalPlacementChange={setEvalPlacement}
+        loaderAnimation={loaderAnimation}
+        onLoaderAnimationChange={setLoaderAnimation}
       />
     </div>
   );

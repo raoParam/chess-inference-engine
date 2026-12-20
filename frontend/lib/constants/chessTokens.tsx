@@ -66,9 +66,12 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is brilliant",
     titleColor: "text-[#26c2a3]",
     icon: (
-      <span className="font-black text-white text-[1em] leading-none tracking-tighter">
-        !!
-      </span>
+      <svg viewBox="0 0 24 24" fill="currentColor" className="w-[68%] h-[68%] text-white">
+        <rect x="6" y="3.5" width="3.4" height="11" rx="1.7" />
+        <circle cx="7.7" cy="19" r="1.9" />
+        <rect x="14.6" y="3.5" width="3.4" height="11" rx="1.7" />
+        <circle cx="16.3" cy="19" r="1.9" />
+      </svg>
     ),
   },
   GREAT: {
@@ -79,9 +82,10 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is a great move",
     titleColor: "text-[#749bbf]",
     icon: (
-      <span className="font-black text-white text-[1em] leading-none">
-        !
-      </span>
+      <svg viewBox="0 0 24 24" fill="currentColor" className="w-[68%] h-[68%] text-white">
+        <rect x="10.2" y="3.5" width="3.6" height="11" rx="1.8" />
+        <circle cx="12" cy="19" r="2" />
+      </svg>
     ),
   },
   BEST: {
@@ -105,9 +109,9 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is excellent",
     titleColor: "text-[#81b64c]",
     icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="w-[64%] h-[64%] text-white">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
+      <svg viewBox="0 0 24 24" fill="currentColor" className="w-[62%] h-[62%] text-white">
+        <path d="M3 10.5C3 9.67 3.67 9 4.5 9H6.5C7.05 9 7.5 9.45 7.5 10V20C7.5 20.55 7.05 21 6.5 21H4.5C3.67 21 3 20.33 3 19.5V10.5Z" />
+        <path d="M9.5 10.2L12.6 4.1C13.05 3.25 14.1 2.9 14.95 3.35C15.55 3.67 15.88 4.33 15.77 5L15.1 9H19.4C20.68 9 21.65 10.17 21.4 11.42L20.1 18.42C19.89 19.49 18.95 20.25 17.86 20.25H10.5C9.67 20.25 9 19.58 9 18.75V11.1C9 10.78 9.2 10.45 9.5 10.2Z" />
       </svg>
     ),
   },
@@ -158,9 +162,12 @@ export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
     title: "is a blunder",
     titleColor: "text-[#fa412d]",
     icon: (
-      <span className="font-black text-white text-[1em] leading-none tracking-tighter">
-        ??
-      </span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.7} strokeLinecap="round" strokeLinejoin="round" className="w-[74%] h-[74%] text-white">
+        <path d="M4.2 8.2C4.2 6.1 5.7 4.7 7.6 4.7C9.4 4.7 10.7 5.9 10.7 7.5C10.7 9.1 9.4 9.9 8.2 10.7C7.6 11.1 7.4 11.7 7.4 12.6" />
+        <circle cx="7.4" cy="17.8" r="1.4" fill="currentColor" stroke="none" />
+        <path d="M13.3 8.2C13.3 6.1 14.8 4.7 16.7 4.7C18.5 4.7 19.8 5.9 19.8 7.5C19.8 9.1 18.5 9.9 17.3 10.7C16.7 11.1 16.5 11.7 16.5 12.6" />
+        <circle cx="16.5" cy="17.8" r="1.4" fill="currentColor" stroke="none" />
+      </svg>
     ),
   },
   MISS: {

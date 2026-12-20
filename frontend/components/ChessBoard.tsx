@@ -44,6 +44,7 @@ export interface ChessBoardProps {
   bestMoveSan?: string;
   isAnalyzing?: boolean;
   analyzingSquare?: string;
+  loaderAnimation?: "flipping" | "simple";
   gameResult?: string;
 }
 
@@ -64,6 +65,7 @@ export default function ChessBoard({
   bestMoveSan,
   isAnalyzing = false,
   analyzingSquare,
+  loaderAnimation = "flipping",
   gameResult,
 }: ChessBoardProps): React.JSX.Element {
   const { wrapRef, boardWidth, reducedMotion } = useBoardDimensions();
@@ -236,6 +238,7 @@ export default function ChessBoard({
             square={analyzingSquare || lastMove?.to}
             boardOrientation={boardOrientation}
             boardWidth={boardWidth}
+            variant={loaderAnimation}
           />
         ) : (
           <SquareBadge

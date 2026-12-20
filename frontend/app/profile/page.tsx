@@ -97,9 +97,12 @@ export default function ProfilePage(): React.JSX.Element {
         ) : (
           <div className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-7">
             <div className="max-w-xl">
-              <div className="w-12 h-12 rounded-xl bg-[#81b64c]/15 border border-[#81b64c]/30 flex items-center justify-center text-xl font-black text-[#81b64c]">
-                ♞
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/icon.png"
+                alt="Chesslysis"
+                className="w-12 h-12 rounded-xl object-contain border border-[#363430] bg-[#1b1a17] p-1.5"
+              />
               <h2 className="text-xl font-bold text-white mt-4">Connect your Chess.com profile</h2>
               <p className="text-sm text-[#a9a69f] mt-2 leading-relaxed">
                 Enter a public username to view ratings, game statistics and the game library. Chesslysis is independent of Chess.com. No password is required, and connecting a profile does not verify account ownership.

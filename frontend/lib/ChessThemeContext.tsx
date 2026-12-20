@@ -11,6 +11,8 @@ export const BOARD_THEMES = {
 
 export const PIECE_THEMES = {
   maestro: { label: "Maestro", directory: "maestro" },
+  wood: { label: "Wood", directory: "wood" },
+  glass: { label: "Glass", directory: "glass" },
   merida: { label: "Merida", directory: "merida" },
   staunty: { label: "Staunty", directory: "staunty" },
   sahne: { label: "Sahne", directory: "sahne" },

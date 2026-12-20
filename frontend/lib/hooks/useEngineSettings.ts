@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 const STORAGE_KEY = "mw_engine_settings";
 const VALID_MOVETIMES = [1000, 3000, 5000, 10000];
 export type EvalPlacement = "auto" | "top" | "side";
+export type LoaderAnimation = "flipping" | "simple";
 
 export function useEngineSettings(initialLlm = true) {
   const [multipv, setMultipvState] = useState<number>(3);
@@ -13,6 +14,7 @@ export function useEngineSettings(initialLlm = true) {
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [useLlm, setUseLlm] = useState<boolean>(initialLlm);
   const [evalPlacement, setEvalPlacementState] = useState<EvalPlacement>("auto");
+  const [loaderAnimation, setLoaderAnimationState] = useState<LoaderAnimation>("flipping");
 
   useEffect(() => {
     try {
@@ -30,6 +32,9 @@ export function useEngineSettings(initialLlm = true) {
         }
         if (typeof parsed.analysisOn === "boolean") {
           setAnalysisOnState(parsed.analysisOn);
+        }
+        if (parsed.loaderAnimation === "flipping" || parsed.loaderAnimation === "simple") {
+          setLoaderAnimationState(parsed.loaderAnimation);
         }
       }
     } catch {}
@@ -67,6 +72,14 @@ export function useEngineSettings(initialLlm = true) {
     } catch {}
   }, []);
 
+  const setLoaderAnimation = useCallback((value: LoaderAnimation) => {
+    setLoaderAnimationState(value);
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, loaderAnimation: value }));
+    } catch {}
+  }, []);
+
   return {
     multipv,
     setMultipv,
@@ -80,5 +93,7 @@ export function useEngineSettings(initialLlm = true) {
     setUseLlm,
     evalPlacement,
     setEvalPlacement,
+    loaderAnimation,
+    setLoaderAnimation,
   };
 }

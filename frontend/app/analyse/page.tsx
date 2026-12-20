@@ -110,6 +110,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     setUseLlm,
     evalPlacement,
     setEvalPlacement,
+    loaderAnimation,
+    setLoaderAnimation,
   } = useEngineSettings(true);
 
   const explanationRequestRef = useRef(0);
@@ -689,6 +691,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
                   activeMove?.classificationStatus === "pending"
                 }
                 analyzingSquare={activeMove?.toSquare}
+                loaderAnimation={loaderAnimation}
                 bestMoveArrow={bestMoveArrow}
                 bestMoveSan={lines[0]?.sans?.[0]}
                 mode="interactive"
@@ -754,6 +757,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
         onAnalysisOnChange={setAnalysisOn}
         evalPlacement={evalPlacement}
         onEvalPlacementChange={setEvalPlacement}
+        loaderAnimation={loaderAnimation}
+        onLoaderAnimationChange={setLoaderAnimation}
       />
     </div>
   );

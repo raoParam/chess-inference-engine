@@ -16,30 +16,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
   const analysisPage = /^\/(analyse|analysis|analyze)(\/|$)/.test(pathname);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [focused, setFocused] = useState(false);
-  const [compactNav, setCompactNav] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let previous = window.scrollY;
-    let frame = 0;
-    const scroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const current = Math.max(0, window.scrollY);
-        if (current < 24) {
-          setCompactNav(false);
-          previous = current;
-        }
-        else if (Math.abs(current - previous) > 6) {
-          setCompactNav(current > previous);
-          previous = current;
-        }
-      });
-    };
-    window.addEventListener("scroll", scroll, { passive: true });
-    return () => { window.removeEventListener("scroll", scroll); cancelAnimationFrame(frame); };
-  }, []);
 
   useEffect(() => {
     const synchronize = () => {
@@ -93,7 +70,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       href: "/",
       isActive: pathname === "/",
       icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -108,7 +85,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       href: "/analyse",
       isActive: analysisPage,
       icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -123,7 +100,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       href: "/profile",
       isActive: pathname === "/profile",
       icon: (
-        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -217,20 +194,20 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       <main
         className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${
           analysisPage ? "" : isCollapsed ? "md:pl-20" : "md:pl-64"
-        } pb-20 md:pb-0`}
+        } pb-24 md:pb-0`}
       >
         {children}
       </main>
 
       {/* Mobile Bottom Navigation (fixed at bottom, hidden on desktop) */}
-      <nav aria-label="Mobile navigation" className={`mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 shadow-2xl flex justify-around items-center ${compactNav ? "compact" : ""}`}>
+      <nav aria-label="Mobile navigation" className="mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 shadow-2xl flex justify-around items-center">
         {navItems.map((item) => {
           const active = item.isActive;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-1 py-1 px-4 rounded-xl transition-all ${
+              className={`flex flex-col items-center gap-1 py-1.5 px-4 rounded-xl transition-all ${
                 active ? "text-[#81b64c]" : "text-[#9e9b94] hover:text-[#e0deda]"
               }`}
             >
