@@ -4,9 +4,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import ChessBoard from "@/components/ChessBoard";
+import EvalBar from "@/components/EvalBar";
+import AnalysisLines from "@/components/AnalysisLines";
 import { AnalysisHeader, AnalysisWorkspace } from "@/components/AnalysisWorkspace";
+import { useChessCom } from "@/lib/ChessComContext";
+import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
 import {
   fetchDailyPuzzle,
+  formatPuzzleTheme,
   loadPuzzleProgress,
   reconstructDailyPuzzle,
   savePuzzleProgress,
@@ -16,6 +21,7 @@ import {
 import { recordLearningActivity } from "@/lib/streak/learningStreak";
 
 export default function DailyPuzzlePage(): React.JSX.Element {
+  const { username } = useChessCom();
   const [puzzle, setPuzzle] = useState<ReconstructedPuzzle | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +30,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | undefined>(undefined);
   const [stepIndex, setStepIndex] = useState(0);
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
+  const [analyzeMode, setAnalyzeMode] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "info" | "error" | "success"; text: string } | null>(null);
   const [progress, setProgress] = useState<PuzzleProgress | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
@@ -41,10 +48,11 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     clearTimers();
     setLoading(true);
     setError(null);
+    setAnalyzeMode(false);
     try {
       const data = await fetchDailyPuzzle(force);
       const parsed = reconstructDailyPuzzle(data);
-      const saved = loadPuzzleProgress(parsed.id);
+      const saved = loadPuzzleProgress(parsed.id, username);
       setPuzzle(parsed);
       setFen(parsed.initialFen);
       setLastMove(parsed.initialLastMove);
@@ -61,7 +69,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [username]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
@@ -73,18 +81,22 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     };
   }, [loadPuzzle]);
 
-  const updateProgress = useCallback((patch: Partial<PuzzleProgress>) => {
-    setProgress((prev) => {
-      if (!prev) return prev;
-      const next = { ...prev, ...patch };
-      savePuzzleProgress(next);
-      return next;
-    });
-  }, []);
+  const updateProgress = useCallback(
+    (patch: Partial<PuzzleProgress>) => {
+      setProgress((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, ...patch };
+        savePuzzleProgress(next, username);
+        return next;
+      });
+    },
+    [username]
+  );
 
   const handleRetry = () => {
     if (!puzzle) return;
     clearTimers();
+    setAnalyzeMode(false);
     setFen(puzzle.initialFen);
     setLastMove(puzzle.initialLastMove);
     setStepIndex(0);
@@ -96,7 +108,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   };
 
   const handleHint = () => {
-    if (!puzzle || stepIndex >= puzzle.solution.length) return;
+    if (!puzzle || stepIndex >= puzzle.solution.length || analyzeMode) return;
     const expectedUci = puzzle.solution[stepIndex];
     const nextHint = hintLevel === 0 ? 1 : 2;
     setHintLevel(nextHint);
@@ -131,6 +143,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   const handleRevealSolution = () => {
     if (!puzzle) return;
     clearTimers();
+    setAnalyzeMode(false);
     const chess = new Chess(puzzle.initialFen);
     let last: { from: string; to: string } | undefined = puzzle.initialLastMove;
     const sans: string[] = [];
@@ -164,7 +177,22 @@ export default function DailyPuzzlePage(): React.JSX.Element {
 
   const handlePieceDrop = useCallback(
     (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n"): boolean => {
-      if (!puzzle || stepIndex >= puzzle.solution.length) return false;
+      if (!puzzle) return false;
+
+      if (analyzeMode) {
+        try {
+          const chess = new Chess(fen);
+          const mv = chess.move({ from: sourceSquare, to: targetSquare, promotion });
+          if (!mv) return false;
+          setFen(chess.fen());
+          setLastMove({ from: mv.from, to: mv.to });
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      if (stepIndex >= puzzle.solution.length) return false;
       const expectedUci = puzzle.solution[stepIndex];
 
       try {
@@ -200,7 +228,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
           const finalStatus = wasAssisted ? "assisted" : "solved";
           updateProgress({ status: finalStatus });
           if (!wasAssisted) {
-            void recordLearningActivity("daily_puzzle", puzzle.id);
+            void recordLearningActivity("daily_puzzle", puzzle.id, username);
           }
           setFeedback({
             kind: "success",
@@ -236,14 +264,32 @@ export default function DailyPuzzlePage(): React.JSX.Element {
         return false;
       }
     },
-    [fen, puzzle, stepIndex, progress, updateProgress]
+    [fen, puzzle, stepIndex, progress, updateProgress, analyzeMode, username]
   );
 
+  const { lines: liveLines, depth: liveDepth } = useLiveAnalysis(fen, {
+    enabled: analyzeMode,
+    multipv: 3,
+    movetimeMs: 2000,
+  });
+
+  const liveLine = liveLines[0];
+  const liveEval = liveLine
+    ? liveLine.mate
+      ? Math.sign(liveLine.mate) * (999 - Math.abs(liveLine.mate))
+      : (liveLine.cp ?? 0) / 100
+    : 0;
+
+  const bestMoveArrow = useMemo(() => {
+    if (!analyzeMode || !liveLine?.pv?.[0] || liveLine.pv[0].length < 4) return null;
+    return { from: liveLine.pv[0].slice(0, 2), to: liveLine.pv[0].slice(2, 4) };
+  }, [analyzeMode, liveLine]);
+
   const hintArrows = useMemo<Array<[string, string, string]>>(() => {
-    if (!puzzle || hintLevel < 2 || stepIndex >= puzzle.solution.length) return [];
+    if (analyzeMode || !puzzle || hintLevel < 2 || stepIndex >= puzzle.solution.length) return [];
     const uci = puzzle.solution[stepIndex];
     return [[uci.slice(0, 2), uci.slice(2, 4), "#81b64c"]];
-  }, [puzzle, hintLevel, stepIndex]);
+  }, [analyzeMode, puzzle, hintLevel, stepIndex]);
 
   const completed = Boolean(puzzle && stepIndex >= puzzle.solution.length);
 
@@ -272,102 +318,156 @@ export default function DailyPuzzlePage(): React.JSX.Element {
           </div>
         ) : (
           <AnalysisWorkspace
-            board={
-              <div className="w-full">
-                <ChessBoard
-                  id="daily-puzzle-board"
-                  position={fen}
-                  lastMove={lastMove}
-                  boardOrientation={boardOrientation}
-                  onPieceDrop={handlePieceDrop}
-                  arrows={hintArrows}
-                  classification={completed ? (progress?.status === "solved" ? "BEST" : "GOOD") : undefined}
-                  badgeSquare={completed ? lastMove?.to : undefined}
-                  mode="interactive"
-                />
-              </div>
-            }
-            tools={
-              <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-4 w-full">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-bold text-white">Lichess Daily Puzzle</h2>
-                      <span className="rounded-md bg-[#1b1a17] border border-[#363430] px-2 py-0.5 text-xs font-mono font-bold text-[#a5ce76]">
-                        {puzzle.rating}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#9e9b94] mt-1 capitalize">
-                      {puzzle.themes.slice(0, 4).join(" · ") || "Tactical puzzle"}
-                    </p>
-                  </div>
-                  {progress && progress.status !== "unattempted" && (
-                    <span
-                      className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded-md ${
-                        progress.status === "solved"
-                          ? "bg-[#81b64c]/20 text-[#a5ce76]"
-                          : progress.status === "assisted"
-                            ? "bg-[#d4b184]/20 text-[#d4b184]"
-                            : "bg-[#363430] text-[#d1cec7]"
-                      }`}
-                    >
-                      {progress.status}
-                    </span>
-                  )}
+            board={<>
+              {analyzeMode && (
+                <div className="analysis-eval-top">
+                  <EvalBar
+                    orientation="horizontal"
+                    boardOrientation={boardOrientation}
+                    evaluation={liveEval}
+                    fen={fen}
+                    liveMate={liveLine?.mate}
+                    continuation={liveLine?.pv}
+                  />
                 </div>
-
-                {feedback && (
-                  <div
-                    role="status"
-                    className={`rounded-xl border px-3.5 py-3 text-xs font-semibold ${
-                      feedback.kind === "success"
-                        ? "border-[#81b64c]/40 bg-[#81b64c]/15 text-[#c8eba9]"
-                        : feedback.kind === "error"
-                          ? "border-red-500/35 bg-red-950/30 text-red-200"
-                          : "border-[#363430] bg-[#1b1a17] text-[#e0deda]"
-                    }`}
-                  >
-                    {feedback.text}
+              )}
+              <div className="analysis-board-row w-full flex items-stretch gap-2">
+                {analyzeMode && (
+                  <div className="analysis-eval-side shrink-0">
+                    <EvalBar
+                      orientation="vertical"
+                      boardOrientation={boardOrientation}
+                      evaluation={liveEval}
+                      fen={fen}
+                      liveMate={liveLine?.mate}
+                      continuation={liveLine?.pv}
+                    />
                   </div>
                 )}
+                <div className="flex-1 min-w-0">
+                  <ChessBoard
+                    id="daily-puzzle-board"
+                    position={fen}
+                    lastMove={lastMove}
+                    boardOrientation={boardOrientation}
+                    onPieceDrop={handlePieceDrop}
+                    arrows={hintArrows}
+                    bestMoveArrow={bestMoveArrow}
+                    classification={!analyzeMode && completed ? (progress?.status === "solved" ? "BEST" : "GOOD") : undefined}
+                    badgeSquare={!analyzeMode && completed ? lastMove?.to : undefined}
+                    mode="interactive"
+                  />
+                </div>
+              </div>
+            </>}
+            tools={
+              <div className="flex flex-col gap-3 w-full">
+                <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-4 w-full">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-base font-bold text-white">Lichess Daily Puzzle</h2>
+                        <span className="rounded-md bg-[#1b1a17] border border-[#363430] px-2 py-0.5 text-xs font-mono font-bold text-[#a5ce76]">
+                          {puzzle.rating}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#9e9b94] mt-1">
+                        {puzzle.themes.slice(0, 4).map(formatPuzzleTheme).join(" · ") || "Tactical puzzle"}
+                      </p>
+                    </div>
+                    {progress && progress.status !== "unattempted" && (
+                      <span
+                        className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded-md ${
+                          progress.status === "solved"
+                            ? "bg-[#81b64c]/20 text-[#a5ce76]"
+                            : progress.status === "assisted"
+                              ? "bg-[#d4b184]/20 text-[#d4b184]"
+                              : "bg-[#363430] text-[#d1cec7]"
+                        }`}
+                      >
+                        {progress.status}
+                      </span>
+                    )}
+                  </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={handleHint}
-                    disabled={completed}
-                    className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#e0deda]"
-                  >
-                    {hintLevel === 0 ? "Hint" : "Show Move"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRevealSolution}
-                    disabled={completed}
-                    className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#d4b184]"
-                  >
-                    Solution
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="py-2.5 rounded-xl border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 text-xs font-bold text-[#a5ce76]"
-                  >
-                    Retry
-                  </button>
+                  {feedback && (
+                    <div
+                      role="status"
+                      className={`rounded-xl border px-3.5 py-3 text-xs font-semibold ${
+                        feedback.kind === "success"
+                          ? "border-[#81b64c]/40 bg-[#81b64c]/15 text-[#c8eba9]"
+                          : feedback.kind === "error"
+                            ? "border-red-500/35 bg-red-950/30 text-red-200"
+                            : "border-[#363430] bg-[#1b1a17] text-[#e0deda]"
+                      }`}
+                    >
+                      {feedback.text}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleHint}
+                      disabled={completed || analyzeMode}
+                      className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#e0deda]"
+                    >
+                      {hintLevel === 0 ? "Hint" : "Show Move"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRevealSolution}
+                      disabled={completed || analyzeMode}
+                      className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#d4b184]"
+                    >
+                      Solution
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRetry}
+                      className="py-2.5 rounded-xl border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 text-xs font-bold text-[#a5ce76]"
+                    >
+                      Retry
+                    </button>
+                  </div>
+
+                  {completed && (
+                    <button
+                      type="button"
+                      onClick={() => setAnalyzeMode((v) => !v)}
+                      className={`w-full py-2.5 rounded-xl text-xs font-extrabold transition-colors ${
+                        analyzeMode
+                          ? "border border-[#484541] bg-[#1b1a17] text-[#e0deda] hover:bg-[#302e2a]"
+                          : "bg-[#81b64c] hover:bg-[#72a342] text-white"
+                      }`}
+                    >
+                      {analyzeMode ? "Hide Stockfish Analysis" : "Analyze with Stockfish"}
+                    </button>
+                  )}
+
+                  <div className="pt-3 border-t border-[#363430] flex items-center justify-between text-xs text-[#9e9b94]">
+                    <span>Puzzle #{puzzle.id}</span>
+                    <a
+                      href={puzzle.trainingUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[#a5ce76] hover:underline font-semibold"
+                    >
+                      Powered by Lichess ↗
+                    </a>
+                  </div>
                 </div>
 
-                <div className="pt-3 border-t border-[#363430] flex items-center justify-between text-xs text-[#9e9b94]">
-                  <span>Puzzle #{puzzle.id}</span>
-                  <a
-                    href={puzzle.trainingUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#a5ce76] hover:underline font-semibold"
-                  >
-                    Powered by Lichess ↗
-                  </a>
-                </div>
+                {analyzeMode && (
+                  <AnalysisLines
+                    fen={fen}
+                    lines={liveLines}
+                    depth={liveDepth}
+                    multipv={3}
+                    enabled={analyzeMode}
+                    waiting={false}
+                  />
+                )}
               </div>
             }
           />

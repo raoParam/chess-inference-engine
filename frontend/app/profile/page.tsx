@@ -18,7 +18,8 @@ export default function ProfilePage(): React.JSX.Element {
   const favourites = useFavouriteGames();
 
   useEffect(() => {
-    if (username) setInput(username);
+    const id = requestAnimationFrame(() => setInput(username || ""));
+    return () => cancelAnimationFrame(id);
   }, [username]);
 
   return (
@@ -63,7 +64,7 @@ export default function ProfilePage(): React.JSX.Element {
               <p className="mt-1 text-sm text-[#b9b6af]">{username}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={() => { void sync(); }} disabled={isSyncing} className="px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-white text-sm font-bold">{isSyncing ? "Syncing…" : "Sync games"}</button>
-                <button type="button" onClick={disconnect} className="px-4 py-2.5 rounded-xl border border-[#484541] text-[#d1cec7] hover:bg-[#363430] text-sm font-bold">Disconnect</button>
+                <button type="button" onClick={() => { disconnect(); setInput(""); setSettingsOpen(false); }} className="px-4 py-2.5 rounded-xl border border-[#484541] text-[#d1cec7] hover:bg-[#363430] text-sm font-bold">Disconnect</button>
               </div>
               {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
             </section>}

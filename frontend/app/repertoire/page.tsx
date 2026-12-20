@@ -22,6 +22,7 @@ export default function RepertoirePage(): React.JSX.Element {
 
   const [colorTab, setColorTab] = useState<"white" | "black">("white");
   const [sourceFilter, setSourceFilter] = useState<"all" | "chesscom" | "bot">("all");
+  const [formatFilter, setFormatFilter] = useState<string>("all");
   const [periodFilter, setPeriodFilter] = useState<"all" | "30d" | "7d">("all");
   const [selectedOpening, setSelectedOpening] = useState<OpeningAggregate | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -37,6 +38,11 @@ export default function RepertoirePage(): React.JSX.Element {
     [chessComGames, botGames, username]
   );
 
+  const timeFormats = useMemo(
+    () => Array.from(new Set(allGames.map((g) => g.timeClass).filter(Boolean))),
+    [allGames]
+  );
+
   const filteredGames = useMemo(() => {
     const cutoff =
       periodFilter === "7d"
@@ -46,10 +52,11 @@ export default function RepertoirePage(): React.JSX.Element {
           : 0;
     return allGames.filter((g) => {
       if (sourceFilter !== "all" && g.source !== sourceFilter) return false;
+      if (formatFilter !== "all" && g.timeClass !== formatFilter) return false;
       if (cutoff > 0 && g.playedAtMs < cutoff) return false;
       return true;
     });
-  }, [allGames, sourceFilter, periodFilter]);
+  }, [allGames, sourceFilter, formatFilter, periodFilter, referenceNow]);
 
   const summary = useMemo(() => {
     void bookLoaded;
@@ -93,6 +100,20 @@ export default function RepertoirePage(): React.JSX.Element {
               <option value="all">All Sources</option>
               <option value="chesscom">Chess.com</option>
               <option value="bot">Bot Games</option>
+            </select>
+            <select
+              aria-label="Filter time format"
+              value={formatFilter}
+              onChange={(e) => {
+                setFormatFilter(e.target.value);
+                setSelectedOpening(null);
+              }}
+              className="rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs font-semibold text-white capitalize"
+            >
+              <option value="all">All Formats</option>
+              {timeFormats.map((fmt) => (
+                <option key={fmt} value={fmt}>{fmt}</option>
+              ))}
             </select>
             <select
               aria-label="Filter time period"

@@ -1,7 +1,14 @@
 "use client";
 
 import { Chess } from "chess.js";
-import { toLocalDateKey } from "@/lib/streak/learningStreak";
+import { getCurrentLearningIdentity, getLearningIdentity, toLocalDateKey } from "@/lib/streak/learningStreak";
+
+export function formatPuzzleTheme(theme: string): string {
+  return theme
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 export interface LichessDailyPuzzleResponse {
   game: {
@@ -135,7 +142,7 @@ export async function fetchDailyPuzzle(forceRefresh = false): Promise<LichessDai
   return data;
 }
 
-export function loadPuzzleProgress(puzzleId: string): PuzzleProgress {
+export function loadPuzzleProgress(puzzleId: string, username?: string | null): PuzzleProgress {
   const defaultProgress: PuzzleProgress = {
     puzzleId,
     dateKey: toLocalDateKey(),
@@ -149,22 +156,24 @@ export function loadPuzzleProgress(puzzleId: string): PuzzleProgress {
     const raw = localStorage.getItem(PUZZLE_PROGRESS_KEY);
     if (!raw) return defaultProgress;
     const parsed = JSON.parse(raw) as Record<string, PuzzleProgress>;
-    return parsed[puzzleId] || defaultProgress;
+    const identity = username !== undefined ? getLearningIdentity(username) : getCurrentLearningIdentity();
+    return parsed[`${identity}|${puzzleId}`] || defaultProgress;
   } catch {
     return defaultProgress;
   }
 }
 
-export function savePuzzleProgress(progress: PuzzleProgress): void {
+export function savePuzzleProgress(progress: PuzzleProgress, username?: string | null): void {
   if (typeof window === "undefined") return;
   try {
     const raw = localStorage.getItem(PUZZLE_PROGRESS_KEY);
     const parsed = raw ? (JSON.parse(raw) as Record<string, PuzzleProgress>) : {};
+    const identity = username !== undefined ? getLearningIdentity(username) : getCurrentLearningIdentity();
     const keys = Object.keys(parsed);
-    if (keys.length > 30) {
+    if (keys.length > 60) {
       delete parsed[keys[0]];
     }
-    parsed[progress.puzzleId] = progress;
+    parsed[`${identity}|${progress.puzzleId}`] = progress;
     localStorage.setItem(PUZZLE_PROGRESS_KEY, JSON.stringify(parsed));
   } catch {}
 }

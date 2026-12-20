@@ -62,13 +62,36 @@ function extractOpeningFromPgn(pgn?: string | null): { name?: string; eco?: stri
   return { eco };
 }
 
+export function generalizeOpeningName(raw: string): string {
+  let name = raw.replace(/\s+/g, " ").trim();
+  if (!name) return "";
+
+  // Drop comma-separated sub-variations (e.g., "Sicilian Defense: Rossolimo Attack, Tal Variation" -> "Sicilian Defense: Rossolimo Attack")
+  if (name.includes(",")) {
+    name = name.split(",")[0].trim();
+  }
+
+  // Drop trailing generic "Normal Variation" / "Main Line" when preceded by a family name
+  name = name.replace(/\b(Normal Variation|Main Line)\b/i, "").replace(/[:\s]+$/, "").trim();
+
+  // For space-separated ECO slug names (no colon) with >= 5 words ending in "<Sub> Variation/Line", strip the deep sub-variation
+  if (!name.includes(":")) {
+    const words = name.split(" ");
+    if (words.length >= 5 && /^(Variation|Line|Gambit|Attack)$/i.test(words[words.length - 1])) {
+      name = words.slice(0, -2).join(" ");
+    }
+  }
+
+  return name || raw.trim();
+}
+
 function resolveOpening(game: UnifiedGame): { name: string; eco: string | null; identified: boolean } {
   if (game.openingName && game.openingName.trim() && game.openingName !== "Opening unavailable") {
-    return { name: game.openingName.trim(), eco: game.eco || null, identified: true };
+    return { name: generalizeOpeningName(game.openingName), eco: game.eco || null, identified: true };
   }
   const fromPgn = extractOpeningFromPgn(game.pgn);
   if (fromPgn.name) {
-    return { name: fromPgn.name, eco: fromPgn.eco || game.eco || null, identified: true };
+    return { name: generalizeOpeningName(fromPgn.name), eco: fromPgn.eco || game.eco || null, identified: true };
   }
   return { name: "Unidentified Opening", eco: fromPgn.eco || game.eco || null, identified: false };
 }

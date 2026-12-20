@@ -82,12 +82,14 @@ function PlayBotsContent(): React.JSX.Element {
   );
 
   useEffect(() => {
-    setSelectedBot(initialBot);
-  }, [initialBot]);
-
-  useEffect(() => {
+    // Pre-warm Stockfish WASM worker so 1+0 bullet clocks don't lose time on first move
+    if (!engineRef.current) {
+      engineRef.current = new StockfishEngine("lite", 16);
+      void engineRef.current.setOptions({}).catch(() => {});
+    }
+    const counter = gameIdRef;
     return () => {
-      gameIdRef.current++;
+      counter.current++;
       engineRef.current?.terminate();
       engineRef.current = null;
     };
@@ -194,31 +196,34 @@ function PlayBotsContent(): React.JSX.Element {
     const turn = chessRef.current.turn();
     const interval = window.setInterval(() => {
       if (turn === "w") {
-        setWhiteTime((prev) => {
-          if (prev === null) return null;
-          const next = Math.max(0, prev - 0.1);
-          if (next <= 0) {
-            gameIdRef.current++;
-            setBotThinking(false);
-            setOutcome({ result: "0-1", reason: "Time out" });
-          }
-          return next;
-        });
+        setWhiteTime((prev) => (prev === null ? null : Math.max(0, prev - 0.1)));
       } else {
-        setBlackTime((prev) => {
-          if (prev === null) return null;
-          const next = Math.max(0, prev - 0.1);
-          if (next <= 0) {
-            gameIdRef.current++;
-            setBotThinking(false);
-            setOutcome({ result: "1-0", reason: "Time out" });
-          }
-          return next;
-        });
+        setBlackTime((prev) => (prev === null ? null : Math.max(0, prev - 0.1)));
       }
     }, 100);
     return () => window.clearInterval(interval);
   }, [gameStarted, outcome, fen, timeFormat.initialSeconds]);
+
+  // Resolve flag/timeout cleanly outside state updaters
+  useEffect(() => {
+    if (!gameStarted || outcome || timeFormat.initialSeconds === null) return;
+    if (whiteTime !== null && whiteTime <= 0) {
+      gameIdRef.current++;
+      const id = requestAnimationFrame(() => {
+        setBotThinking(false);
+        setOutcome({ result: "0-1", reason: "Time out" });
+      });
+      return () => cancelAnimationFrame(id);
+    }
+    if (blackTime !== null && blackTime <= 0) {
+      gameIdRef.current++;
+      const id = requestAnimationFrame(() => {
+        setBotThinking(false);
+        setOutcome({ result: "1-0", reason: "Time out" });
+      });
+      return () => cancelAnimationFrame(id);
+    }
+  }, [gameStarted, outcome, whiteTime, blackTime, timeFormat.initialSeconds]);
 
   const handlePlayerDrop = useCallback(
     (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n"): boolean => {

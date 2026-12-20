@@ -31,12 +31,12 @@ type ThemeState = {
 
 const STORAGE_KEY = "chesslysis_appearance";
 const ThemeContext = createContext<ThemeState>({
-  boardTheme: "walnut", pieceTheme: "minimal", setBoardTheme: () => {}, setPieceTheme: () => {},
+  boardTheme: "walnut", pieceTheme: "merida", setBoardTheme: () => {}, setPieceTheme: () => {},
 });
 
 export function ChessThemeProvider({ children }: { children: ReactNode }) {
   const [boardTheme, setBoardTheme] = useState<BoardTheme>("walnut");
-  const [pieceTheme, setPieceTheme] = useState<PieceTheme>("minimal");
+  const [pieceTheme, setPieceTheme] = useState<PieceTheme>("merida");
   const [ready, setReady] = useState(false);
 
   useEffect(() => {

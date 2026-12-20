@@ -15,11 +15,13 @@ import { mergeUnifiedGames, openUnifiedGame, type UnifiedGame } from "@/lib/hist
 import { buildRepertoireSummary } from "@/lib/repertoire/openingStats";
 import {
   fetchDailyPuzzle,
+  formatPuzzleTheme,
   loadPuzzleProgress,
   reconstructDailyPuzzle,
   type PuzzleProgress,
   type ReconstructedPuzzle,
 } from "@/lib/puzzles/dailyPuzzle";
+import { getLearningStreakSummary, subscribeStreakUpdates } from "@/lib/streak/learningStreak";
 import { getFallbackAvatarUrl } from "@/lib/avatars";
 import { getLatestAnalysis, subscribeAnalysisStatus, type StoredAnalysisStatus } from "@/lib/analysisStorage";
 import "./game-library.css";
@@ -103,7 +105,7 @@ function QuickStatPanel({ title, subtitle, stats }: { title: string; subtitle: s
 
 export default function HomePage() {
   const router = useRouter();
-  const { profile, username, games: chessComGames, isRestoring } = useChessCom();
+  const { profile, username, games: chessComGames } = useChessCom();
 
   const [botGames, setBotGames] = useState<BotGameRecord[]>([]);
   const [dailyPuzzle, setDailyPuzzle] = useState<ReconstructedPuzzle | null>(null);
@@ -113,6 +115,7 @@ export default function HomePage() {
 
   const [analysisStatuses, setAnalysisStatuses] = useState<Record<string, StoredAnalysisStatus>>({});
   const [openError, setOpenError] = useState<string | null>(null);
+  const [currentStreak, setCurrentStreak] = useState<number>(0);
   const openingGamesRef = useRef(new Set<string>());
 
   useEffect(() => {
@@ -122,12 +125,27 @@ export default function HomePage() {
 
   useEffect(() => {
     let cancelled = false;
+    const refresh = () => {
+      void getLearningStreakSummary(username).then((s) => {
+        if (!cancelled) setCurrentStreak(s.currentStreak);
+      });
+    };
+    refresh();
+    const unsub = subscribeStreakUpdates(() => refresh());
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [username]);
+
+  useEffect(() => {
+    let cancelled = false;
     void fetchDailyPuzzle(false)
       .then((data) => {
         if (cancelled) return;
         const reconstructed = reconstructDailyPuzzle(data);
         setDailyPuzzle(reconstructed);
-        setPuzzleProgress(loadPuzzleProgress(reconstructed.id));
+        setPuzzleProgress(loadPuzzleProgress(reconstructed.id, username));
         setPuzzleError(false);
       })
       .catch(() => {
@@ -137,7 +155,7 @@ export default function HomePage() {
         if (!cancelled) setPuzzleLoading(false);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [username]);
 
   const unifiedGames = useMemo(
     () => mergeUnifiedGames(chessComGames, botGames, username),
@@ -184,6 +202,14 @@ export default function HomePage() {
   };
 
   const WhiteKing = SVG_PIECES.wk;
+  const streakColors =
+    currentStreak >= 14
+      ? { bg: "bg-[#ef4444]/15 border-[#ef4444]/40 text-[#fca5a5]", flame: "#ef4444", inner: "#fde047" }
+      : currentStreak >= 7
+        ? { bg: "bg-[#f97316]/15 border-[#f97316]/40 text-[#fdba74]", flame: "#f97316", inner: "#fef08a" }
+        : currentStreak >= 3
+          ? { bg: "bg-[#f59e0b]/15 border-[#f59e0b]/40 text-[#fcd34d]", flame: "#f59e0b", inner: "#fef9c3" }
+          : { bg: "bg-[#3b82f6]/15 border-[#3b82f6]/35 text-[#93c5fd]", flame: "#3b82f6", inner: "#bae6fd" };
 
   return (
     <NavigationShell>
@@ -193,37 +219,44 @@ export default function HomePage() {
           <div className="flex items-center gap-3 min-w-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/icon.png" alt="Chesslysis" className="size-9 rounded-xl object-contain shrink-0" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
-                {username && (
-                  <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#a5ce76] font-semibold bg-[#81b64c]/15 px-2 py-0.5 rounded-full">
-                    <span className="size-1.5 rounded-full bg-[#81b64c]" />
-                    {username}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-[#9e9b94] truncate">
-                {isRestoring ? "Restoring session…" : username ? `Connected as ${profile?.name || username}` : "Local training session · Connect Chess.com anytime"}
-              </p>
-            </div>
+            <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
           </div>
-          <Link
-            href="/profile"
-            className="flex items-center gap-2 rounded-xl border border-[#363430] bg-[#262522] hover:border-[#69665d] px-3 py-2 text-xs font-bold text-white shrink-0 transition-colors"
-          >
-            {username ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={profile?.avatar || getFallbackAvatarUrl(username)}
-                alt=""
-                className="size-5 rounded-md object-cover"
-              />
-            ) : (
-              <WhiteKing size={18} />
-            )}
-            <span>{username ? "Profile" : "Connect"}</span>
-          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/profile#streak"
+              title={`Learning streak: ${currentStreak} ${currentStreak === 1 ? "day" : "days"}`}
+              aria-label={`Learning streak ${currentStreak} days`}
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold tabular-nums transition-colors ${streakColors.bg}`}
+            >
+              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M12.5 2C12.5 2 18 6.8 18 12.6C18 16.5 15.2 20 12 20C8.8 20 6 16.8 6 13.2C6 10.1 7.8 7.5 9.2 6.1C9.2 6.1 8.9 8.7 10.5 9.8C10.5 9.8 10.1 5.8 12.5 2Z"
+                  fill={streakColors.flame}
+                />
+                <path
+                  d="M12.1 11.4C12.1 11.4 14.5 13.3 14.5 15.6C14.5 17.3 13.4 18.6 12 18.6C10.6 18.6 9.5 17.3 9.5 15.6C9.5 14.1 10.6 12.6 12.1 11.4Z"
+                  fill={streakColors.inner}
+                />
+              </svg>
+              <span>{currentStreak}</span>
+            </Link>
+            <Link
+              href="/profile"
+              className="flex items-center gap-2 rounded-xl border border-[#363430] bg-[#262522] hover:border-[#69665d] px-3 py-2 text-xs font-bold text-white shrink-0 transition-colors"
+            >
+              {username ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={profile?.avatar || getFallbackAvatarUrl(username)}
+                  alt=""
+                  className="size-5 rounded-md object-cover"
+                />
+              ) : (
+                <WhiteKing size={18} />
+              )}
+              <span>{username ? "Profile" : "Connect"}</span>
+            </Link>
+          </div>
         </header>
 
         {/* Primary Actions: Play vs Bots + Daily Puzzle */}
@@ -284,11 +317,11 @@ export default function HomePage() {
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#a8a6a2] mt-1 capitalize line-clamp-2">
+                <p className="text-xs text-[#a8a6a2] mt-1 line-clamp-2">
                   {puzzleError
                     ? "Could not reach Lichess right now."
                     : dailyPuzzle
-                      ? `${dailyPuzzle.playerColor} to move · ${dailyPuzzle.themes.slice(0, 3).join(", ")}`
+                      ? `${dailyPuzzle.playerColor === "white" ? "White" : "Black"} to move · ${dailyPuzzle.themes.slice(0, 3).map(formatPuzzleTheme).join(", ")}`
                       : "Loading today's tactical challenge…"}
                 </p>
                 {puzzleProgress && puzzleProgress.status !== "unattempted" && (
@@ -303,12 +336,6 @@ export default function HomePage() {
                   className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-extrabold text-white transition-colors"
                 >
                   {puzzleProgress?.status === "solved" ? "Review Puzzle" : "Solve Puzzle"}
-                </Link>
-                <Link
-                  href="/analyse"
-                  className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#69665d] px-3.5 py-2 text-xs font-bold text-[#e0deda] transition-colors"
-                >
-                  Free Analysis
                 </Link>
               </div>
             </div>
