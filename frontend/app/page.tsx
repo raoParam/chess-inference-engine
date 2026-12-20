@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
+import BotAvatar from "@/components/BotAvatar";
+import { BOTS } from "@/lib/bots/botConfig";
 import { useChessCom } from "@/lib/ChessComContext";
 import { getChessComGame, type ChessComGame } from "@/lib/api";
 import { getLatestAnalysis, subscribeAnalysisStatus, type StoredAnalysisStatus } from "@/lib/analysisStorage";
@@ -295,6 +297,42 @@ export default function HomePage() {
             {visibleCount < filteredGames.length && <button type="button" onClick={() => setVisibleCount(count => count + 12)} className="library-control mx-auto font-semibold">Load more games · {filteredGames.length - visibleCount} remaining</button>}
           </>}
         </>}
+
+        <section className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-6 flex flex-col gap-4" aria-label="Play vs Bots">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-white">Play vs Bots</h2>
+              <p className="text-xs sm:text-sm text-[#a8a6a2]">Test your skills from Beginner to Advanced, then analyze your game afterward.</p>
+            </div>
+            <Link href="/play" className="text-xs sm:text-sm font-bold text-[#81b64c] hover:text-[#9bd15d]">
+              Open Bot Arena →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            {BOTS.map((bot) => (
+              <Link
+                key={bot.id}
+                href={`/play?bot=${bot.id}`}
+                className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] p-3.5 flex items-start gap-3 transition-colors group"
+              >
+                <BotAvatar bot={bot} className="size-12" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-white group-hover:text-[#a5ce76] truncate">{bot.name}</span>
+                    <span className="text-xs font-mono font-bold text-[#a5ce76] shrink-0">{bot.rating}</span>
+                  </div>
+                  <span
+                    className="inline-block text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mt-0.5"
+                    style={{ backgroundColor: `${bot.accent}22`, color: bot.accent }}
+                  >
+                    {bot.tier}
+                  </span>
+                  <p className="text-xs text-[#a8a6a2] mt-1.5 leading-snug line-clamp-2">{bot.tagline}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
       </div>
     </NavigationShell>
   );

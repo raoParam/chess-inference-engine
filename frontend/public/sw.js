@@ -18,7 +18,7 @@ self.addEventListener("fetch", (event) => {
 
   const isSameOriginAsset =
     url.origin === self.location.origin &&
-    (url.pathname.startsWith("/pieces/") || url.pathname === "/coach.webp" || url.pathname.startsWith("/icon"));
+    (url.pathname.startsWith("/pieces/") || url.pathname.startsWith("/bots/") || url.pathname === "/coach.webp" || url.pathname.startsWith("/icon"));
 
   const isAvatarAsset =
     url.hostname === "api.dicebear.com" ||

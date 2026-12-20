@@ -209,6 +209,19 @@ export class StockfishEngine {
     });
   }
 
+  setOptions(options: Record<string, string | number | boolean>): Promise<void> {
+    const task = this.queue.then(async () => {
+      await this.init();
+      await this.stopActiveSearch();
+      for (const [name, value] of Object.entries(options)) {
+        this.send(`setoption name ${name} value ${value}`);
+      }
+      this.send("ucinewgame");
+    });
+    this.queue = task.then(() => undefined, () => undefined);
+    return task;
+  }
+
   analyze(fen: string, opts: AnalyzeOptions): Promise<EngineEval> {
     const task = this.queue.then(async () => {
       await this.init();
