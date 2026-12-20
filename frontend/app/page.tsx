@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
-import BotAvatar from "@/components/BotAvatar";
-import { BOTS } from "@/lib/bots/botConfig";
 import { useChessCom } from "@/lib/ChessComContext";
 import { getChessComGame, type ChessComGame } from "@/lib/api";
 import { getLatestAnalysis, subscribeAnalysisStatus, type StoredAnalysisStatus } from "@/lib/analysisStorage";
 import { SVG_PIECES, type PieceCode } from "@/lib/pieces/ChessPieceSvg";
+import { BOTS } from "@/lib/bots/botConfig";
+import { botGameToChessComGame, loadBotGames, type BotGameRecord } from "@/lib/bots/botStorage";
 import "./game-library.css";
 
 const MiniBoard = React.memo(function MiniBoard({ game, flipped }: { game: ChessComGame; flipped: boolean }) {
@@ -179,6 +179,9 @@ function GameCard({ game, username, status, onOpen }: {
 export default function HomePage() {
   const router = useRouter();
   const { profile, username, games, isRestoring, isSyncing, error, selectedYear, selectedMonth, sync } = useChessCom();
+  const [sourceFilter, setSourceFilter] = useState<"chesscom" | "bots">("chesscom");
+  const [botFilter, setBotFilter] = useState<string>("all");
+  const [botGames, setBotGames] = useState<BotGameRecord[]>([]);
   const [resultFilter, setResultFilter] = useState("all");
   const [timeFilter, setTimeFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -189,27 +192,77 @@ export default function HomePage() {
   const now = new Date();
   const year = selectedYear ?? now.getFullYear();
   const month = selectedMonth ?? now.getMonth() + 1;
+
+  useEffect(() => {
+    setBotGames(loadBotGames());
+  }, []);
+
+  useEffect(() => {
+    if (!isRestoring && (!profile || !username) && botGames.length > 0) {
+      setSourceFilter("bots");
+    }
+  }, [isRestoring, profile, username, botGames.length]);
+
+  const activeBotMode = sourceFilter === "bots" || !profile || !username;
+
   const filteredGames = useMemo(() => games.filter(game => {
     if (resultFilter !== "all" && game.player_result !== resultFilter) return false;
     if (timeFilter !== "all" && game.time_class !== timeFilter) return false;
     const opponent = game.white.username.toLowerCase() === username?.toLowerCase() ? game.black.username : game.white.username;
     return opponent.toLowerCase().includes(search.trim().toLowerCase());
   }), [games, resultFilter, timeFilter, search, username]);
+
+  const filteredBotGames = useMemo(() => botGames.filter(game => {
+    if (resultFilter !== "all" && game.playerResult !== resultFilter) return false;
+    if (botFilter !== "all" && game.botId !== botFilter) return false;
+    return true;
+  }), [botGames, resultFilter, botFilter]);
+
+  const activeStatsSource = activeBotMode
+    ? botGames.map(g => ({ player_result: g.playerResult }))
+    : games;
   const stats = useMemo(() => ({
-    wins: games.filter(g => g.player_result === "win").length,
-    losses: games.filter(g => g.player_result === "loss").length,
-    draws: games.filter(g => g.player_result === "draw").length,
-  }), [games]);
+    wins: activeStatsSource.filter(g => g.player_result === "win").length,
+    losses: activeStatsSource.filter(g => g.player_result === "loss").length,
+    draws: activeStatsSource.filter(g => g.player_result === "draw").length,
+  }), [activeStatsSource]);
   const timeClasses = Array.from(new Set(games.map(g => g.time_class).filter(Boolean))) as string[];
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all(games.map(async game => [game.uuid, await getLatestAnalysis(game.uuid)] as const)).then(entries => {
+    const ids = [...games.map(g => g.uuid), ...botGames.map(g => g.id)];
+    if (ids.length === 0) return;
+    void Promise.all(ids.map(async uuid => [uuid, await getLatestAnalysis(uuid)] as const)).then(entries => {
       if (!cancelled) setAnalysisStatuses(Object.fromEntries(entries.filter(([, record]) => record?.status).map(([uuid, record]) => [uuid, record!.status])));
     });
     return () => { cancelled = true; };
-  }, [games]);
+  }, [games, botGames]);
   useEffect(() => subscribeAnalysisStatus((uuid, status) => setAnalysisStatuses(current => ({ ...current, [uuid]: status }))), []);
+
+  function openBotGame(record: BotGameRecord) {
+    const whiteIsPlayer = record.playerColor === "white";
+    sessionStorage.setItem("analysis_meta", JSON.stringify({
+      pgn: record.pgn,
+      gameId: record.id,
+      chessComGameUuid: record.id,
+      isBotGame: true,
+      useLlm: true,
+      userProvider: "gemini",
+      isFast: true,
+      white: {
+        username: whiteIsPlayer ? record.playerName : `${record.botName} (Bot)`,
+        rating: whiteIsPlayer ? undefined : record.botRating,
+        avatar: whiteIsPlayer ? profile?.avatar : `/bots/${record.botName}.png`,
+      },
+      black: {
+        username: whiteIsPlayer ? `${record.botName} (Bot)` : record.playerName,
+        rating: whiteIsPlayer ? record.botRating : undefined,
+        avatar: whiteIsPlayer ? `/bots/${record.botName}.png` : profile?.avatar,
+      },
+    }));
+    sessionStorage.removeItem("current_game_analysis");
+    router.push(`/analyse/${encodeURIComponent(record.id)}`);
+  }
 
   async function openGame(game: ChessComGame) {
     if (openingGamesRef.current.has(game.uuid)) return;
@@ -235,34 +288,50 @@ export default function HomePage() {
   return (
     <NavigationShell>
       <div className="library-page w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-6">
-        {isRestoring ? <div className="library-empty animate-pulse">Loading game library…</div> : !profile || !username ? (
+        {isRestoring ? <div className="library-empty animate-pulse">Loading game library…</div> : (!profile || !username) && botGames.length === 0 ? (
           <div className="min-h-[70vh] grid place-items-center">
             <div className="library-empty max-w-xl">
               <h1 className="text-3xl font-bold text-white">Build your game library</h1>
-              <p className="my-5 text-sm">Connect a public Chess.com username to retrieve games and review your play in Chesslysis. No password or account login is required.</p>
-              <Link href="/profile" className="library-sync inline-flex">Connect Chess.com profile</Link>
+              <p className="my-5 text-sm">Connect a public Chess.com username to retrieve games and review your play in Chesslysis, or challenge our built-in bots.</p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Link href="/profile" className="library-sync inline-flex">Connect Chess.com profile</Link>
+                <Link href="/play" className="library-control inline-flex font-semibold">Play vs Bots</Link>
+              </div>
               <p className="mt-5 text-xs">Chesslysis is independent and is not affiliated with Chess.com.</p>
             </div>
           </div>
         ) : <>
           <header className="library-header">
             <div>
-              <p className="flex items-center gap-2 text-sm font-medium text-[#b7b9ad]"><span className="h-2 w-2 rounded-full bg-[#a5d477]" /> {username} · Chess.com</p>
+              <p className="flex items-center gap-2 text-sm font-medium text-[#b7b9ad]">
+                <span className="h-2 w-2 rounded-full bg-[#a5d477]" />
+                {activeBotMode ? "Bot Arena · Local History" : `${username} · Chess.com`}
+              </p>
               <h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#f5f5ee]">Game library</h1>
             </div>
             <div className="flex items-center flex-wrap gap-2">
-              <MonthPicker year={year} month={month} joined={profile.joined} disabled={isSyncing}
-                onSelect={(y, m) => { setVisibleCount(12); setTimeFilter("all"); void sync(y, m); }} />
-              <button type="button" onClick={() => void sync(year, month)} disabled={isSyncing} className="library-sync flex items-center gap-2">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3"/></svg>
-                {isSyncing ? "Syncing…" : "Sync games"}
-              </button>
+              <Link href="/play" className="library-control flex items-center gap-2 font-semibold">
+                Play vs Bots
+              </Link>
+              {!activeBotMode && profile && (
+                <>
+                  <MonthPicker year={year} month={month} joined={profile.joined} disabled={isSyncing}
+                    onSelect={(y, m) => { setVisibleCount(12); setTimeFilter("all"); void sync(y, m); }} />
+                  <button type="button" onClick={() => void sync(year, month)} disabled={isSyncing} className="library-sync flex items-center gap-2">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3"/></svg>
+                    {isSyncing ? "Syncing…" : "Sync games"}
+                  </button>
+                </>
+              )}
+              {(!profile || !username) && (
+                <Link href="/profile" className="library-sync inline-flex">Connect Chess.com</Link>
+              )}
             </div>
           </header>
           {(error || openError) && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{openError || error}</div>}
-          <section className="library-stats grid grid-cols-2 lg:grid-cols-4" aria-label="Monthly game statistics">
+          <section className="library-stats grid grid-cols-2 lg:grid-cols-4" aria-label={activeBotMode ? "Bot game statistics" : "Monthly game statistics"}>
             {[
-              ["Games played", games.length, "text-[#f3f3eb]"],
+              ["Games played", activeBotMode ? botGames.length : games.length, "text-[#f3f3eb]"],
               ["Wins", stats.wins, "text-[#b2e18a]"],
               ["Losses", stats.losses, "text-[#f3a59a]"],
               ["Draws", stats.draws, "text-[#d5d4c9]"],
@@ -275,64 +344,76 @@ export default function HomePage() {
             ))}
           </section>
           <div className="flex flex-wrap gap-3 items-stretch sm:items-center">
+            {profile && username && (
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#22241f] border border-[#373a31] w-fit" role="group" aria-label="Game source">
+                <button type="button" aria-pressed={!activeBotMode}
+                  onClick={() => { setSourceFilter("chesscom"); setVisibleCount(12); }}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold ${!activeBotMode ? "bg-[#b1dc8a] text-[#182016]" : "text-[#b9bdaf] hover:text-white"}`}>
+                  Chess.com ({games.length})
+                </button>
+                <button type="button" aria-pressed={activeBotMode}
+                  onClick={() => { setSourceFilter("bots"); setVisibleCount(12); }}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold ${activeBotMode ? "bg-[#b1dc8a] text-[#182016]" : "text-[#b9bdaf] hover:text-white"}`}>
+                  Bot Games ({botGames.length})
+                </button>
+              </div>
+            )}
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#22241f] border border-[#373a31] w-fit">
               {["all", "win", "loss", "draw"].map((value, i) => <button key={value} type="button" aria-pressed={resultFilter === value}
                 onClick={() => { setResultFilter(value); setVisibleCount(12); }}
                 className={`px-3 py-2 rounded-lg text-xs font-semibold ${resultFilter === value ? "bg-[#b1dc8a] text-[#182016]" : "text-[#b9bdaf] hover:text-white"}`}>{["All", "Wins", "Losses", "Draws"][i]}</button>)}
             </div>
-            <input value={search} onChange={e => { setSearch(e.target.value); setVisibleCount(12); }} placeholder="Search opponent" aria-label="Search opponent" className="library-control flex-1 min-w-[160px]" />
-            {timeClasses.length > 0 && <select value={timeFilter} onChange={e => { setTimeFilter(e.target.value); setVisibleCount(12); }} aria-label="Filter time class" className="library-control capitalize">
-              <option value="all">All formats</option>
-              {timeClasses.map(time => <option key={time} value={time}>{time}</option>)}
-            </select>}
+            {activeBotMode ? (
+              <select value={botFilter} onChange={e => { setBotFilter(e.target.value); setVisibleCount(12); }} aria-label="Filter bot opponent" className="library-control">
+                <option value="all">All bots</option>
+                {BOTS.map(bot => <option key={bot.id} value={bot.id}>{bot.name} ({bot.rating} · {bot.tier})</option>)}
+              </select>
+            ) : (
+              <>
+                <input value={search} onChange={e => { setSearch(e.target.value); setVisibleCount(12); }} placeholder="Search opponent" aria-label="Search opponent" className="library-control flex-1 min-w-[160px]" />
+                {timeClasses.length > 0 && <select value={timeFilter} onChange={e => { setTimeFilter(e.target.value); setVisibleCount(12); }} aria-label="Filter time class" className="library-control capitalize">
+                  <option value="all">All formats</option>
+                  {timeClasses.map(time => <option key={time} value={time}>{time}</option>)}
+                </select>}
+              </>
+            )}
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-[#f2f3ea]">Games</h2>
-            <p className="text-xs text-[#aeb1a4]" aria-live="polite">{isSyncing ? "Loading archive…" : `Showing ${Math.min(visibleCount, filteredGames.length)} of ${filteredGames.length} games`}</p>
-          </div>
-          {filteredGames.length === 0 ? <div className="library-empty">{isSyncing ? "Loading your games…" : games.length === 0 ? "No games in this month." : "No games match these filters."}</div> : <>
-            <div className="library-grid">
-              {filteredGames.slice(0, visibleCount).map(game => <GameCard key={game.uuid} game={game} username={username} status={analysisStatuses[game.uuid]} onOpen={() => void openGame(game)} />)}
-            </div>
-            {visibleCount < filteredGames.length && <button type="button" onClick={() => setVisibleCount(count => count + 12)} className="library-control mx-auto font-semibold">Load more games · {filteredGames.length - visibleCount} remaining</button>}
-          </>}
-        </>}
-
-        <section className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-6 flex flex-col gap-4" aria-label="Play vs Bots">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg sm:text-xl font-bold text-white">Play vs Bots</h2>
-              <p className="text-xs sm:text-sm text-[#a8a6a2]">Test your skills from Beginner to Advanced, then analyze your game afterward.</p>
-            </div>
-            <Link href="/play" className="text-xs sm:text-sm font-bold text-[#81b64c] hover:text-[#9bd15d]">
-              Open Bot Arena →
-            </Link>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-            {BOTS.map((bot) => (
-              <Link
-                key={bot.id}
-                href={`/play?bot=${bot.id}`}
-                className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] p-3.5 flex items-start gap-3 transition-colors group"
-              >
-                <BotAvatar bot={bot} className="size-12" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-sm text-white group-hover:text-[#a5ce76] truncate">{bot.name}</span>
-                    <span className="text-xs font-mono font-bold text-[#a5ce76] shrink-0">{bot.rating}</span>
-                  </div>
-                  <span
-                    className="inline-block text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mt-0.5"
-                    style={{ backgroundColor: `${bot.accent}22`, color: bot.accent }}
-                  >
-                    {bot.tier}
-                  </span>
-                  <p className="text-xs text-[#a8a6a2] mt-1.5 leading-snug line-clamp-2">{bot.tagline}</p>
+          {activeBotMode ? (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-[#f2f3ea]">Bot Games</h2>
+                <p className="text-xs text-[#aeb1a4]" aria-live="polite">{`Showing ${Math.min(visibleCount, filteredBotGames.length)} of ${filteredBotGames.length} games`}</p>
+              </div>
+              {filteredBotGames.length === 0 ? <div className="library-empty">{botGames.length === 0 ? "No bot games played yet. Click Play vs Bots to start a match!" : "No bot games match these filters."}</div> : <>
+                <div className="library-grid">
+                  {filteredBotGames.slice(0, visibleCount).map(record => (
+                    <GameCard
+                      key={record.id}
+                      game={botGameToChessComGame(record)}
+                      username={record.playerName}
+                      status={analysisStatuses[record.id]}
+                      onOpen={() => openBotGame(record)}
+                    />
+                  ))}
                 </div>
-              </Link>
-            ))}
-          </div>
-        </section>
+                {visibleCount < filteredBotGames.length && <button type="button" onClick={() => setVisibleCount(count => count + 12)} className="library-control mx-auto font-semibold">Load more games · {filteredBotGames.length - visibleCount} remaining</button>}
+              </>}
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-[#f2f3ea]">Games</h2>
+                <p className="text-xs text-[#aeb1a4]" aria-live="polite">{isSyncing ? "Loading archive…" : `Showing ${Math.min(visibleCount, filteredGames.length)} of ${filteredGames.length} games`}</p>
+              </div>
+              {filteredGames.length === 0 ? <div className="library-empty">{isSyncing ? "Loading your games…" : games.length === 0 ? "No games in this month." : "No games match these filters."}</div> : <>
+                <div className="library-grid">
+                  {filteredGames.slice(0, visibleCount).map(game => <GameCard key={game.uuid} game={game} username={username || ""} status={analysisStatuses[game.uuid]} onOpen={() => void openGame(game)} />)}
+                </div>
+                {visibleCount < filteredGames.length && <button type="button" onClick={() => setVisibleCount(count => count + 12)} className="library-control mx-auto font-semibold">Load more games · {filteredGames.length - visibleCount} remaining</button>}
+              </>}
+            </>
+          )}
+        </>}
       </div>
     </NavigationShell>
   );

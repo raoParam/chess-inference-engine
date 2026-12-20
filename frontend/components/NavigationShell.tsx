@@ -13,7 +13,7 @@ export function useAnalysisFocus() { return useContext(FocusContext); }
 
 export default function NavigationShell({ children }: NavigationShellProps): React.JSX.Element {
   const pathname = usePathname();
-  const analysisPage = /^\/(analyse|analysis|analyze)(\/|$)/.test(pathname);
+  const analysisPage = /^\/(analyse|analysis|analyze|play)(\/|$)/.test(pathname);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [focused, setFocused] = useState(false);
   const [compactNav, setCompactNav] = useState(false);

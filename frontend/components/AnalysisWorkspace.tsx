@@ -13,7 +13,15 @@ export interface AnalysisPlayer {
   avatar?: string | null;
 }
 
-export function AnalysisHeader({ onSettings }: { onSettings: () => void }) {
+export function AnalysisHeader({
+  onSettings,
+  onFlipBoard,
+  title = "Analysis",
+}: {
+  onSettings?: () => void;
+  onFlipBoard?: () => void;
+  title?: string;
+}) {
   const { focused, toggleFocus } = useAnalysisFocus();
   const controlClass = "size-11 grid place-items-center rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors";
   return (
@@ -23,19 +31,28 @@ export function AnalysisHeader({ onSettings }: { onSettings: () => void }) {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
         </svg>
       </Link>
-      <h1 className="text-center text-base sm:text-lg font-bold text-white">Analysis</h1>
+      <h1 className="text-center text-base sm:text-lg font-bold text-white">{title}</h1>
       <div className="flex items-center gap-0.5">
+        {onFlipBoard && (
+          <button type="button" onClick={onFlipBoard} title="Flip board" aria-label="Flip board" className={controlClass}>
+            <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+            </svg>
+          </button>
+        )}
         <button type="button" onClick={toggleFocus} title={focused ? "Exit full screen" : "Full screen"} aria-label={focused ? "Exit full screen" : "Full screen"} className={controlClass}>
           <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4" />
           </svg>
         </button>
-        <button type="button" onClick={onSettings} title="Analysis settings" aria-label="Analysis settings" className={controlClass}>
-          <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-        </button>
+        {onSettings && (
+          <button type="button" onClick={onSettings} title="Analysis settings" aria-label="Analysis settings" className={controlClass}>
+            <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </button>
+        )}
       </div>
     </header>
   );
@@ -116,7 +133,7 @@ export function AnalysisWorkspace({ board, tools, coach, report, review = false,
       </section>
       <section className="analysis-tools-column">
         {review && !focused && <button type="button" className="review-overview-link" onClick={() => changeReview(false)}>← Game review</button>}
-        <div className="analysis-coach">{coach}</div>
+        {coach && <div className="analysis-coach">{coach}</div>}
         {report && <div className="analysis-report-section">
           {report}
           {review && !started && !focused && <button type="button" className="review-start-button" onClick={() => changeReview(true)}>Start analysis</button>}

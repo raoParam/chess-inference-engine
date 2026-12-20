@@ -6,7 +6,7 @@ import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import ChessBoard from "@/components/ChessBoard";
 import BotAvatar from "@/components/BotAvatar";
-import { AnalysisPlayerRow } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisPlayerRow, AnalysisWorkspace } from "@/components/AnalysisWorkspace";
 import { useChessCom } from "@/lib/ChessComContext";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 import {
@@ -17,6 +17,7 @@ import {
   pickBotMove,
   type BotProfile,
 } from "@/lib/bots/botConfig";
+import { saveBotGame } from "@/lib/bots/botStorage";
 
 interface PlayedMove {
   san: string;
@@ -70,6 +71,7 @@ function PlayBotsContent(): React.JSX.Element {
 
   const engineRef = useRef<StockfishEngine | null>(null);
   const gameIdRef = useRef(0);
+  const savedGameIdRef = useRef<string | null>(null);
   const chessRef = useRef(new Chess());
   const movesListRef = useRef<HTMLDivElement>(null);
 
@@ -166,6 +168,7 @@ function PlayBotsContent(): React.JSX.Element {
 
       const fresh = new Chess();
       chessRef.current = fresh;
+      savedGameIdRef.current = null;
       setSelectedBot(bot);
       setPlayerColor(resolvedColor);
       setBoardOrientation(resolvedColor);
@@ -264,8 +267,7 @@ function PlayBotsContent(): React.JSX.Element {
     });
   };
 
-  const handleAnalyzeAfterGame = () => {
-    if (moves.length === 0) return;
+  const buildMatchData = useCallback(() => {
     const playerName = profile?.name || username || "You";
     const whiteName = playerColor === "white" ? playerName : `${selectedBot.name} (Bot)`;
     const blackName = playerColor === "black" ? playerName : `${selectedBot.name} (Bot)`;
@@ -293,22 +295,64 @@ function PlayBotsContent(): React.JSX.Element {
       moveTokens.join(" "),
     ].join("\n");
 
-    const gameId = `bot-${selectedBot.id}-${Date.now()}`;
+    return { playerName, whiteName, blackName, pgn };
+  }, [moves, outcome, playerColor, profile?.name, selectedBot, timeFormat.pgnTimeControl, username]);
+
+  // Persist completed bot game to localStorage once
+  useEffect(() => {
+    if (!outcome || moves.length === 0 || savedGameIdRef.current) return;
+    const { playerName, pgn } = buildMatchData();
+    const id = `bot-${selectedBot.id}-${Date.now()}`;
+    savedGameIdRef.current = id;
+    const playerResult: "win" | "loss" | "draw" =
+      outcome.result === "1/2-1/2"
+        ? "draw"
+        : (outcome.result === "1-0") === (playerColor === "white")
+          ? "win"
+          : "loss";
+    saveBotGame({
+      id,
+      pgn,
+      botId: selectedBot.id,
+      botName: selectedBot.name,
+      botRating: selectedBot.rating,
+      botTier: selectedBot.tier,
+      playerName,
+      playerColor,
+      playerResult,
+      result: outcome.result,
+      reason: outcome.reason,
+      timeControl: timeFormat.pgnTimeControl,
+      timeCategory: timeFormat.category,
+      playedAt: Date.now(),
+    });
+  }, [outcome, moves.length, buildMatchData, playerColor, selectedBot, timeFormat]);
+
+  const handleAnalyzeAfterGame = () => {
+    if (moves.length === 0) return;
+    const { whiteName, blackName, pgn } = buildMatchData();
+    const gameId = savedGameIdRef.current || `bot-${selectedBot.id}-${Date.now()}`;
+    savedGameIdRef.current = gameId;
+
     sessionStorage.setItem(
       "analysis_meta",
       JSON.stringify({
         pgn,
         gameId,
+        chessComGameUuid: gameId,
+        isBotGame: true,
         useLlm: true,
         userProvider: "gemini",
         isFast: true,
         white: {
           username: whiteName,
           rating: playerColor === "black" ? selectedBot.rating : undefined,
+          avatar: playerColor === "white" ? profile?.avatar : `/bots/${selectedBot.name}.png`,
         },
         black: {
           username: blackName,
           rating: playerColor === "white" ? selectedBot.rating : undefined,
+          avatar: playerColor === "black" ? profile?.avatar : `/bots/${selectedBot.name}.png`,
         },
       })
     );
@@ -338,40 +382,19 @@ function PlayBotsContent(): React.JSX.Element {
 
   return (
     <NavigationShell>
-      <div className="flex-1 w-full max-w-[1440px] mx-auto p-3 sm:p-5 flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-white">Play vs Bots</h1>
-            <p className="text-xs sm:text-sm text-[#9e9b94]">
-              Challenge our AI personalities with no live engine hints, then review your game afterward.
-            </p>
-          </div>
-          {gameStarted && (
-            <button
-              type="button"
-              onClick={() => {
-                gameIdRef.current++;
-                setBotThinking(false);
-                setGameStarted(false);
-              }}
-              className="rounded-xl border border-[#484541] bg-[#262522] hover:bg-[#363430] px-3.5 py-2 text-xs font-bold text-[#e0deda]"
-            >
-              Change Bot / Setup
-            </button>
-          )}
-        </div>
+      <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
+        <AnalysisHeader
+          title="Play vs Bots"
+          onFlipBoard={() => setBoardOrientation((o) => (o === "white" ? "black" : "white"))}
+        />
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,400px)] gap-5 items-start">
-          {/* Board Column (NO eval bar / NO engine hints during game) */}
-          <div className="flex flex-col items-center gap-2 w-full">
-            <div className="w-full max-w-[640px]">
-              <AnalysisPlayerRow
-                color={boardOrientation === "white" ? "black" : "white"}
-                player={boardOrientation === "white" ? blackRow : whiteRow}
-              />
-            </div>
-
-            <div className="w-full max-w-[640px]">
+        <AnalysisWorkspace
+          board={<>
+            <AnalysisPlayerRow
+              color={boardOrientation === "white" ? "black" : "white"}
+              player={boardOrientation === "white" ? blackRow : whiteRow}
+            />
+            <div className="w-full">
               <ChessBoard
                 id="play-bot-board"
                 position={fen}
@@ -382,17 +405,28 @@ function PlayBotsContent(): React.JSX.Element {
                 gameResult={outcome?.result}
               />
             </div>
-
-            <div className="w-full max-w-[640px]">
-              <AnalysisPlayerRow
-                color={boardOrientation}
-                player={boardOrientation === "white" ? whiteRow : blackRow}
-              />
-            </div>
-          </div>
-
-          {/* Right Panel: Setup or Active Match Controls */}
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-4">
+            <AnalysisPlayerRow
+              color={boardOrientation}
+              player={boardOrientation === "white" ? whiteRow : blackRow}
+            />
+          </>}
+          tools={
+            <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-4 w-full">
+              {gameStarted && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      gameIdRef.current++;
+                      setBotThinking(false);
+                      setGameStarted(false);
+                    }}
+                    className="rounded-xl border border-[#484541] bg-[#1b1a17] hover:bg-[#302e2a] px-3 py-1.5 text-xs font-bold text-[#e0deda]"
+                  >
+                    Change Bot / Setup
+                  </button>
+                </div>
+              )}
             {!gameStarted ? (
               <>
                 <div>
@@ -564,7 +598,8 @@ function PlayBotsContent(): React.JSX.Element {
               </>
             )}
           </div>
-        </div>
+          }
+        />
       </div>
     </NavigationShell>
   );

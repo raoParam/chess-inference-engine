@@ -9,6 +9,7 @@ import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow, MoveNavigation } 
 import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
 import GameReviewCard from "@/components/GameReviewCard";
 import { readFavouriteGames } from "@/lib/favouriteGames";
+import { getBotGameById } from "@/lib/bots/botStorage";
 import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
 import SettingsSheet from "@/components/SettingsSheet";
@@ -55,7 +56,32 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
         if (!meta && favourite) {
           meta = { ...favourite, gameId: id, isFast: true };
         }
-        if (!meta && !id.startsWith("pgn-")) {
+        if (!meta && id.startsWith("bot-")) {
+          const botGame = getBotGameById(id);
+          if (botGame) {
+            const whiteIsPlayer = botGame.playerColor === "white";
+            meta = {
+              pgn: botGame.pgn,
+              gameId: id,
+              chessComGameUuid: id,
+              isBotGame: true,
+              useLlm: true,
+              userProvider: "gemini",
+              isFast: true,
+              white: {
+                username: whiteIsPlayer ? botGame.playerName : `${botGame.botName} (Bot)`,
+                rating: whiteIsPlayer ? undefined : botGame.botRating,
+                avatar: whiteIsPlayer ? undefined : `/bots/${botGame.botName}.png`,
+              },
+              black: {
+                username: whiteIsPlayer ? `${botGame.botName} (Bot)` : botGame.playerName,
+                rating: whiteIsPlayer ? botGame.botRating : undefined,
+                avatar: whiteIsPlayer ? `/bots/${botGame.botName}.png` : undefined,
+              },
+            };
+          }
+        }
+        if (!meta && !id.startsWith("pgn-") && !id.startsWith("bot-")) {
           const game = await getChessComGame(id);
           if (!game.pgn) throw new Error("Game moves are unavailable.");
           meta = {
@@ -271,7 +297,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const playerData = useMemo(() => readAnalysisPlayers(meta || {}), [meta]);
   const [avatars, setAvatars] = useState<{ white?: string | null; black?: string | null }>({});
   useEffect(() => {
-    if (!chessComGameUuid) return;
+    if (!chessComGameUuid || meta?.isBotGame) return;
     let cancelled = false;
     Promise.allSettled([
       validateChessComProfile(playerData.white.name),
@@ -283,7 +309,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
       });
     });
     return () => { cancelled = true; };
-  }, [chessComGameUuid, playerData.white.name, playerData.black.name]);
+  }, [chessComGameUuid, meta?.isBotGame, playerData.white.name, playerData.black.name]);
   const knownOpening = playerData.opening.name || summary.opening_name;
   const bookOpening = useOpeningName(parsedGame?.ucis || [], !knownOpening && parsedGame?.fens[0] === DEFAULT_POSITION);
   const opening = {
@@ -291,8 +317,8 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     eco: playerData.opening.eco || summary.opening_eco || bookOpening?.eco,
   };
   const clocks: { white?: string; black?: string } = exploreMode ? {} : playerData.clocks[selectedMoveIndex + 1] || {};
-  const whitePlayer = { ...playerData.white, clock: clocks.white, avatar: avatars.white };
-  const blackPlayer = { ...playerData.black, clock: clocks.black, avatar: avatars.black };
+  const whitePlayer = { ...playerData.white, clock: clocks.white, avatar: avatars.white ?? meta?.white?.avatar };
+  const blackPlayer = { ...playerData.black, clock: clocks.black, avatar: avatars.black ?? meta?.black?.avatar };
   const gameResult = computeGameResult(liveFen, exploreMode);
   const scanning = waitingForClassification && !classificationFailed || status === "streaming" || scan !== null;
 
