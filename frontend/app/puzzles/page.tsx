@@ -372,7 +372,9 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                         </span>
                       </div>
                       <p className="text-xs text-[#9e9b94] mt-1">
-                        {puzzle.themes.slice(0, 4).map(formatPuzzleTheme).join(" · ") || "Tactical puzzle"}
+                        {completed || progress?.status === "solved" || progress?.status === "assisted"
+                          ? puzzle.themes.slice(0, 4).map(formatPuzzleTheme).join(" · ") || "Tactical puzzle"
+                          : `${puzzle.playerColor === "white" ? "White" : "Black"} to move`}
                       </p>
                     </div>
                     {progress && progress.status !== "unattempted" && (

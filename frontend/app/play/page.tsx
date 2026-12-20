@@ -54,6 +54,7 @@ function PlayBotsContent(): React.JSX.Element {
     const param = searchParams.get("bot")?.toLowerCase();
     return BOTS.find((b) => b.id === param) ?? BOTS[0];
   }, [searchParams]);
+  const autoStart = searchParams.get("autostart") === "1";
 
   const [selectedBot, setSelectedBot] = useState<BotProfile>(initialBot);
   const [selectedTimeId, setSelectedTimeId] = useState<string>("5+0");
@@ -73,6 +74,7 @@ function PlayBotsContent(): React.JSX.Element {
   const engineRef = useRef<StockfishEngine | null>(null);
   const gameIdRef = useRef(0);
   const savedGameIdRef = useRef<string | null>(null);
+  const autoStartedRef = useRef(false);
   const chessRef = useRef(new Chess());
   const movesListRef = useRef<HTMLDivElement>(null);
 
@@ -189,6 +191,13 @@ function PlayBotsContent(): React.JSX.Element {
     },
     [selectedBot, sideChoice, timeFormat, triggerBotTurn]
   );
+
+  useEffect(() => {
+    if (!autoStart || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    const id = requestAnimationFrame(() => startGame(initialBot));
+    return () => cancelAnimationFrame(id);
+  }, [autoStart, initialBot, startGame]);
 
   // Active clock countdown when game is in progress & timed
   useEffect(() => {

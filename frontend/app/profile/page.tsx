@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import AppearanceSettings from "@/components/AppearanceSettings";
 import ProfileStatistics from "@/components/ProfileStatistics";
@@ -11,10 +13,15 @@ import { getFallbackAvatarUrl } from "@/lib/avatars";
 import { updateFavourite, useFavouriteGames } from "@/lib/favouriteGames";
 
 export default function ProfilePage(): React.JSX.Element {
+  const router = useRouter();
   const { profile, username, isRestoring, isSyncing, error, connect, sync, disconnect } = useChessCom();
   const [input, setInput] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [favouriteError, setFavouriteError] = useState("");
+  const [analysisMode, setAnalysisMode] = useState<"none" | "setup" | "import">("none");
+  const [fenInput, setFenInput] = useState("");
+  const [importInput, setImportInput] = useState("");
+  const [analysisInputError, setAnalysisInputError] = useState<string | null>(null);
   const favourites = useFavouriteGames();
 
   useEffect(() => {
@@ -148,6 +155,141 @@ export default function ProfilePage(): React.JSX.Element {
             {error}
           </div>
         )}
+
+        <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6 flex flex-col gap-3.5" aria-label="Analysis">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-white">Analysis</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <Link
+              href="/analyse"
+              className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] px-4 py-3 text-sm font-bold text-white text-center transition-colors"
+            >
+              Starting Position
+            </Link>
+            <button
+              type="button"
+              aria-expanded={analysisMode === "setup"}
+              onClick={() => {
+                setAnalysisInputError(null);
+                setAnalysisMode((m) => (m === "setup" ? "none" : "setup"));
+              }}
+              className={`rounded-xl border px-4 py-3 text-sm font-bold transition-colors ${
+                analysisMode === "setup"
+                  ? "border-[#81b64c] bg-[#263321] text-white"
+                  : "border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] text-white"
+              }`}
+            >
+              Setup Position (FEN)
+            </button>
+            <button
+              type="button"
+              aria-expanded={analysisMode === "import"}
+              onClick={() => {
+                setAnalysisInputError(null);
+                setAnalysisMode((m) => (m === "import" ? "none" : "import"));
+              }}
+              className={`rounded-xl border px-4 py-3 text-sm font-bold transition-colors ${
+                analysisMode === "import"
+                  ? "border-[#81b64c] bg-[#263321] text-white"
+                  : "border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] text-white"
+              }`}
+            >
+              Import PGN or FEN
+            </button>
+          </div>
+
+          {analysisMode === "setup" && (
+            <form
+              className="flex flex-col sm:flex-row gap-2 pt-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = fenInput.trim();
+                try {
+                  const chess = new Chess(trimmed);
+                  setAnalysisInputError(null);
+                  router.push(`/analyse?fen=${encodeURIComponent(chess.fen())}`);
+                } catch {
+                  setAnalysisInputError("Invalid FEN position. Check piece placement and turn.");
+                }
+              }}
+            >
+              <input
+                value={fenInput}
+                onChange={(e) => setFenInput(e.target.value)}
+                placeholder="Paste FEN (e.g. rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1)"
+                aria-label="Setup position FEN"
+                className="flex-1 min-w-0 rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-[#81b64c]"
+              />
+              <button
+                type="submit"
+                disabled={!fenInput.trim()}
+                className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-4 py-2.5 text-xs font-bold text-white shrink-0"
+              >
+                Verify &amp; Analyze
+              </button>
+            </form>
+          )}
+
+          {analysisMode === "import" && (
+            <form
+              className="flex flex-col gap-2 pt-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = importInput.trim();
+                if (!trimmed) return;
+                try {
+                  const fenBoard = new Chess(trimmed);
+                  setAnalysisInputError(null);
+                  router.push(`/analyse?fen=${encodeURIComponent(fenBoard.fen())}`);
+                  return;
+                } catch {}
+                try {
+                  const pgnBoard = new Chess();
+                  pgnBoard.loadPgn(trimmed);
+                  if (pgnBoard.history().length === 0) throw new Error("Empty PGN");
+                  const id = `pgn-${Date.now()}`;
+                  sessionStorage.setItem("analysis_meta", JSON.stringify({
+                    pgn: trimmed,
+                    gameId: id,
+                    useLlm: true,
+                    userProvider: "gemini",
+                    isFast: true,
+                  }));
+                  sessionStorage.removeItem("current_game_analysis");
+                  setAnalysisInputError(null);
+                  router.push(`/analyse/${id}`);
+                } catch {
+                  setAnalysisInputError("Could not parse valid PGN moves or FEN position.");
+                }
+              }}
+            >
+              <textarea
+                value={importInput}
+                onChange={(e) => setImportInput(e.target.value)}
+                rows={4}
+                placeholder="Paste PGN or FEN here…"
+                aria-label="Import PGN or FEN"
+                className="w-full rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-[#81b64c]"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={!importInput.trim()}
+                  className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-4 py-2 text-xs font-bold text-white"
+                >
+                  Verify &amp; Open
+                </button>
+              </div>
+            </form>
+          )}
+
+          {analysisInputError && (
+            <p role="alert" className="text-xs text-red-300 font-semibold">
+              {analysisInputError}
+            </p>
+          )}
+        </section>
 
         {profile && username && <ProfileStatistics key={username} username={username} />}
 

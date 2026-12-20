@@ -213,12 +213,12 @@ export default function HomePage() {
 
   return (
     <NavigationShell>
-      <div className="w-full max-w-[1380px] mx-auto p-3 sm:p-5 lg:p-6 flex flex-col gap-5">
-        {/* Compact Header */}
-        <header className="flex items-center justify-between gap-3 rounded-2xl border border-[#363430] bg-[#1b1a17] px-4 py-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="w-full max-w-[1380px] mx-auto p-3 sm:p-4 lg:p-5 flex flex-col gap-3.5">
+        {/* Natural Borderless Header */}
+        <header className="flex items-center justify-between gap-3 px-1 py-0.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.png" alt="Chesslysis" className="size-9 rounded-xl object-contain shrink-0" />
+            <img src="/icon.png" alt="Chesslysis" className="size-8 rounded-lg object-contain shrink-0" />
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
           </div>
           <div className="flex items-center gap-3.5 shrink-0">
@@ -263,19 +263,14 @@ export default function HomePage() {
         </header>
 
         {/* Primary Actions: Play vs Bots + Daily Puzzle */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Primary actions">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-3" aria-label="Primary actions">
           {/* Play vs Bots */}
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-white">Play vs Bots</h2>
-                <p className="text-xs text-[#a8a6a2] mt-0.5">
-                  Challenge Pippin (400) to Zerith (2400), then review every move.
-                </p>
-              </div>
+          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-3.5 sm:p-4 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-white">Play vs Bots</h2>
               <Link
                 href="/play"
-                className="shrink-0 rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-extrabold text-white transition-colors"
+                className="shrink-0 rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-3.5 py-1.5 text-xs font-extrabold text-white transition-colors"
               >
                 Play
               </Link>
@@ -284,8 +279,8 @@ export default function HomePage() {
               {BOTS.map((bot) => (
                 <Link
                   key={bot.id}
-                  href={`/play?bot=${bot.id}`}
-                  className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] p-2 flex flex-col items-center text-center gap-1.5 transition-colors group"
+                  href={`/play?bot=${bot.id}&autostart=1`}
+                  className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] p-2 flex flex-col items-center text-center gap-1 transition-colors group"
                 >
                   <BotAvatar bot={bot} className="size-11 sm:size-12" />
                   <div className="min-w-0 w-full">
@@ -298,8 +293,8 @@ export default function HomePage() {
           </div>
 
           {/* Daily Puzzle */}
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex items-center gap-4">
-            <div className="w-28 sm:w-32 shrink-0 rounded-xl overflow-hidden border border-[#363430] bg-[#1b1a17]">
+          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-3.5 sm:p-4 flex items-center gap-3.5">
+            <div className="w-24 sm:w-28 shrink-0 rounded-xl overflow-hidden border border-[#363430] bg-[#1b1a17]">
               {puzzleLoading ? (
                 <div className="aspect-square animate-pulse bg-[#1b1a17]" />
               ) : dailyPuzzle ? (
@@ -310,25 +305,27 @@ export default function HomePage() {
                 </div>
               )}
             </div>
-            <div className="min-w-0 flex-1 flex flex-col justify-between gap-2.5">
+            <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base sm:text-lg font-bold text-white">Daily Puzzle</h2>
+                  <h2 className="text-base font-bold text-white">Daily Puzzle</h2>
                   {dailyPuzzle && (
                     <span className="text-xs font-mono font-bold text-[#a5ce76] bg-[#1b1a17] border border-[#363430] px-2 py-0.5 rounded">
                       {dailyPuzzle.rating}
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#a8a6a2] mt-1 line-clamp-2">
+                <p className="text-xs text-[#a8a6a2] mt-1 line-clamp-1">
                   {puzzleError
-                    ? "Could not reach Lichess right now."
+                    ? "Unavailable right now"
                     : dailyPuzzle
-                      ? `${dailyPuzzle.playerColor === "white" ? "White" : "Black"} to move · ${dailyPuzzle.themes.slice(0, 3).map(formatPuzzleTheme).join(", ")}`
-                      : "Loading today's tactical challenge…"}
+                      ? puzzleProgress?.status === "solved" || puzzleProgress?.status === "assisted"
+                        ? `${dailyPuzzle.playerColor === "white" ? "White" : "Black"} · ${dailyPuzzle.themes.slice(0, 2).map(formatPuzzleTheme).join(", ")}`
+                        : `${dailyPuzzle.playerColor === "white" ? "White" : "Black"} to move`
+                      : "Loading…"}
                 </p>
                 {puzzleProgress && puzzleProgress.status !== "unattempted" && (
-                  <span className="inline-block mt-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#81b64c]/15 text-[#a5ce76]">
+                  <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#81b64c]/15 text-[#a5ce76]">
                     {puzzleProgress.status}
                   </span>
                 )}
@@ -336,7 +333,7 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href="/puzzles"
-                  className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-extrabold text-white transition-colors"
+                  className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-3.5 py-1.5 text-xs font-extrabold text-white transition-colors"
                 >
                   {puzzleProgress?.status === "solved" ? "Review Puzzle" : "Solve Puzzle"}
                 </Link>
@@ -345,39 +342,31 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Free Board Analysis & PGN Import Access */}
+        {/* Compact Horizontal Free Board Analysis Action */}
         <Link
           href="/analyse"
-          className="rounded-2xl border border-[#363430] bg-[#262522] hover:border-[#81b64c] px-4 py-3.5 flex items-center justify-between gap-3 transition-colors group"
+          className="rounded-xl border border-[#363430] bg-[#262522] hover:border-[#81b64c] px-4 py-2.5 flex items-center justify-between gap-3 transition-colors group"
         >
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-white group-hover:text-[#a5ce76]">Free Board Analysis</h2>
-            <p className="text-xs text-[#a8a6a2] mt-0.5">
-              Analyze any position with Stockfish, explore variations, or import a PGN.
-            </p>
-          </div>
-          <span className="shrink-0 rounded-xl bg-[#1b1a17] border border-[#363430] group-hover:border-[#81b64c] px-3.5 py-2 text-xs font-extrabold text-[#a5ce76]">
+          <span className="text-xs sm:text-sm font-bold text-white group-hover:text-[#a5ce76]">
+            Free Board Analysis
+          </span>
+          <span className="text-xs font-extrabold text-[#a5ce76] shrink-0">
             Open Board →
           </span>
         </Link>
 
         {/* Learning Progress: Streak + Opening Repertoire Preview */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Learning progress">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-3" aria-label="Learning progress">
           <LearningStreakCard username={username} variant="compact" />
 
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 flex flex-col justify-between gap-3">
+          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#9e9b94]">Opening Repertoire</p>
-                <p className="text-xs text-[#a8a6a2] mt-0.5">
-                  Based on {repertoireSummary.totalAnalyzed} loaded {repertoireSummary.totalAnalyzed === 1 ? "game" : "games"}
-                </p>
-              </div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#9e9b94]">Opening Repertoire</p>
               <Link href="/repertoire" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76] shrink-0">
                 Explore →
               </Link>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {[
                 { label: "Top as White", item: repertoireSummary.white.mostFrequent },
                 { label: "Top as Black", item: repertoireSummary.black.mostFrequent },
@@ -403,26 +392,23 @@ export default function HomePage() {
         </section>
 
         {/* Quick Analytics: Competitive Chess.com vs Bot Stats */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Quick analytics">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-3" aria-label="Quick analytics">
           <QuickStatPanel
             title="Chess.com Competitive"
-            subtitle={username ? `Current archive (${chessComGames.length} games)` : "Connect Chess.com in Profile"}
+            subtitle={username ? `${chessComGames.length} games` : "Not connected"}
             stats={chessComStats}
           />
           <QuickStatPanel
             title="Chesslysis Bots"
-            subtitle="Local bot matches"
+            subtitle="Local matches"
             stats={botStats}
           />
         </section>
 
         {/* Recent Games Feed (Latest 4 unified games) */}
-        <section className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-3" aria-label="Recent games">
+        <section className="rounded-2xl border border-[#363430] bg-[#262522] p-3.5 sm:p-4 flex flex-col gap-2.5" aria-label="Recent games">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white">Recent Games</h2>
-              <p className="text-xs text-[#9e9b94]">Latest Chess.com &amp; Bot matches</p>
-            </div>
+            <h2 className="text-base font-bold text-white">Recent Games</h2>
             <Link href="/history" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76]">
               View All →
             </Link>
