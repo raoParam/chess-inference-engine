@@ -14,6 +14,7 @@ import {
   type StoredChessAnalysis,
 } from "@/lib/analysisStorage";
 import type { AnalysisEvidence } from "@/lib/types/evidence";
+import { recordLearningActivity } from "@/lib/streak/learningStreak";
 
 export type GameAnalysisStage =
   | "idle"
@@ -163,6 +164,7 @@ export function useChessComGameAnalysis(
       setAnalysis(result);
       setEvidence(evidence);
       setProgress({ stage: "complete", status: "Analysis complete." });
+      void recordLearningActivity("game_review", gameUuid);
       return result;
     } catch (err) {
       if (controller.signal.aborted) return null;

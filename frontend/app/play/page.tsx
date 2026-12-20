@@ -18,6 +18,7 @@ import {
   type BotProfile,
 } from "@/lib/bots/botConfig";
 import { saveBotGame } from "@/lib/bots/botStorage";
+import { recordLearningActivity } from "@/lib/streak/learningStreak";
 
 interface PlayedMove {
   san: string;
@@ -326,7 +327,8 @@ function PlayBotsContent(): React.JSX.Element {
       timeCategory: timeFormat.category,
       playedAt: Date.now(),
     });
-  }, [outcome, moves.length, buildMatchData, playerColor, selectedBot, timeFormat]);
+    void recordLearningActivity("bot_game", id, username);
+  }, [outcome, moves.length, buildMatchData, playerColor, selectedBot, timeFormat, username]);
 
   const handleAnalyzeAfterGame = () => {
     if (moves.length === 0) return;

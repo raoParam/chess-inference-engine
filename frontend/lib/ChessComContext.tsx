@@ -35,6 +35,7 @@ interface ChessComState {
   error: string | null;
   selectedYear: number | null;
   selectedMonth: number | null;
+  lastSyncedAt: number | null;
   statistics: { wins: number; losses: number; draws: number; winRate: number | null };
   connect: (username: string) => Promise<void>;
   sync: (year?: number, month?: number) => Promise<void>;
@@ -52,6 +53,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [statistics, setStatistics] = useState({ wins: 0, losses: 0, draws: 0, winRate: null as number | null });
   const restoreAttempted = useRef(false);
   const requestId = useRef(0);
@@ -64,6 +66,8 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     setGames(next);
     setSelectedYear(result.year ?? null);
     setSelectedMonth(result.month ?? null);
+    const syncedNow = Date.now();
+    setLastSyncedAt(syncedNow);
     setStatistics({
       wins: result.stats.wins,
       losses: result.stats.losses,
@@ -73,7 +77,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify(result.profile));
       localStorage.setItem(GAMES_KEY, JSON.stringify(next.map((game) => ({ ...game, pgn: undefined }))));
-      localStorage.setItem(ARCHIVE_KEY, JSON.stringify({ year: result.year, month: result.month }));
+      localStorage.setItem(ARCHIVE_KEY, JSON.stringify({ year: result.year, month: result.month, lastSyncedAt: syncedNow }));
     } catch {}
   }, []);
 
@@ -95,6 +99,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
           if (Array.isArray(cached)) setGames(cached.filter(isCanonicalGame));
           setSelectedYear(archive.year);
           setSelectedMonth(archive.month);
+          if (typeof archive.lastSyncedAt === "number") setLastSyncedAt(archive.lastSyncedAt);
         }
         setIsSyncing(true);
         setIsRestoring(false);
@@ -157,6 +162,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     setSelectedYear(null);
     setSelectedMonth(null);
+    setLastSyncedAt(null);
     setStatistics({ wins: 0, losses: 0, draws: 0, winRate: null });
     try {
       localStorage.removeItem(USERNAME_KEY);
@@ -175,6 +181,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     error,
     selectedYear,
     selectedMonth,
+    lastSyncedAt,
     statistics,
     connect,
     sync,

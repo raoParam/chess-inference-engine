@@ -1,23 +1,28 @@
-# ♟️ Chess Inferential Engine
+# ♟️ Chesslysis — Chess Inferential Engine
 
-> **An AI-powered, multi-layered cognitive chess coaching system that explains the *"Why"* behind every move.**
+> **An AI-powered, multi-layered cognitive chess analysis, bot arena, and coaching platform that explains the *"Why"* behind every move.**
 
-Unlike traditional chess software that only outputs raw engine evaluations (e.g. `+1.8` or `-3.5`), the **Chess Inferential Engine** models human cognitive layers to diagnose board changes, match declarative tactical concepts, build causal reasoning chains, and deliver personalized coaching explanations across all skill levels.
+Unlike traditional chess software that only outputs raw engine numbers (e.g. `+1.8` or `-3.5`), **Chesslysis** runs Stockfish 19 directly in the browser via WebAssembly and pairs engine evaluations with a 4-layer Python inferential backend to diagnose board changes, match tactical and positional concepts, build causal reasoning chains, and deliver on-demand AI coaching.
 
 ---
 
-## 📑 Table of Contents
+## ✨ Key Features
 
-- [Architectural Overview](#-architectural-overview)
-- [The 4-Layer Cognition Pipeline](#-the-4-layer-cognition-pipeline)
-- [Supported Concepts & Tactical Rules](#-supported-concepts--tactical-rules)
-- [Move Quality Classification Tiers](#-move-quality-classification-tiers)
-- [Technology Stack](#-technology-stack)
-- [Project Directory Map](#-project-directory-map)
-- [Local Setup & Running the App](#-local-setup--running-the-app)
-- [Running Automated Tests](#-running-automated-tests)
-- [API Reference](#-api-reference)
-- [Production Deployment](#-production-deployment)
+- **Client-Side Stockfish 19 WASM Engine**: Zero-server-cost engine computation running in browser Web Workers (`StockfishEngine`), powering 2-pass full-game scanning, live multi-PV exploration lines, and best-move arrows.
+- **Play vs Bots (`/play`)**: Challenge 4 custom bot personalities powered by configurable Stockfish strength profiles:
+  - **Pippin (400 · Beginner)**, **Rooki (1000 · Intermediate)**, **Veyra (1600 · Early-Advanced)**, **Zerith (2400 · Advanced)**.
+  - Supports **Untimed**, **Bullet** (`1+0`), **Blitz** (`3+0`, `3|2`, `5+0`), and **Rapid** (`10+0`, `15|10`) time controls with live clocks, no live engine hints during play, and 1-click **Analyze Game** post-match review.
+- **Chess.com Integration & Game Library (`/`, `/profile`)**:
+  - Connect any public Chess.com username (no password required) to browse monthly archives, filter by result/format/opponent, and switch between **Chess.com Games** and local **Bot Games** history.
+  - View **Monthly & Yearly** rating history charts, lifetime & period win-rate breakdowns, white/black win rates, and average opponent ratings.
+- **2-Pass Game Review & Report Card (`/analyse/[id]`)**:
+  - Generates accuracy percentages, phase-by-phase evaluation graphs, move quality counts, opening detection, variation move trees, and interactive board exploration.
+- **On-Demand AI Coaching (`Explain`)**:
+  - Moves display `{move} is {classification}` by default; clicking **Explain** calls the backend LLM coach (Gemini / Groq) grounded on `PositionDelta` facts, with silent fallback to deterministic multi-level templates.
+- **Customization & PWA / Android TWA**:
+  - **8 Piece Sets** (`Maestro`, `Wood`, `Glass`, `Merida`, `Staunty`, `Sahne`, `Chessnut`, `Minimal`) and **4 Board Themes** (`Forest`, `Walnut`, `Slate`, `Graphite`).
+  - Selectable move-classification loader animation (`Flipping move classes` or `Simple loader`) with an expanding outlight ring when classified.
+  - **Full-Screen Focus Mode** on desktop and mobile, plus PWA manifest, Service Worker asset caching (`sw.js`), and Android TWA Digital Asset Links (`.well-known/assetlinks.json`).
 
 ---
 
@@ -25,115 +30,55 @@ Unlike traditional chess software that only outputs raw engine evaluations (e.g.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                             USER INTERFACE                              │
-│       Next.js 16 (React, Tailwind CSS, react-chessboard, Lucide)        │
-│  - Full PGN Game & Single FEN Input     - Move List with Quality Badges │
-│  - Interactive Board (Move Highlights)  - Animated Evaluation Bar       │
-│  - Keyboard Navigation (← / → keys)     - Explanations & Causal Chains  │
+│                        FRONTEND (Next.js 16 + React)                    │
+│  - Stockfish 19 WASM (Web Worker): 2-pass scans, live PV lines, bots    │
+│  - Interactive Chessboard, EvalBar, MoveTree, GameReviewCard            │
+│  - Chess.com Library, Monthly/Yearly Rating Charts, Play vs Bots        │
+│  - IndexedDB analysis cache + Service Worker (piece & avatar caching)   │
 └────────────────────────────────────┬────────────────────────────────────┘
-                                     │ HTTP (JSON)
+                                     │ HTTPS / JSON
 ┌────────────────────────────────────▼────────────────────────────────────┐
-│                             API LAYER (FastAPI)                         │
-│  - POST /analyze/move: Single move analysis                             │
-│  - POST /analyze/game: Full PGN game review with recurring weaknesses   │
-│  - GET /health: System health and readiness check                       │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │
-┌────────────────────────────────────▼────────────────────────────────────┐
-│                    LAYER 1: FACTS (Position Delta)                      │
-│  - Evaluates pre/post FEN positions using python-chess & Stockfish      │
-│  - Extracts attacks, defenders, line changes, mobility, material deltas │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │ PositionDelta
-┌────────────────────────────────────▼────────────────────────────────────┐
-│                    LAYER 2: INFERENCE (Concept Matcher)                 │
-│  - Declarative JSON Rules: tactics.json & development.json              │
-│  - Evaluates multi-field conditions, confidence & disqualifiers         │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │ List[ConceptMatch]
-┌────────────────────────────────────▼────────────────────────────────────┐
-│                  LAYER 3: CLASSIFICATION & CAUSAL CHAIN                 │
-│  - classifier.py: BRILLIANT, GREAT, BEST, GOOD, INACCURACY, MISTAKE...  │
-│  - causal_chain.py: Step-by-step plain English logical deduction        │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │ Classification + Reasoning Chain
-┌────────────────────────────────────▼────────────────────────────────────┐
-│                   LAYER 4: EXPLANATION & COACHING                       │
-│  - template_generator.py: Deterministic multi-level template filling    │
-│  - level_adapter.py: Elo rating mapping & jargon simplification         │
-│  - llm_generator.py: Optional Claude AI coach with silent fallback      │
+│                    BACKEND (FastAPI — Pure Inferential)                 │
+│  - Evidence & Analysis API: /analyze/evidence/game, /move, /explain     │
+│  - Chess.com Proxy & Cache: /chesscom/profile, /stats, /sync, /year     │
+├─────────────────────────────────────────────────────────────────────────┤
+│  Layer 1 — Facts (position_delta.py)                                    │
+│    Attacks, defenders, pins, forks, skewers, king safety, pawn structure│
+│  Layer 2 — Inference (concept_matcher.py)                               │
+│    Declarative JSON rule matching (tactics.json & development.json)     │
+│  Layer 3 — Classification & Causal Chain (classifier.py, causal_chain)  │
+│    10-tier move quality labels + step-by-step plain-English deduction   │
+│  Layer 4 — Explanation (llm_generator.py & template_generator.py)       │
+│    On-demand Gemini / Groq coaching with deterministic template fallback│
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🧠 The 4-Layer Cognition Pipeline
-
-### Layer 1: Facts Layer (`backend/engine/position_delta.py`)
-Observes the concrete board state before and after a move to produce an immutable `PositionDelta`:
-- **Piece Movement & Captures**: Start/end squares, piece types, captured piece value, castling, en passant, promotions.
-- **Attack Map Changes**: Direct attackers on the moved piece, new pieces threatened by the move, removed threats.
-- **Defender Tracking**: Pieces gaining/losing protectors and defender count on the target square.
-- **Lines & King Safety**: Open/closed files and diagonals, king shield pawn pushes, open file exposure to the enemy king.
-- **Tactical Primitives**: Direct calculation of absolute/relative pins, multi-target forks, discovered attacks, and check delivery.
-
-### Layer 2: Inference Layer (`backend/inference/concept_matcher.py`)
-Applies declarative chess heuristics defined in JSON knowledge bases (`backend/knowledge/`):
-- **Declarative Rule Engine**: No hardcoded Python rules; conditions (`"moved_piece_attacked == true"`, `"defender_count_after == 0"`) are dynamically evaluated against `PositionDelta`.
-- **Dual Sorting**: Matched patterns are ranked by importance (`critical` > `high` > `medium`) and confidence (`high` > `medium` > `low`).
-- **Disqualifiers & Sacrifices**: Automatically demotes hanging piece alerts when engine evaluations confirm a sound tactical sacrifice.
-
-### Layer 3: Classification & Causal Reasoning
-- **Authoritative Move Classifier (`backend/inference/classifier.py`)**: Uses multi-metric heuristics (Stockfish evaluation delta, material balance, forced mate sequences, tactical patterns) to assign move quality.
-- **Causal Chain Builder (`backend/inference/causal_chain.py`)**: Assembles up to 10 natural, sequential deduction steps explaining the cause-and-effect relationship of the move without centipawn jargon.
-
-### Layer 4: Explanation Layer
-- **Template Generator (`backend/explanation/template_generator.py`)**: Fills pre-authored JSON templates with safe `defaultdict` variable resolution (`piece`, `square`, `attacker`, `defender_count`, `eval_delta`, `best_move`).
-- **Skill Level Adapter (`backend/explanation/level_adapter.py`)**: Adapts coaching text for **Beginner** (jargon-free), **Intermediate** (concept definitions), and **Advanced** (standard chess terminology).
-- **Optional LLM Coach (`backend/explanation/llm_generator.py`)**: Sends structured factual prompts to Claude Haiku with zero-crash silent fallback to deterministic templates.
-
----
-
-## 📚 Supported Concepts & Tactical Rules
-
-| Concept ID | Name | Category | Description |
-| :--- | :--- | :--- | :--- |
-| `hanging_piece` | Hanging Piece | Tactics | A piece moved to an attacked square with zero defenders. |
-| `removal_of_defender` | Removal of Defender | Tactics | Moving a piece leaves another friendly piece unprotected. |
-| `fork` | Fork / Double Attack | Tactics | A piece simultaneously attacks two or more valuable enemy pieces. |
-| `pin` | Pin | Tactics | Restricts an enemy piece whose movement would expose a more valuable piece. |
-| `discovered_attack` | Discovered Attack | Tactics | Moving a piece reveals an attack from a friendly back-rank piece. |
-| `material_gain` | Material Gain | Tactics | Safely capturing enemy material with net positive balance. |
-| `develops_piece` | Develops Piece | Development | Mobilizing minor pieces (knights/bishops) toward active squares. |
-| `develops_with_tempo` | Develops with Tempo | Development | Developing a piece while creating an immediate threat against an enemy piece. |
-| `premature_queen_movement` | Premature Queen Move | Development | Early queen moves that expose the piece to tempo attacks by enemy pieces. |
-| `repeated_piece_movement` | Repeated Piece Move | Development | Moving the same piece multiple times in the opening, delaying overall development. |
-| `failure_to_develop` | Loss of Castling Rights | Development | Premature king moves that forfeit castling rights and delay back-rank coordination. |
-| `connecting_rooks` | Connecting Rooks | Development | Castling to ensure king safety and harmonize heavy pieces. |
-
----
-
 ## 🏷️ Move Quality Classification Tiers
 
-| Classification | Badge Color | Definition & Criteria |
-| :--- | :--- | :--- |
-| **`BRILLIANT`** | 🟣 Purple (`#7c3aed`) | Sound piece sacrifice (`material_delta <= -100`) yielding decisive evaluation advantage or forced mate. |
-| **`GREAT`** | 🟢 Teal (`#0d9488`) | High positional or tactical gain ($\Delta \ge +0.5$) without simple material captures, executing key motifs (fork, pin, tempo). |
-| **`BEST`** | 🟢 Green (`#16a34a`) | Matches the engine's highest-ranked move or delivers forced checkmate. |
-| **`GOOD`** | 🟢 Light Green (`#4ade80`) | Solid move maintaining the evaluation ($\Delta > -0.3$). |
-| **`INACCURACY`** | 🟡 Yellow (`#ca8a04`) | Slight positional concession or sub-optimal move ($-0.3 \ge \Delta > -0.9$). |
-| **`MISTAKE`** | 🟠 Orange (`#ea580c`) | Noticeable error giving away positional or material edge ($-0.9 \ge \Delta > -2.0$). |
-| **`BLUNDER`** | 🔴 Red (`#dc2626`) | Severe error ($\Delta \le -2.0$) resulting in significant loss of material or checkmate exposure. |
+| Classification | Description |
+| :--- | :--- |
+| **`BRILLIANT`** | Sound minor/major piece sacrifice (`≥ 2` pawns net offered) maintaining a strong position (`ep_after ≥ 0.45`). |
+| **`GREAT`** | True only-move maintaining balance where alternative engine lines drop significantly. |
+| **`BEST`** | Matches the engine's top-ranked candidate move or delivers forced checkmate. |
+| **`EXCELLENT`** | Near-optimal move with minimal expected-points loss. |
+| **`GOOD`** | Solid move that keeps the position playable. |
+| **`BOOK`** | Recognized opening-book theory move (`opening_book.py`). |
+| **`INACCURACY`** | Slight positional or tactical concession. |
+| **`MISTAKE`** | Noticeable error giving away material or positional advantage. |
+| **`MISS`** | Missed winning tactical or positional opportunity. |
+| **`BLUNDER`** | Severe error resulting in major material loss or decisive disadvantage. |
 
 ---
 
 ## 🛠️ Technology Stack
 
-- **Backend**: Python 3.13 / FastAPI, Uvicorn, Pydantic v2, python-chess.
-- **Engine**: Stockfish Chess Engine via UCI protocol (`SimpleEngine.popen_uci`).
-- **Frontend**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, `react-chessboard`, `chess.js`.
-- **Testing**: Pytest & Python `unittest` (62 automated unit/integration tests).
-- **Deployment**: Render (`render.yaml`, `Procfile`) & Vercel (`vercel.json`).
+- **Frontend**: Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS v4, `react-chessboard`, `chess.js`, Stockfish 19 WASM.
+- **Backend**: Python 3.11+ / FastAPI, Uvicorn, Pydantic v2, `python-chess` (zero server-side chess engine binaries required).
+- **LLM Coaching**: Gemini & Groq APIs (`backend/explanation/llm_generator.py`) with rate-limiting and deterministic template fallback.
+- **Testing**: Pytest (`tests/`) & TypeScript (`tsc --noEmit` / `next build`).
+- **Deployment**: Render (backend) & Vercel (frontend) + PWABuilder / Android TWA.
 
 ---
 
@@ -144,46 +89,54 @@ chess-inferential-engine/
 ├── backend/
 │   ├── api/
 │   │   ├── routes/
-│   │   │   ├── analyze.py       # POST /analyze/move & POST /analyze/game
-│   │   │   └── health.py        # GET /health
-│   │   └── main.py              # FastAPI application setup & CORS
+│   │   │   ├── analyze.py        # /analyze/evidence/*, /analyze/game/evals, /analyze/move, /explain
+│   │   │   ├── chesscom.py       # /chesscom/profile, /stats, /sync, /games/{user}/year/{year}
+│   │   │   └── health.py         # GET /health
+│   │   └── main.py               # FastAPI app & CORS
 │   ├── engine/
-│   │   ├── position_delta.py    # LAYER 1: 27-field factual delta extractor
-│   │   ├── position_parser.py   # FEN & PGN parsing & legal move application
-│   │   └── stockfish_client.py  # Stockfish engine UCI wrapper
+│   │   ├── opening_book.py       # Opening recognition & ECO lookup
+│   │   ├── position_delta.py     # Layer 1: objective board delta & motif extractor
+│   │   └── position_parser.py    # FEN/PGN parsing & SAN/PV conversion
 │   ├── explanation/
-│   │   ├── level_adapter.py     # Elo-based player tier & jargon adaptation
-│   │   ├── llm_generator.py     # LAYER 4B: Claude Haiku structured LLM generator
-│   │   └── template_generator.py# LAYER 4A: Deterministic multi-level template generator
+│   │   ├── level_adapter.py      # Elo-based skill tier adaptation
+│   │   ├── llm_generator.py      # Layer 4B: Gemini / Groq coaching generator
+│   │   ├── refutation.py         # Engine-verified refutation & continuation facts
+│   │   └── template_generator.py # Layer 4A: Deterministic template coaching
 │   ├── inference/
-│   │   ├── causal_chain.py      # LAYER 3B: Step-by-step causal logic builder
-│   │   ├── classifier.py        # LAYER 3A: 7-tier move quality classifier
-│   │   └── concept_matcher.py   # LAYER 2: Declarative JSON rule matcher
-│   ├── knowledge/
-│   │   ├── development.json     # Opening & development concept definitions
-│   │   ├── tactics.json         # Tactical rules, conditions, and lessons
-│   │   └── templates.json       # Coaching templates across player levels
-│   ├── config.py                # Global thresholds, engine paths, and settings
-│   └── models.py                # Dataclasses and Pydantic validation schemas
+│   │   ├── causal_chain.py       # Layer 3B: Causal reasoning chain builder
+│   │   ├── classifier.py         # Layer 3A: Move quality classifier
+│   │   └── concept_matcher.py    # Layer 2: Declarative JSON rule matcher
+│   ├── integrations/
+│   │   └── chesscom.py           # Chess.com public API client & archive caching
+│   ├── knowledge/                # tactics.json, development.json, templates.json
+│   ├── config.py                 # Thresholds, API keys, rate-limit settings
+│   └── models.py                 # Pydantic schemas & PositionDelta dataclass
 ├── frontend/
 │   ├── app/
-│   │   ├── analyze/[id]/page.tsx# Interactive game review inspector
-│   │   ├── page.tsx             # Home landing page with PGN upload & presets
-│   │   └── layout.tsx           # Root layout & Tailwind fonts
-│   ├── components/
-│   │   ├── ChessBoard.tsx       # react-chessboard with square highlights
-│   │   ├── EvalBar.tsx          # Animated vertical evaluation bar with blunder flash
-│   │   ├── ExplanationPanel.tsx # 5-section coaching & reasoning UI
-│   │   ├── LessonCard.tsx       # Actionable lesson highlight card
-│   │   └── MoveList.tsx         # Score sheet with quality badges & active sync
+│   │   ├── page.tsx              # Home: Chess.com & Bot Game Library
+│   │   ├── play/page.tsx         # Play vs Bots arena (Pippin, Rooki, Veyra, Zerith)
+│   │   ├── analyse/page.tsx      # Free board analysis
+│   │   ├── analyse/[id]/page.tsx # 2-pass Game Review & AI coaching inspector
+│   │   ├── profile/page.tsx      # Chess.com profile, Monthly/Yearly charts & Appearance
+│   │   ├── manifest.ts           # PWA Web App Manifest
+│   │   └── globals.css           # Workspace, responsive, and badge animation styles
+│   ├── components/               # ChessBoard, EvalBar, ExplanationPanel, GameReviewCard, NavigationShell, etc.
 │   ├── lib/
-│   │   └── api.ts               # Typed TypeScript API client
-│   └── vercel.json              # Vercel deployment configuration
-├── tests/                       # Complete Pytest test suite (62 tests)
-├── Procfile                     # Render process file
-├── render.yaml                  # Render infrastructure specification
-├── requirements.txt             # Python backend dependencies
-└── README.md                    # Project documentation
+│   │   ├── bots/                 # botConfig.ts & botStorage.ts
+│   │   ├── engine/               # stockfishEngine.ts, gameAnalysis.ts, format.ts
+│   │   ├── hooks/                # useEngineSettings, useReviewNavigation, useExploreMode, etc.
+│   │   ├── api.ts                # Typed backend & Chess.com API client
+│   │   └── ChessThemeContext.tsx # Board & 8 piece theme provider + preloader
+│   └── public/
+│       ├── bots/                 # Pippin.png, Rooki.png, Veyra.png, Zerith.png
+│       ├── engines/              # Stockfish 19 WASM files
+│       ├── pieces/               # 8 SVG piece sets
+│       ├── .well-known/          # assetlinks.json for Android TWA
+│       └── sw.js                 # Service Worker asset cache
+├── tests/                        # Pytest backend & benchmark test suite
+├── Procfile                      # Render process file
+├── render.yaml                   # Render deployment spec
+└── README.md                     # Project documentation
 ```
 
 ---
@@ -191,135 +144,48 @@ chess-inferential-engine/
 ## 🚀 Local Setup & Running the App
 
 ### Prerequisites
-1. **Python 3.11+** installed.
-2. **Node.js 18+** & `npm` installed.
-3. **Stockfish Engine** downloaded on your system.
-
----
+1. **Python 3.11+**
+2. **Node.js 18+** & `npm`
 
 ### Step 1: Start the Backend (Terminal 1)
-
-1. Open PowerShell / Bash in the project root:
-   ```bash
-   # Install dependencies (pure Python, zero binary engines needed)
-   pip install -r backend/requirements.txt
-   ```
-2. Start the FastAPI development server:
-   ```bash
-   uvicorn backend.api.main:app --reload --port 8000
-   ```
-3. Verify backend health:
-   - Health endpoint: [http://localhost:8000/health](http://localhost:8000/health) $\rightarrow$ `{"status":"ok","engine_mode":"client"}`
-   - Interactive Swagger Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
-
----
+```bash
+pip install -r backend/requirements.txt
+uvicorn backend.api.main:app --reload --port 8000
+```
+- Health check: [http://localhost:8000/health](http://localhost:8000/health)
+- Swagger Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ### Step 2: Start the Frontend (Terminal 2)
-
-1. Open a new terminal window in `frontend/`:
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
-2. Open your browser and navigate to: **[http://localhost:3000](http://localhost:3000)**
-
----
-
-### Step 3: Interactive Features to Try
-1. **Quick Presets**: On the homepage, click **"Qh5 Blunder"** or **"Italian Game"** to test immediately.
-2. **Board Synchronization**: Click on any move or press **$\leftarrow$ (Left Arrow)** and **$\rightarrow$ (Right Arrow)** to step through the position.
-3. **Move Quality Badges**: See instant tags (`BLUNDER`, `BEST`, `GREAT`, `GOOD`, etc.).
-4. **Coaching Explanations**: Inspect the *"What Changed?"*, *"Why It Matters"*, *"Recommended Alternative"*, *"Chess Lesson"*, and expand the *"Causal Reasoning Chain"*.
-5. **Skill Level Toggle**: Switch between **Beginner**, **Intermediate**, and **Advanced** in real time.
+```bash
+cd frontend
+npm install
+npm run dev
+```
+- Open **[http://localhost:3000](http://localhost:3000)**
 
 ---
 
 ## 🧪 Running Automated Tests
 
 ### Backend Test Suite
-Run all 116 unit and integration tests covering all layers:
 ```bash
 python -m pytest tests/ -v
 ```
 
-### Frontend Production Build Test
-Verify TypeScript compilation and Next.js static page generation:
+### Frontend Typecheck & Production Build
 ```bash
 cd frontend
+npx tsc --noEmit
 npm run build
-```
-
----
-
-## 📡 API Reference
-
-### 1. `POST /analyze/move`
-Analyzes a single chess move and returns a detailed `MoveAnalysis`.
-
-**Request Body:**
-```json
-{
-  "fen_before": "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3",
-  "move": "Qh5",
-  "player_level": "intermediate",
-  "use_llm": false
-}
-```
-
-**Response Body:**
-```json
-{
-  "move_san": "Qh5",
-  "move_uci": "d1h5",
-  "classification": "BLUNDER",
-  "eval_before": 0.8,
-  "eval_after": -3.5,
-  "eval_delta": -4.3,
-  "best_move": "Nf3",
-  "best_move_explanation": "It develops with tempo against an exposed enemy piece.",
-  "continuation": ["f6h5", "d2d4"],
-  "position_delta": { ... },
-  "concepts_matched": [
-    {
-      "concept_id": "hanging_piece",
-      "confidence": "high",
-      "evidence": ["moved_piece_attacked == true", "moved_piece_defender_count_after == 0"]
-    }
-  ],
-  "reasoning_chain": [
-    "Queen moved from d1 to h5",
-    "Knight on f6 now attacks the queen on h5",
-    "The queen has no defenders on h5",
-    "Evaluation: +0.8 → -3.5 (-4.3 pawns)",
-    "Classification: BLUNDER"
-  ],
-  "explanation": "Your queen is a hanging piece — it is attacked by black knight f6 with 0 defenders.",
-  "lesson": "Always count attackers and defenders before leaving a piece on an aggressive square.",
-  "explanation_source": "template",
-  "player_level": "intermediate"
-}
-```
-
----
-
-### 2. `POST /analyze/game`
-Analyzes an entire chess game from PGN notation, calculates game-level aggregates, key moments, and recurring weaknesses.
-
-**Request Body:**
-```json
-{
-  "pgn": "1. e4 e5 2. Qh5 Nf6 3. Qxe5+ Be7 *",
-  "player_level": "intermediate"
-}
 ```
 
 ---
 
 ## 🌐 Production Deployment
 
-- **Backend (Render)**: Pre-configured via `Procfile` and `render.yaml` (installs Stockfish binary via `apt-get` on build).
-- **Frontend (Vercel)**: Pre-configured via `frontend/vercel.json` and supports `NEXT_PUBLIC_API_URL`.
+- **Backend (Render)**: Pure Python FastAPI service configured via `Procfile` and `render.yaml` (no Stockfish binary installation required).
+- **Frontend (Vercel)**: Configured via `frontend/vercel.json`; defaults to `https://chess-inference-engine-1.onrender.com` in production or `NEXT_PUBLIC_API_URL` if provided.
+- **Android APK (TWA / PWABuilder)**: Ready via `frontend/app/manifest.ts`, `frontend/public/sw.js`, `frontend/public/icon-maskable.png`, and `frontend/public/.well-known/assetlinks.json`.
 
 ---
 

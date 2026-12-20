@@ -3,417 +3,449 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
+import BotAvatar from "@/components/BotAvatar";
+import LearningStreakCard from "@/components/LearningStreakCard";
+import { MiniBoard } from "@/components/MiniBoard";
 import { useChessCom } from "@/lib/ChessComContext";
-import { getChessComGame, type ChessComGame } from "@/lib/api";
-import { getLatestAnalysis, subscribeAnalysisStatus, type StoredAnalysisStatus } from "@/lib/analysisStorage";
-import { SVG_PIECES, type PieceCode } from "@/lib/pieces/ChessPieceSvg";
+import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { BOTS } from "@/lib/bots/botConfig";
-import { botGameToChessComGame, loadBotGames, type BotGameRecord } from "@/lib/bots/botStorage";
+import { loadBotGames, type BotGameRecord } from "@/lib/bots/botStorage";
+import { mergeUnifiedGames, openUnifiedGame, type UnifiedGame } from "@/lib/history/unifiedGames";
+import { buildRepertoireSummary } from "@/lib/repertoire/openingStats";
+import {
+  fetchDailyPuzzle,
+  loadPuzzleProgress,
+  reconstructDailyPuzzle,
+  type PuzzleProgress,
+  type ReconstructedPuzzle,
+} from "@/lib/puzzles/dailyPuzzle";
+import { getFallbackAvatarUrl } from "@/lib/avatars";
+import { getLatestAnalysis, subscribeAnalysisStatus, type StoredAnalysisStatus } from "@/lib/analysisStorage";
 import "./game-library.css";
 
-const MiniBoard = React.memo(function MiniBoard({ game, flipped }: { game: ChessComGame; flipped: boolean }) {
-  const board = useMemo(() => {
-    try {
-      const chess = new Chess(game.fen || undefined);
-      if (!game.fen) {
-        if (!game.pgn) return null;
-        chess.loadPgn(game.pgn);
-      }
-      const squares = chess.board().flat();
-      return flipped ? squares.reverse() : squares;
-    } catch {
-      return null;
-    }
-  }, [game.fen, game.pgn, flipped]);
+interface QuickStatGroup {
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  winRate: number | null;
+}
 
-  if (!board) return <div className="library-board grid place-items-center text-xs text-[#b3b5a9]">Preview unavailable</div>;
-  return (
-    <div className="library-board" role="img" aria-label={`Final position, ${flipped ? "black" : "white"} at bottom`}>
-      {board.map((piece, index) => {
-        const light = (Math.floor(index / 8) + index % 8) % 2 === 0;
-        const Piece = piece ? SVG_PIECES[`${piece.color}${piece.type}` as PieceCode] : null;
-        return (
-          <div key={index} className={`library-square ${light ? "light" : "dark"}`}>
-            {Piece && <Piece className="block w-full h-full object-contain" />}
-          </div>
-        );
-      })}
-    </div>
-  );
-});
-
-function formatTimeControl(control?: string | null) {
-  if (!control) return "";
-  if (control.includes("/")) {
-    const [moves, seconds] = control.split("/").map(Number);
-    return moves > 0 && seconds > 0 ? `${seconds / 86400}d / move` : control;
+function summarizeRecord(items: Array<{ result: "win" | "loss" | "draw" | "unknown" }>): QuickStatGroup {
+  let wins = 0;
+  let draws = 0;
+  let losses = 0;
+  for (const item of items) {
+    if (item.result === "win") wins++;
+    else if (item.result === "draw") draws++;
+    else if (item.result === "loss") losses++;
   }
-  const [base, increment = 0] = control.split("+").map(Number);
-  if (!Number.isFinite(base) || !Number.isFinite(increment)) return control;
-  const duration = base % 60 === 0 ? `${base / 60} min` : `${base} sec`;
-  return increment ? `${duration} + ${increment}s` : duration;
+  const decided = wins + draws + losses;
+  return {
+    games: items.length,
+    wins,
+    draws,
+    losses,
+    winRate: decided > 0 ? Math.round((wins / decided) * 100) : null,
+  };
 }
 
-const MONTHS = Array.from({ length: 12 }, (_, i) =>
-  new Date(2024, i, 1).toLocaleString(undefined, { month: "short" })
-);
+function QuickStatPanel({ title, subtitle, stats }: { title: string; subtitle: string; stats: QuickStatGroup }) {
+  const total = stats.wins + stats.draws + stats.losses;
+  const winPct = total ? (stats.wins / total) * 100 : 0;
+  const drawPct = total ? (stats.draws / total) * 100 : 0;
+  const lossPct = total ? (stats.losses / total) * 100 : 0;
 
-function MonthPicker({ year, month, joined, disabled, onSelect }: {
-  year: number; month: number; joined?: number | null; disabled: boolean;
-  onSelect: (year: number, month: number) => void;
-}) {
-  const now = new Date();
-  const first = joined ? new Date(joined * 1000) : new Date(2005, 0, 1);
-  const [open, setOpen] = useState(false);
-  const [browsingYear, setBrowsingYear] = useState(year);
-  const ref = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        trigger.current?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
   return (
-    <div ref={ref} className="relative">
-      <button ref={trigger} type="button" disabled={disabled} aria-expanded={open}
-        onClick={() => { setBrowsingYear(year); setOpen(!open); }}
-        className="library-control flex items-center gap-2 whitespace-nowrap">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-          <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 10h18"/>
-        </svg>
-        {new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
-        <span aria-hidden="true">⌄</span>
-      </button>
-      {open && <div className="library-calendar" aria-label="Choose archive month">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <button type="button" aria-label="Previous year" disabled={browsingYear <= first.getFullYear()}
-            onClick={() => setBrowsingYear(y => y - 1)} className="library-calendar-arrow">‹</button>
-          <select aria-label="Archive year" value={browsingYear} onChange={e => setBrowsingYear(Number(e.target.value))}
-            className="bg-transparent text-white font-semibold outline-none text-center">
-            {Array.from({ length: now.getFullYear() - first.getFullYear() + 1 }, (_, i) => now.getFullYear() - i).map(y =>
-              <option className="bg-[#242720]" value={y} key={y}>{y}</option>
-            )}
-          </select>
-          <button type="button" aria-label="Next year" disabled={browsingYear >= now.getFullYear()}
-            onClick={() => setBrowsingYear(y => y + 1)} className="library-calendar-arrow">›</button>
+    <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-bold text-white">{title}</h3>
+          <p className="text-[11px] text-[#9e9b94]">{subtitle}</p>
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {MONTHS.map((label, i) => {
-            const selected = year === browsingYear && month === i + 1;
-            const unavailable = (browsingYear === now.getFullYear() && i > now.getMonth()) ||
-              (browsingYear === first.getFullYear() && i < first.getMonth());
-            return <button key={label} type="button" aria-pressed={selected} disabled={unavailable}
-              className={`library-month ${selected ? "selected" : ""}`}
-              onClick={() => { setOpen(false); trigger.current?.focus(); onSelect(browsingYear, i + 1); }}>{label}</button>;
-          })}
-        </div>
-      </div>}
-    </div>
-  );
-}
+        <span className="text-lg font-extrabold text-[#a5ce76] tabular-nums">
+          {stats.winRate !== null ? `${stats.winRate}%` : "—"}
+        </span>
+      </div>
 
-function GameCard({ game, username, status, onOpen }: {
-  game: ChessComGame; username: string; status?: StoredAnalysisStatus; onOpen: () => void;
-}) {
-  const white = game.player_color ? game.player_color === "white" : game.white.username.toLowerCase() === username.toLowerCase();
-  const own = white ? game.white : game.black;
-  const opponent = white ? game.black : game.white;
-  const result = game.player_result;
-  const score = result === "draw" || game.result === "1/2-1/2" ? "½–½"
-    : game.result === "1-0" || game.result === "0-1" ? game.result.replace("-", "–")
-    : result === "win" || result === "loss" ? (white === (result === "win") ? "1–0" : "0–1") : "—";
-  const date = game.end_time ? new Date(game.end_time * 1000) : null;
-  const action = status === "completed" ? "Reviewed" : status === "analyzing" ? "Analyzing…" : status === "failed" ? "Retry analysis" : "Review game";
-  return (
-    <button type="button" onClick={onOpen} className="library-card">
-      <div className="library-card-board"><MiniBoard game={game} flipped={!white} /></div>
-      <div className="library-card-content">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium text-[#b9bdaf] capitalize">
-            {[game.time_class, formatTimeControl(game.time_control)].filter(Boolean).join(" · ")}
-          </span>
-          <span className={`library-result ${result}`}>{result}</span>
+      <div className="flex h-2.5 overflow-hidden rounded-full bg-[#1b1a17]" aria-label={`${title} outcome distribution`}>
+        {total > 0 && (
+          <>
+            <div style={{ width: `${winPct}%` }} className="bg-[#81b64c]" title={`Wins: ${stats.wins}`} />
+            <div style={{ width: `${drawPct}%` }} className="bg-[#9e9b94]" title={`Draws: ${stats.draws}`} />
+            <div style={{ width: `${lossPct}%` }} className="bg-[#e07871]" title={`Losses: ${stats.losses}`} />
+          </>
+        )}
+      </div>
+
+      <div className="grid grid-cols-4 gap-2 text-xs tabular-nums">
+        <div>
+          <span className="text-[#9e9b94] block text-[10px]">Games</span>
+          <span className="font-bold text-white">{stats.games}</span>
         </div>
-        <div className="library-players">
-          {[{ player: own, white }, { player: opponent, white: !white }].map(({ player, white }, i) => (
-            <div key={i} className="flex items-center gap-2 min-w-0">
-              <span className={`library-color ${white ? "white" : "black"}`} aria-label={white ? "White" : "Black"} />
-              <span className="truncate font-semibold text-[#f0f1e9]">{player.username}</span>
-              <span className="ml-auto text-xs text-[#afb2a6] tabular-nums">{player.rating ?? "—"}</span>
-            </div>
-          ))}
+        <div>
+          <span className="text-[#9e9b94] block text-[10px]">Wins</span>
+          <span className="font-bold text-[#a5ce76]">{stats.wins}</span>
         </div>
-        <div className="library-opening">
-          <p className="text-sm leading-snug font-medium text-[#e2e4d8] line-clamp-2" title={game.opening_name || undefined}>
-            {game.opening_name || "Opening unavailable"}
-          </p>
-          <p className="mt-1 text-xs text-[#a7ab9e]">{[game.eco, game.rated ? "Rated" : "Unrated", score + " (W–B)"].filter(Boolean).join(" · ")}</p>
+        <div>
+          <span className="text-[#9e9b94] block text-[10px]">Draws</span>
+          <span className="font-bold text-[#d1cec7]">{stats.draws}</span>
         </div>
-        <div className="library-card-footer">
-          <span className="text-xs text-[#aeb1a3]">
-            {date ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) + " · " +
-              date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "Date unavailable"}
-          </span>
-          <span className="text-xs font-semibold text-[#b9dd95]">{action} <span aria-hidden="true">↗</span></span>
+        <div>
+          <span className="text-[#9e9b94] block text-[10px]">Losses</span>
+          <span className="font-bold text-[#e07871]">{stats.losses}</span>
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 
 export default function HomePage() {
   const router = useRouter();
-  const { profile, username, games, isRestoring, isSyncing, error, selectedYear, selectedMonth, sync } = useChessCom();
-  const [sourceFilter, setSourceFilter] = useState<"chesscom" | "bots">("chesscom");
-  const [botFilter, setBotFilter] = useState<string>("all");
+  const { profile, username, games: chessComGames, isRestoring } = useChessCom();
+
   const [botGames, setBotGames] = useState<BotGameRecord[]>([]);
-  const [resultFilter, setResultFilter] = useState("all");
-  const [timeFilter, setTimeFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [visibleCount, setVisibleCount] = useState(12);
+  const [dailyPuzzle, setDailyPuzzle] = useState<ReconstructedPuzzle | null>(null);
+  const [puzzleProgress, setPuzzleProgress] = useState<PuzzleProgress | null>(null);
+  const [puzzleLoading, setPuzzleLoading] = useState(true);
+  const [puzzleError, setPuzzleError] = useState(false);
+
   const [analysisStatuses, setAnalysisStatuses] = useState<Record<string, StoredAnalysisStatus>>({});
   const [openError, setOpenError] = useState<string | null>(null);
   const openingGamesRef = useRef(new Set<string>());
-  const now = new Date();
-  const year = selectedYear ?? now.getFullYear();
-  const month = selectedMonth ?? now.getMonth() + 1;
 
   useEffect(() => {
-    setBotGames(loadBotGames());
+    const id = requestAnimationFrame(() => setBotGames(loadBotGames()));
+    return () => cancelAnimationFrame(id);
   }, []);
 
   useEffect(() => {
-    if (!isRestoring && (!profile || !username) && botGames.length > 0) {
-      setSourceFilter("bots");
-    }
-  }, [isRestoring, profile, username, botGames.length]);
+    let cancelled = false;
+    void fetchDailyPuzzle(false)
+      .then((data) => {
+        if (cancelled) return;
+        const reconstructed = reconstructDailyPuzzle(data);
+        setDailyPuzzle(reconstructed);
+        setPuzzleProgress(loadPuzzleProgress(reconstructed.id));
+        setPuzzleError(false);
+      })
+      .catch(() => {
+        if (!cancelled) setPuzzleError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setPuzzleLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
 
-  const activeBotMode = sourceFilter === "bots" || !profile || !username;
+  const unifiedGames = useMemo(
+    () => mergeUnifiedGames(chessComGames, botGames, username),
+    [chessComGames, botGames, username]
+  );
 
-  const filteredGames = useMemo(() => games.filter(game => {
-    if (resultFilter !== "all" && game.player_result !== resultFilter) return false;
-    if (timeFilter !== "all" && game.time_class !== timeFilter) return false;
-    const opponent = game.white.username.toLowerCase() === username?.toLowerCase() ? game.black.username : game.white.username;
-    return opponent.toLowerCase().includes(search.trim().toLowerCase());
-  }), [games, resultFilter, timeFilter, search, username]);
-
-  const filteredBotGames = useMemo(() => botGames.filter(game => {
-    if (resultFilter !== "all" && game.playerResult !== resultFilter) return false;
-    if (botFilter !== "all" && game.botId !== botFilter) return false;
-    return true;
-  }), [botGames, resultFilter, botFilter]);
-
-  const activeStatsSource = activeBotMode
-    ? botGames.map(g => ({ player_result: g.playerResult }))
-    : games;
-  const stats = useMemo(() => ({
-    wins: activeStatsSource.filter(g => g.player_result === "win").length,
-    losses: activeStatsSource.filter(g => g.player_result === "loss").length,
-    draws: activeStatsSource.filter(g => g.player_result === "draw").length,
-  }), [activeStatsSource]);
-  const timeClasses = Array.from(new Set(games.map(g => g.time_class).filter(Boolean))) as string[];
+  const recentGames = useMemo(() => unifiedGames.slice(0, 4), [unifiedGames]);
 
   useEffect(() => {
     let cancelled = false;
-    const ids = [...games.map(g => g.uuid), ...botGames.map(g => g.id)];
-    if (ids.length === 0) return;
-    void Promise.all(ids.map(async uuid => [uuid, await getLatestAnalysis(uuid)] as const)).then(entries => {
-      if (!cancelled) setAnalysisStatuses(Object.fromEntries(entries.filter(([, record]) => record?.status).map(([uuid, record]) => [uuid, record!.status])));
+    if (recentGames.length === 0) return;
+    void Promise.all(recentGames.map(async (g) => [g.sourceId, await getLatestAnalysis(g.sourceId)] as const)).then((entries) => {
+      if (!cancelled) {
+        setAnalysisStatuses(Object.fromEntries(entries.filter(([, r]) => r?.status).map(([id, r]) => [id, r!.status])));
+      }
     });
     return () => { cancelled = true; };
-  }, [games, botGames]);
-  useEffect(() => subscribeAnalysisStatus((uuid, status) => setAnalysisStatuses(current => ({ ...current, [uuid]: status }))), []);
+  }, [recentGames]);
 
-  function openBotGame(record: BotGameRecord) {
-    const whiteIsPlayer = record.playerColor === "white";
-    sessionStorage.setItem("analysis_meta", JSON.stringify({
-      pgn: record.pgn,
-      gameId: record.id,
-      chessComGameUuid: record.id,
-      isBotGame: true,
-      useLlm: true,
-      userProvider: "gemini",
-      isFast: true,
-      white: {
-        username: whiteIsPlayer ? record.playerName : `${record.botName} (Bot)`,
-        rating: whiteIsPlayer ? undefined : record.botRating,
-        avatar: whiteIsPlayer ? profile?.avatar : `/bots/${record.botName}.png`,
-      },
-      black: {
-        username: whiteIsPlayer ? `${record.botName} (Bot)` : record.playerName,
-        rating: whiteIsPlayer ? record.botRating : undefined,
-        avatar: whiteIsPlayer ? `/bots/${record.botName}.png` : profile?.avatar,
-      },
-    }));
-    sessionStorage.removeItem("current_game_analysis");
-    router.push(`/analyse/${encodeURIComponent(record.id)}`);
-  }
+  useEffect(() => subscribeAnalysisStatus((uuid, status) => setAnalysisStatuses((curr) => ({ ...curr, [uuid]: status }))), []);
 
-  async function openGame(game: ChessComGame) {
-    if (openingGamesRef.current.has(game.uuid)) return;
-    openingGamesRef.current.add(game.uuid);
+  const chessComStats = useMemo(
+    () => summarizeRecord(chessComGames.map((g) => ({ result: g.player_result }))),
+    [chessComGames]
+  );
+  const botStats = useMemo(
+    () => summarizeRecord(botGames.map((g) => ({ result: g.playerResult }))),
+    [botGames]
+  );
+
+  const repertoireSummary = useMemo(() => buildRepertoireSummary(unifiedGames), [unifiedGames]);
+
+  const handleOpenGame = async (game: UnifiedGame) => {
+    if (openingGamesRef.current.has(game.uid)) return;
+    openingGamesRef.current.add(game.uid);
     setOpenError(null);
     try {
-      const pgn = game.pgn || (await getChessComGame(game.uuid)).pgn;
-      if (!pgn) throw new Error("Game moves are unavailable. Sync the archive and try again.");
-      sessionStorage.setItem("analysis_meta", JSON.stringify({
-        pgn, useLlm: true, userProvider: "gemini", isFast: true,
-        chessComGameUuid: game.uuid, gameId: game.uuid, white: game.white, black: game.black,
-        openingName: game.opening_name, openingEco: game.eco,
-      }));
-      sessionStorage.removeItem("current_game_analysis");
-      router.push(`/analyse/${encodeURIComponent(game.uuid)}`);
+      await openUnifiedGame(game, router, profile?.avatar);
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : "Could not open this game.");
     } finally {
-      openingGamesRef.current.delete(game.uuid);
+      openingGamesRef.current.delete(game.uid);
     }
-  }
+  };
+
+  const WhiteKing = SVG_PIECES.wk;
 
   return (
     <NavigationShell>
-      <div className="library-page w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-6">
-        {isRestoring ? <div className="library-empty animate-pulse">Loading game library…</div> : (!profile || !username) && botGames.length === 0 ? (
-          <div className="min-h-[70vh] grid place-items-center">
-            <div className="library-empty max-w-xl">
-              <h1 className="text-3xl font-bold text-white">Build your game library</h1>
-              <p className="my-5 text-sm">Connect a public Chess.com username to retrieve games and review your play in Chesslysis, or challenge our built-in bots.</p>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <Link href="/profile" className="library-sync inline-flex">Connect Chess.com profile</Link>
-                <Link href="/play" className="library-control inline-flex font-semibold">Play vs Bots</Link>
+      <div className="w-full max-w-[1380px] mx-auto p-3 sm:p-5 lg:p-6 flex flex-col gap-5">
+        {/* Compact Header */}
+        <header className="flex items-center justify-between gap-3 rounded-2xl border border-[#363430] bg-[#1b1a17] px-4 py-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.png" alt="Chesslysis" className="size-9 rounded-xl object-contain shrink-0" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
+                {username && (
+                  <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#a5ce76] font-semibold bg-[#81b64c]/15 px-2 py-0.5 rounded-full">
+                    <span className="size-1.5 rounded-full bg-[#81b64c]" />
+                    {username}
+                  </span>
+                )}
               </div>
-              <p className="mt-5 text-xs">Chesslysis is independent and is not affiliated with Chess.com.</p>
-            </div>
-          </div>
-        ) : <>
-          <header className="library-header">
-            <div>
-              <p className="flex items-center gap-2 text-sm font-medium text-[#b7b9ad]">
-                <span className="h-2 w-2 rounded-full bg-[#a5d477]" />
-                {activeBotMode ? "Bot Arena · Local History" : `${username} · Chess.com`}
+              <p className="text-xs text-[#9e9b94] truncate">
+                {isRestoring ? "Restoring session…" : username ? `Connected as ${profile?.name || username}` : "Local training session · Connect Chess.com anytime"}
               </p>
-              <h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#f5f5ee]">Game library</h1>
             </div>
-            <div className="flex items-center flex-wrap gap-2">
-              <Link href="/play" className="library-control flex items-center gap-2 font-semibold">
-                Play vs Bots
-              </Link>
-              {!activeBotMode && profile && (
-                <>
-                  <MonthPicker year={year} month={month} joined={profile.joined} disabled={isSyncing}
-                    onSelect={(y, m) => { setVisibleCount(12); setTimeFilter("all"); void sync(y, m); }} />
-                  <button type="button" onClick={() => void sync(year, month)} disabled={isSyncing} className="library-sync flex items-center gap-2">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3"/></svg>
-                    {isSyncing ? "Syncing…" : "Sync games"}
-                  </button>
-                </>
-              )}
-              {(!profile || !username) && (
-                <Link href="/profile" className="library-sync inline-flex">Connect Chess.com</Link>
-              )}
-            </div>
-          </header>
-          {(error || openError) && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">{openError || error}</div>}
-          <section className="library-stats grid grid-cols-2 lg:grid-cols-4" aria-label={activeBotMode ? "Bot game statistics" : "Monthly game statistics"}>
-            {[
-              ["Games played", activeBotMode ? botGames.length : games.length, "text-[#f3f3eb]"],
-              ["Wins", stats.wins, "text-[#b2e18a]"],
-              ["Losses", stats.losses, "text-[#f3a59a]"],
-              ["Draws", stats.draws, "text-[#d5d4c9]"],
-            ].map(([label, value, color]) => (
-              <div key={label} className="library-stat">
-                <p className="text-sm text-[#acafa1]">{label}</p>
-                <p className={`mt-1 text-3xl font-semibold tracking-tight tabular-nums ${color}`}>{value}</p>
-                {label === "Wins" && stats.wins + stats.losses + stats.draws > 0 && <span className="text-xs text-[#adb3a1]">{Math.round(100 * stats.wins / (stats.wins + stats.losses + stats.draws))}% win rate</span>}
-              </div>
-            ))}
-          </section>
-          <div className="flex flex-wrap gap-3 items-stretch sm:items-center">
-            {profile && username && (
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#22241f] border border-[#373a31] w-fit" role="group" aria-label="Game source">
-                <button type="button" aria-pressed={!activeBotMode}
-                  onClick={() => { setSourceFilter("chesscom"); setVisibleCount(12); }}
-                  className={`px-3 py-2 rounded-lg text-xs font-semibold ${!activeBotMode ? "bg-[#b1dc8a] text-[#182016]" : "text-[#b9bdaf] hover:text-white"}`}>
-                  Chess.com ({games.length})
-                </button>
-                <button type="button" aria-pressed={activeBotMode}
-                  onClick={() => { setSourceFilter("bots"); setVisibleCount(12); }}
-                  className={`px-3 py-2 rounded-lg text-xs font-semibold ${activeBotMode ? "bg-[#b1dc8a] text-[#182016]" : "text-[#b9bdaf] hover:text-white"}`}>
-                  Bot Games ({botGames.length})
-                </button>
-              </div>
-            )}
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#22241f] border border-[#373a31] w-fit">
-              {["all", "win", "loss", "draw"].map((value, i) => <button key={value} type="button" aria-pressed={resultFilter === value}
-                onClick={() => { setResultFilter(value); setVisibleCount(12); }}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold ${resultFilter === value ? "bg-[#b1dc8a] text-[#182016]" : "text-[#b9bdaf] hover:text-white"}`}>{["All", "Wins", "Losses", "Draws"][i]}</button>)}
-            </div>
-            {activeBotMode ? (
-              <select value={botFilter} onChange={e => { setBotFilter(e.target.value); setVisibleCount(12); }} aria-label="Filter bot opponent" className="library-control">
-                <option value="all">All bots</option>
-                {BOTS.map(bot => <option key={bot.id} value={bot.id}>{bot.name} ({bot.rating} · {bot.tier})</option>)}
-              </select>
-            ) : (
-              <>
-                <input value={search} onChange={e => { setSearch(e.target.value); setVisibleCount(12); }} placeholder="Search opponent" aria-label="Search opponent" className="library-control flex-1 min-w-[160px]" />
-                {timeClasses.length > 0 && <select value={timeFilter} onChange={e => { setTimeFilter(e.target.value); setVisibleCount(12); }} aria-label="Filter time class" className="library-control capitalize">
-                  <option value="all">All formats</option>
-                  {timeClasses.map(time => <option key={time} value={time}>{time}</option>)}
-                </select>}
-              </>
-            )}
           </div>
-          {activeBotMode ? (
-            <>
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-[#f2f3ea]">Bot Games</h2>
-                <p className="text-xs text-[#aeb1a4]" aria-live="polite">{`Showing ${Math.min(visibleCount, filteredBotGames.length)} of ${filteredBotGames.length} games`}</p>
+          <Link
+            href="/profile"
+            className="flex items-center gap-2 rounded-xl border border-[#363430] bg-[#262522] hover:border-[#69665d] px-3 py-2 text-xs font-bold text-white shrink-0 transition-colors"
+          >
+            {username ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profile?.avatar || getFallbackAvatarUrl(username)}
+                alt=""
+                className="size-5 rounded-md object-cover"
+              />
+            ) : (
+              <WhiteKing size={18} />
+            )}
+            <span>{username ? "Profile" : "Connect"}</span>
+          </Link>
+        </header>
+
+        {/* Primary Actions: Play vs Bots + Daily Puzzle */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Primary actions">
+          {/* Play vs Bots */}
+          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-white">Play vs Bots</h2>
+                <p className="text-xs text-[#a8a6a2] mt-0.5">
+                  Challenge Pippin (400) to Zerith (2400), then review every move.
+                </p>
               </div>
-              {filteredBotGames.length === 0 ? <div className="library-empty">{botGames.length === 0 ? "No bot games played yet. Click Play vs Bots to start a match!" : "No bot games match these filters."}</div> : <>
-                <div className="library-grid">
-                  {filteredBotGames.slice(0, visibleCount).map(record => (
-                    <GameCard
-                      key={record.id}
-                      game={botGameToChessComGame(record)}
-                      username={record.playerName}
-                      status={analysisStatuses[record.id]}
-                      onOpen={() => openBotGame(record)}
-                    />
-                  ))}
+              <Link
+                href="/play"
+                className="shrink-0 rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-extrabold text-white transition-colors"
+              >
+                Play
+              </Link>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {BOTS.map((bot) => (
+                <Link
+                  key={bot.id}
+                  href={`/play?bot=${bot.id}`}
+                  className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] p-2 flex flex-col items-center text-center gap-1.5 transition-colors group"
+                >
+                  <BotAvatar bot={bot} className="size-11 sm:size-12" />
+                  <div className="min-w-0 w-full">
+                    <div className="text-xs font-bold text-white group-hover:text-[#a5ce76] truncate">{bot.name}</div>
+                    <div className="text-[10px] font-mono text-[#9e9b94]">{bot.rating}</div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          {/* Daily Puzzle */}
+          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex items-center gap-4">
+            <div className="w-28 sm:w-32 shrink-0 rounded-xl overflow-hidden border border-[#363430] bg-[#1b1a17]">
+              {puzzleLoading ? (
+                <div className="aspect-square animate-pulse bg-[#1b1a17]" />
+              ) : dailyPuzzle ? (
+                <MiniBoard fen={dailyPuzzle.initialFen} flipped={dailyPuzzle.playerColor === "black"} />
+              ) : (
+                <div className="aspect-square grid place-items-center p-2 text-center text-[11px] text-[#9e9b94]">
+                  Puzzle offline
                 </div>
-                {visibleCount < filteredBotGames.length && <button type="button" onClick={() => setVisibleCount(count => count + 12)} className="library-control mx-auto font-semibold">Load more games · {filteredBotGames.length - visibleCount} remaining</button>}
-              </>}
-            </>
-          ) : (
-            <>
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-[#f2f3ea]">Games</h2>
-                <p className="text-xs text-[#aeb1a4]" aria-live="polite">{isSyncing ? "Loading archive…" : `Showing ${Math.min(visibleCount, filteredGames.length)} of ${filteredGames.length} games`}</p>
+              )}
+            </div>
+            <div className="min-w-0 flex-1 flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-lg font-bold text-white">Daily Puzzle</h2>
+                  {dailyPuzzle && (
+                    <span className="text-xs font-mono font-bold text-[#a5ce76] bg-[#1b1a17] border border-[#363430] px-2 py-0.5 rounded">
+                      {dailyPuzzle.rating}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#a8a6a2] mt-1 capitalize line-clamp-2">
+                  {puzzleError
+                    ? "Could not reach Lichess right now."
+                    : dailyPuzzle
+                      ? `${dailyPuzzle.playerColor} to move · ${dailyPuzzle.themes.slice(0, 3).join(", ")}`
+                      : "Loading today's tactical challenge…"}
+                </p>
+                {puzzleProgress && puzzleProgress.status !== "unattempted" && (
+                  <span className="inline-block mt-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#81b64c]/15 text-[#a5ce76]">
+                    {puzzleProgress.status}
+                  </span>
+                )}
               </div>
-              {filteredGames.length === 0 ? <div className="library-empty">{isSyncing ? "Loading your games…" : games.length === 0 ? "No games in this month." : "No games match these filters."}</div> : <>
-                <div className="library-grid">
-                  {filteredGames.slice(0, visibleCount).map(game => <GameCard key={game.uuid} game={game} username={username || ""} status={analysisStatuses[game.uuid]} onOpen={() => void openGame(game)} />)}
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/puzzles"
+                  className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-extrabold text-white transition-colors"
+                >
+                  {puzzleProgress?.status === "solved" ? "Review Puzzle" : "Solve Puzzle"}
+                </Link>
+                <Link
+                  href="/analyse"
+                  className="rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#69665d] px-3.5 py-2 text-xs font-bold text-[#e0deda] transition-colors"
+                >
+                  Free Analysis
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Learning Progress: Streak + Opening Repertoire Preview */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Learning progress">
+          <LearningStreakCard username={username} variant="compact" />
+
+          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#9e9b94]">Opening Repertoire</p>
+                <p className="text-xs text-[#a8a6a2] mt-0.5">
+                  Based on {repertoireSummary.totalAnalyzed} loaded {repertoireSummary.totalAnalyzed === 1 ? "game" : "games"}
+                </p>
+              </div>
+              <Link href="/repertoire" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76] shrink-0">
+                Explore →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                { label: "Top as White", item: repertoireSummary.white.mostFrequent },
+                { label: "Top as Black", item: repertoireSummary.black.mostFrequent },
+              ].map(({ label, item }) => (
+                <div key={label} className="rounded-xl border border-[#363430] bg-[#1b1a17] p-2.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#9e9b94]">{label}</span>
+                  {item ? (
+                    <>
+                      <p className="text-xs font-bold text-white truncate mt-1" title={item.name}>
+                        {item.eco ? `${item.eco} · ` : ""}{item.name}
+                      </p>
+                      <p className="text-[11px] text-[#a5ce76] mt-0.5 tabular-nums">
+                        {item.winRate}% win · {item.games} {item.games === 1 ? "game" : "games"}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs text-[#7d7a73] mt-1">No identified openings yet</p>
+                  )}
                 </div>
-                {visibleCount < filteredGames.length && <button type="button" onClick={() => setVisibleCount(count => count + 12)} className="library-control mx-auto font-semibold">Load more games · {filteredGames.length - visibleCount} remaining</button>}
-              </>}
-            </>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Quick Analytics: Competitive Chess.com vs Bot Stats */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Quick analytics">
+          <QuickStatPanel
+            title="Chess.com Competitive"
+            subtitle={username ? `Current archive (${chessComGames.length} games)` : "Connect Chess.com in Profile"}
+            stats={chessComStats}
+          />
+          <QuickStatPanel
+            title="Chesslysis Bots"
+            subtitle="Local bot matches"
+            stats={botStats}
+          />
+        </section>
+
+        {/* Recent Games Feed (Latest 4 unified games) */}
+        <section className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-3" aria-label="Recent games">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-white">Recent Games</h2>
+              <p className="text-xs text-[#9e9b94]">Latest Chess.com &amp; Bot matches</p>
+            </div>
+            <Link href="/history" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76]">
+              View All →
+            </Link>
+          </div>
+
+          {openError && (
+            <div role="alert" className="rounded-xl border border-red-500/30 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+              {openError}
+            </div>
           )}
-        </>}
+
+          {recentGames.length === 0 ? (
+            <div className="rounded-xl border border-[#363430] bg-[#1b1a17] p-6 text-center text-xs text-[#9e9b94]">
+              No recent games yet. Play a bot match or connect your Chess.com profile!
+            </div>
+          ) : (
+            <div className="divide-y divide-[#363430] rounded-xl border border-[#363430] bg-[#1b1a17] overflow-hidden">
+              {recentGames.map((game) => {
+                const status = analysisStatuses[game.sourceId];
+                const dateStr = game.playedAtMs
+                  ? new Date(game.playedAtMs).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+                  : "—";
+                return (
+                  <button
+                    key={game.uid}
+                    type="button"
+                    onClick={() => void handleOpenGame(game)}
+                    className="w-full text-left px-3.5 py-3 hover:bg-[#262522] flex items-center justify-between gap-3 transition-colors"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className={`size-2.5 rounded-sm border border-[#918a7e] shrink-0 ${game.playerColor === "white" ? "bg-[#f5f2eb]" : "bg-[#171614]"}`} />
+                        <span className="text-sm font-bold text-white truncate">
+                          vs {game.opponentName}
+                        </span>
+                        {game.opponentRating && (
+                          <span className="text-xs font-mono text-[#9e9b94] shrink-0">({game.opponentRating})</span>
+                        )}
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#262522] text-[#b9b6af] border border-[#363430] shrink-0">
+                          {game.source === "bot" ? "Bot" : "Chess.com"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#9e9b94] mt-0.5 truncate">
+                        {game.timeControlLabel} · {dateStr}
+                        {game.openingName ? ` · ${game.openingName}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span
+                        className={`text-xs font-bold capitalize px-2 py-0.5 rounded ${
+                          game.result === "win"
+                            ? "bg-[#81b64c]/20 text-[#a5ce76]"
+                            : game.result === "loss"
+                              ? "bg-[#e07871]/20 text-[#e07871]"
+                              : "bg-[#363430] text-[#d1cec7]"
+                        }`}
+                      >
+                        {game.result}
+                      </span>
+                      <span className="text-xs font-semibold text-[#a5ce76]">
+                        {status === "completed" ? "Reviewed" : "Review ↗"}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
     </NavigationShell>
   );

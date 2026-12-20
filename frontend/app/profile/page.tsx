@@ -5,6 +5,7 @@ import Link from "next/link";
 import NavigationShell from "@/components/NavigationShell";
 import AppearanceSettings from "@/components/AppearanceSettings";
 import ProfileStatistics from "@/components/ProfileStatistics";
+import LearningStreakCard from "@/components/LearningStreakCard";
 import { useChessCom } from "@/lib/ChessComContext";
 import { getFallbackAvatarUrl } from "@/lib/avatars";
 import { updateFavourite, useFavouriteGames } from "@/lib/favouriteGames";
@@ -148,6 +149,8 @@ export default function ProfilePage(): React.JSX.Element {
         )}
 
         {profile && username && <ProfileStatistics key={username} username={username} />}
+
+        <LearningStreakCard username={username} variant="detailed" />
         </>}
 
         <div className="flex justify-start">

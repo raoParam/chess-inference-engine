@@ -13,7 +13,8 @@ export function useAnalysisFocus() { return useContext(FocusContext); }
 
 export default function NavigationShell({ children }: NavigationShellProps): React.JSX.Element {
   const pathname = usePathname();
-  const analysisPage = /^\/(analyse|analysis|analyze|play)(\/|$)/.test(pathname);
+  const analysisPage = /^\/(analyse|analysis|analyze)(\/|$)/.test(pathname);
+  const workspacePage = analysisPage || pathname.startsWith("/play");
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [focused, setFocused] = useState(false);
   const [compactNav, setCompactNav] = useState(false);
@@ -91,6 +92,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       label: "Home",
       href: "/",
       isActive: pathname === "/",
+      mobile: true,
       icon: (
         <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -103,16 +105,49 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       ),
     },
     {
-      label: "Analysis",
-      href: "/analyse",
-      isActive: analysisPage,
+      label: "History",
+      href: "/history",
+      isActive: pathname.startsWith("/history"),
+      mobile: true,
       icon: (
         <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeWidth={2}
-            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
+        </svg>
+      ),
+    },
+    {
+      label: "Puzzles",
+      href: "/puzzles",
+      isActive: pathname.startsWith("/puzzles"),
+      mobile: true,
+      icon: (
+        <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"
+          />
+        </svg>
+      ),
+    },
+    {
+      label: "Repertoire",
+      href: "/repertoire",
+      isActive: pathname.startsWith("/repertoire"),
+      mobile: false,
+      icon: (
+        <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
           />
         </svg>
       ),
@@ -121,6 +156,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       label: "Bots",
       href: "/play",
       isActive: pathname.startsWith("/play"),
+      mobile: true,
       icon: (
         <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -133,9 +169,26 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       ),
     },
     {
+      label: "Analysis",
+      href: "/analyse",
+      isActive: analysisPage,
+      mobile: false,
+      icon: (
+        <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+          />
+        </svg>
+      ),
+    },
+    {
       label: "Profile",
       href: "/profile",
       isActive: pathname === "/profile",
+      mobile: true,
       icon: (
         <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -154,7 +207,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
     <div ref={shellRef} className={`workspace-shell min-h-screen text-[#e0deda] flex flex-col md:flex-row ${focused ? "analysis-focus" : ""}`}>
       {/* Desktop Sidebar (hidden on mobile) */}
       <aside
-        className={`hidden ${analysisPage ? "" : "md:flex"} flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
+        className={`hidden ${workspacePage ? "" : "md:flex"} flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
           isCollapsed ? "w-20" : "w-64"
         }`}
       >
@@ -230,21 +283,21 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       {/* Main Content Area */}
       <main
         className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${
-          analysisPage ? "" : isCollapsed ? "md:pl-20" : "md:pl-64"
+          workspacePage ? "" : isCollapsed ? "md:pl-20" : "md:pl-64"
         } pb-24 md:pb-0`}
       >
         {children}
       </main>
 
       {/* Mobile Bottom Navigation (fixed at bottom, hidden on desktop) */}
-      <nav aria-label="Mobile navigation" className={`mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-6 shadow-2xl flex justify-around items-center ${compactNav ? "compact" : ""}`}>
-        {navItems.map((item) => {
+      <nav aria-label="Mobile navigation" className={`mobile-nav md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#1b1a17]/95 backdrop-blur-md border-t border-[#2d2b27] px-2 shadow-2xl flex justify-around items-center ${compactNav ? "compact" : ""}`}>
+        {navItems.filter((item) => item.mobile).map((item) => {
           const active = item.isActive;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-1 py-1.5 px-4 rounded-xl transition-all ${
+              className={`flex flex-col items-center gap-1 py-1.5 px-2.5 rounded-xl transition-all ${
                 active ? "text-[#81b64c]" : "text-[#9e9b94] hover:text-[#e0deda]"
               }`}
             >
