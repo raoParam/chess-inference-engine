@@ -63,17 +63,34 @@ export function ChessThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [boardTheme, pieceTheme, ready]);
 
+  const PRELOADED_PIECES = useState(() => new Map<string, HTMLImageElement>())[0];
+
   useEffect(() => {
-    // Warm the complete set so a newly promoted piece can render immediately.
-    const directory = PIECE_THEMES[pieceTheme].directory;
-    for (const color of ["w", "b"]) {
-      for (const piece of ["p", "n", "b", "r", "q", "k"]) {
-        const image = new Image();
-        image.src = `/pieces/${directory ? directory + "/" : ""}${color}${piece}.svg`;
-        void image.decode().catch(() => {});
+    const preloadTheme = (themeKey: PieceTheme) => {
+      const directory = PIECE_THEMES[themeKey].directory;
+      for (const color of ["w", "b"]) {
+        for (const piece of ["p", "n", "b", "r", "q", "k"]) {
+          const src = `/pieces/${directory ? directory + "/" : ""}${color}${piece}.svg`;
+          if (PRELOADED_PIECES.has(src)) continue;
+          const image = new Image();
+          image.src = src;
+          PRELOADED_PIECES.set(src, image);
+          void image.decode().catch(() => {});
+        }
       }
-    }
-  }, [pieceTheme]);
+    };
+
+    // Warm active piece set immediately.
+    preloadTheme(pieceTheme);
+
+    // Warm remaining piece sets in the background so switching themes is instant.
+    const timer = window.setTimeout(() => {
+      for (const key of Object.keys(PIECE_THEMES) as PieceTheme[]) {
+        if (key !== pieceTheme) preloadTheme(key);
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [pieceTheme, PRELOADED_PIECES]);
 
   return <ThemeContext.Provider value={{ boardTheme, pieceTheme, setBoardTheme, setPieceTheme }}>{children}</ThemeContext.Provider>;
 }

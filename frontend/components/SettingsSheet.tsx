@@ -56,8 +56,8 @@ export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element 
               role="tab"
               aria-selected={tab === key}
               onClick={() => setTab(key)}
-              className={`rounded-lg py-1.5 text-xs font-bold capitalize transition-colors ${
-                tab === key ? "bg-[#2b2926] text-white shadow-sm" : "text-[#9e9b94] hover:text-white"
+              className={`rounded-lg py-2 text-xs font-bold capitalize transition-colors ${
+                tab === key ? "bg-[#81b64c] text-white shadow-sm" : "text-[#b9b6af] hover:text-white"
               }`}
             >
               {key}

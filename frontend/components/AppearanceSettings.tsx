@@ -2,9 +2,11 @@
 
 import { BOARD_THEMES, PIECE_THEMES, useChessTheme, type BoardTheme, type PieceTheme } from "@/lib/ChessThemeContext";
 import { pieceAsset } from "@/lib/pieces/ChessPieceSvg";
+import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
 
 export default function AppearanceSettings() {
   const { boardTheme, pieceTheme, setBoardTheme, setPieceTheme } = useChessTheme();
+  const { loaderAnimation, setLoaderAnimation } = useEngineSettings();
 
   return (
     <section className="flex flex-col gap-3">
@@ -36,6 +38,31 @@ export default function AppearanceSettings() {
             {PIECE_THEMES[key].label}
           </button>
         ))}
+      </div>
+      <div className="pt-2 border-t border-[#343434] flex flex-col gap-2" aria-label="Move classification animation">
+        <h3 className="text-xs font-semibold text-[#b9b6af]">Move classification animation</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {[
+            { id: "flipping" as const, title: "Flipping move classes", desc: "Cycles through move badges while evaluating" },
+            { id: "simple" as const, title: "Simple loader", desc: "Classic spinning ring indicator" },
+          ].map(option => {
+            const selected = loaderAnimation === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setLoaderAnimation(option.id)}
+                className={`text-left rounded-lg border p-2.5 transition-colors ${
+                  selected ? "border-[#a5ce76] bg-[#263321]" : "border-[#343434] bg-[#191919] hover:border-[#666]"
+                }`}
+              >
+                <div className="text-xs font-semibold text-white">{option.title}</div>
+                <div className="text-[11px] text-[#9e9b94] mt-0.5">{option.desc}</div>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </section>
   );
