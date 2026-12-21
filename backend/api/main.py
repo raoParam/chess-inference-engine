@@ -18,12 +18,8 @@ from backend.api.routes.chesscom import router as chesscom_router
 logger = logging.getLogger(__name__)
 
 
-def _mask(key: str) -> str:
-    if not key:
-        return "NOT SET"
-    if len(key) <= 8:
-        return "***"
-    return f"{key[:4]}...{key[-4:]}"
+def _configured(key: str) -> str:
+    return "SET" if key else "NOT SET"
 
 
 @asynccontextmanager
@@ -31,9 +27,9 @@ async def lifespan(app: FastAPI):
     # Server startup logging
     print("=" * 60)
     print(" Chess Inference Engine Backend Starting Up")
-    print(f" [CONFIG] GROQ_API_KEY       : {_mask(os.getenv('GROQ_API_KEY', GROQ_API_KEY))}")
-    print(f" [CONFIG] GEMINI_API_KEY_1   : {_mask(os.getenv('GEMINI_API_KEY_1', GEMINI_API_KEY_1))}")
-    print(f" [CONFIG] GEMINI_API_KEY_2   : {_mask(os.getenv('GEMINI_API_KEY_2', GEMINI_API_KEY_2))}")
+    print(f" [CONFIG] GROQ_API_KEY       : {_configured(os.getenv('GROQ_API_KEY', GROQ_API_KEY))}")
+    print(f" [CONFIG] GEMINI_API_KEY_1   : {_configured(os.getenv('GEMINI_API_KEY_1', GEMINI_API_KEY_1))}")
+    print(f" [CONFIG] GEMINI_API_KEY_2   : {_configured(os.getenv('GEMINI_API_KEY_2', GEMINI_API_KEY_2))}")
     print("=" * 60)
     yield
     print(" Chess Inference Engine Backend Shutting Down")

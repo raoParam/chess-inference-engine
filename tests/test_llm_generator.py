@@ -169,6 +169,19 @@ class TestLLMGenerator(unittest.TestCase):
         self.assertIsNone(call_gemini("", "mock_key"))
         self.assertIsNone(call_gemini("prompt", ""))
 
+    @patch("backend.explanation.llm_generator.time.sleep")
+    @patch("urllib.request.urlopen")
+    def test_groq_json_mode_retries_503_once(self, mock_urlopen, mock_sleep):
+        mock_response = MagicMock()
+        mock_response.__enter__.return_value = mock_response
+        mock_response.read.return_value = b'{"choices":[{"message":{"content":"{}"}}]}'
+        mock_urlopen.side_effect = [urllib.error.HTTPError("https://api.groq.com", 503, "", {}, None), mock_response]
+        prompt = "Return only a JSON object with string fields headline"
+        self.assertEqual(call_groq(prompt, "test-key", "openai/gpt-oss-120b"), "{}")
+        self.assertEqual(mock_urlopen.call_count, 2)
+        self.assertEqual(json.loads(mock_urlopen.call_args.args[0].data)["response_format"], {"type": "json_object"})
+        mock_sleep.assert_called_once_with(1)
+
     @patch("backend.explanation.llm_generator.call_gemini")
     @patch("backend.explanation.llm_generator.call_anthropic")
     def test_get_explanation_user_key_gemini(

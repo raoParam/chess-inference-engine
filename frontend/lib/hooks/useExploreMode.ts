@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { Chess } from "chess.js";
-import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, normalizeMoveAnalysis } from "../api";
+import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, normalizeMoveAnalysis, withMoveExplanation } from "../api";
 import { StockfishEngine } from "../engine/stockfishEngine";
 import type { MoveEvidence } from "../types/evidence";
 import { analyzePlayedPosition, analyzePosition, toPositionEvalEvidence } from "../engine/gameAnalysis";
@@ -146,7 +146,7 @@ export function useExploreMode({ boardPosition, selectedMoveIndex, mainline, api
       if (!res.explanation) throw new Error("Missing explanation");
       update(node.id, {
         explainState: "done",
-        result: { ...node.result, explanation: res.explanation, lesson: res.lesson || node.result.lesson, explanation_source: res.explanation_source || "llm" },
+        result: withMoveExplanation(node.result, res),
       });
     } catch {
       if (run === generation.current) update(node.id, { explainState: "failed" });

@@ -1,1188 +1,230 @@
-# Chess Inference Engine — Task Breakdown
+# CHESSLYSIS — Explanation Engine Build Plan (TASKS.md)
 
-## How to Use This File
+## Mission
+The backend explains a chess move in **chess terms, not engine terms**, with **verified proof**.
+- The browser (Stockfish Lite WASM) sends evaluations and lines.
+- The backend verifies them and builds evidence (tactics, then static principles).
+- A small "dumb" LLM only phrases the evidence. It never finds reasons itself.
 
-- Tasks are grouped into phases. Complete one phase before starting the next.
-- Each task has an ID, a clear goal, exact inputs/outputs, and a test to verify it.
-- Copy one task at a time to your AI coding agent with the `prompt.md` context.
-- Mark tasks `[x]` when done.
-
-**Agent instruction format:**
-> "Here is the project prompt: [paste prompt.md]. Now complete this task: [paste task block]."
-
----
-
-## Phase 0 — Project Skeleton
-
-Goal: Set up the repo, folder structure, and verify all tools are available.
-Outcome: `GET /health` works. Stockfish responds. python-chess imports cleanly.
+Pipeline:
+`EvidencePack -> verify -> timeline -> ledger -> tactical motifs -> static principles -> judge (Story) -> knowledge pack + examples -> LLM (JSON) -> guard -> response`
 
 ---
 
-### [x] TASK-001 — Initialize backend project
+## RULES FOR THE CODING AGENT (read every time)
+1. Do ONLY the first task whose `Status:` is TODO. Do not start the next one.
+2. No chess engine on the backend: no Stockfish, no Lichess API, no network calls except the LLM providers already in `llm_generator.py`. Allowed deps: python-chess, stdlib, what is already in `requirements.txt`. Ask before adding anything new.
+3. Host is free-tier: 512 MB RAM, 0.1 vCPU. The whole evidence pipeline for one move must run in < 300 ms on a normal laptop. No heavy work at import time.
+4. Never state a fact that code did not verify. Detectors return evidence or `None`. **Precision beats recall. If unsure, return None.**
+5. Do not copy code from `lichess-puzzler` (AGPL). Write detectors yourself. Do not paste commentator or YouTube transcripts. All example text is original.
+6. Do not touch `frontend/` unless the task is marked FRONTEND. Keep the public API backward compatible.
+7. Do not commit or push. Never print or log API keys. Never commit `.env`.
+8. Every task ends with: new tests passing (`python -m pytest tests -q`), `Status:` changed to DONE in this file, and a report in the format below.
+9. If the spec conflicts with the real code, stop and report BLOCKED with the exact conflict. Do not redesign on your own.
+10. Keep modules small and typed. Dataclasses for internal types, pydantic only at the API edge.
+
+## REPORT FORMAT (reply with exactly this)
 ```
-Goal:
-  Create the Python backend project structure.
-
-Create these files and folders:
-  backend/
-    api/
-      main.py          (FastAPI app, mounts routers, CORS enabled)
-      routes/
-        health.py      (GET /health endpoint)
-        analyze.py     (stub only — returns 501 Not Implemented)
-    engine/
-      __init__.py
-      stockfish_client.py   (stub)
-      position_parser.py    (stub)
-      position_delta.py     (stub)
-    inference/
-      __init__.py
-      concept_matcher.py    (stub)
-      classifier.py         (stub)
-    explanation/
-      __init__.py
-      template_generator.py (stub)
-    knowledge/
-      (empty folder with .gitkeep)
-    config.py
-    models.py
-    requirements.txt
-
-config.py must define:
-  STOCKFISH_PATH = "/usr/bin/stockfish"   # or env variable
-  STOCKFISH_DEPTH = 20
-  STOCKFISH_MULTIPV = 3
-  EVAL_THRESHOLDS = { "blunder": 2.0, "mistake": 0.9, "inaccuracy": 0.3 }
-  SACRIFICE_COMPENSATION_THRESHOLD = 0.5
-
-requirements.txt must include:
-  fastapi, uvicorn, python-chess, stockfish, pydantic
-
-Test:
-  Run: uvicorn backend.api.main:app --reload
-  Call: GET /health
-  Expected: { "status": "ok", "stockfish_available": true }
+TASK: <id>
+STATUS: DONE | BLOCKED
+FILES: <created/changed, one per line>
+TESTS: <last 10 lines of pytest output>
+EVIDENCE: <2-3 real outputs (JSON) of the new code on test positions>
+DEVIATIONS: <anything different from the spec and why, or "none">
+QUESTIONS: <or "none">
 ```
 
 ---
 
-### [x] TASK-002 — Initialize frontend project
-```
-Goal:
-  Create the Next.js + TypeScript frontend project.
+## FIXED TYPES (use these exact names, in `backend/evidence/types.py`)
+- `EvidencePack`: `fen_before`, `move_uci`, `engine`, `depth_reached`, `before_lines[<=3]`, `after_lines[<=2]`, `threat` (optional: `fen`, `line`). A line = `{cp|None, mate|None, depth, pv: [uci, ...<=12]}`. cp/mate are from White's point of view.
+- `VerifiedPack`: the pack plus `played_line`, `best_line`, `reply_line`, `warnings[]`, `confidence` (0..1).
+- `Ply`: `uci, san, side, piece, captured, is_check, is_mate, legal_replies, forced (bool), material_after (mover POV, pawns), fen_after`.
+- `Timeline`: `plies[Ply]`, `quiet_end_index`, `material_swing` (mover POV, pawns, measured at quiet end).
+- `Ledger`: static facts for one position (attackers, defenders, SEE, loose pieces, pins, king zone, pawn structure, files).
+- `MotifEvidence`: `motif_id, side ("mover"|"opponent"), line ("played"|"best"|"threat"), ply_index, squares[], pieces[], roles{}, works_because[str], countermeasures[{name, available, effective (bool|None), detail}], impact{material_swing, mate_in, ep_swing}, certainty (0..1, 1.0 = geometric proof), fact (one plain sentence)`.
+- `StaticFinding`: `feature_id, side, value_played, value_best, gap (0..1), phase, fact, hedge (always True)`.
+- `Story`: `type ("TACTICAL"|"STATIC"|"UNEXPLAINED"|"NONE"), main, support[<=2], proof_line_san[], confidence (0..1), mover, classification, ep_loss, notes[]`.
 
-Setup:
-  npx create-next-app@latest frontend --typescript --tailwind --app
-
-Install additional packages:
-  npm install react-chessboard chess.js
-
-Create these placeholder files:
-  frontend/
-    components/
-      ChessBoard.tsx       (renders a static starting position board)
-      MoveList.tsx         (renders a hardcoded move list, no logic)
-      ExplanationPanel.tsx (renders placeholder text)
-      EvalBar.tsx          (renders a gray bar, no logic)
-      LessonCard.tsx       (renders placeholder text)
-    app/
-      page.tsx             (Home: two buttons — Upload PGN, Enter FEN — no logic yet)
-      analyze/
-        [id]/
-          page.tsx         (renders ChessBoard + MoveList + ExplanationPanel side by side)
-
-Test:
-  Run: npm run dev
-  Open: http://localhost:3000
-  Expected: Home page loads. /analyze/test loads with board visible.
-  No TypeScript errors.
-```
+Expected points: `EP = 1/(1+exp(-0.00368208*cp))`. Reuse the existing function in the classifier module.
 
 ---
 
-### [x] TASK-003 — Data models
-```
-Goal:
-  Define all shared Python data models in models.py.
+# PHASE 0 — Foundation
 
-Define these dataclasses (with full type hints):
-  - PositionDelta          (see prompt.md for full field list)
-  - StockfishResult        { eval, best_move, pv, depth, mate_in }
-  - ConceptMatch           { concept_id, confidence, evidence, disqualifiers_present }
-  - MoveAnalysis           (see prompt.md for full field list)
-  - GameAnalysisSummary    { total_blunders, total_mistakes, total_inaccuracies,
-                             key_moments: List[MoveAnalysis], recurring_weaknesses: List[str] }
+## T0 — Audit and map (read-only, except one doc)
+Status: DONE
+Create `docs/ENGINE_MAP.md`:
+- every backend module with one line of purpose, every endpoint with request/response fields;
+- confirm no Stockfish / Lichess / local-engine code is left (grep) and list leftovers;
+- list which existing pieces the new pipeline will reuse (position_delta, refutation, classifier, llm_generator, opening book) and which parts are unreliable (concept matcher tags like develops_piece and discovered_attack on plain captures, template wording);
+- list dead code. Do NOT delete anything yet.
+Acceptance: the doc exists, grep results are pasted in the report.
 
-All models must also have Pydantic equivalents for API serialization
-(create both dataclass and Pydantic BaseModel versions).
+## T1 — Golden test set
+Status: DONE
+Create `tests/golden/cases.jsonl`, `tests/golden/build_cases.py`, `tests/test_golden_cases_valid.py`.
+- Build positions by **playing SAN sequences with python-chess** in `build_cases.py` (never hand-type FENs, except where given below). The script writes `cases.jsonl`. Eval numbers (`cp`) are hand-chosen plausible values. PVs are hand-written, and the script asserts every PV replays legally.
+- Case schema: `{id, description, fen_before, move_uci, before_lines, after_lines, threat|null, classification_expected, expect: {story_type, motif_ids[], must_mention_squares[], must_not_mention[], also_ok[] (optional)}}`. Optional motifs may fire alongside required motifs without counting as extras.
+- Seed cases (at least these 10):
+  1. `scholar_mate_allowed`: 1.e4 e5 2.Qh5 Nc6 3.Bc4, played ...Nf6 (g8f6), after-PV `[h5f7]` (mate in 1 against mover). Expect mate_against, f7.
+  2. `legal_mate_allowed`: 1.e4 e5 2.Nf3 d6 3.Bc4 Bg4 4.Nc3 g6 5.Nxe5, played ...Bxd1 (g4d1), after-PV `[c4f7, e8e7, c3d5]`. Expect mate pattern Légal.
+  3. `queen_hangs`: 1.e4 e5 2.Qh5 Nc6, played 3.Qxe5+ (h5e5), after-PV `[c6e5]`. Expect hanging_piece (queen, e5), swing about -8.
+  4. `back_rank_played`: FEN `6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1`, played a1a8. Expect back_rank_mate, BEST.
+  5. `smothered_played`: FEN `6rk/6pp/8/6N1/8/8/8/7K w - - 0 1`, played g5f7. Expect smothered_mate.
+  6. `royal_fork_played`: FEN `4k3/8/q7/3N4/8/8/8/4K3 w - - 0 1`, played d5c7, after-PV `[e8d7, c7a6]`. Expect fork on e8 and a6.
+  7. `missed_free_piece`: build a case where the best line wins an undefended piece and the played move is a quiet developing move that ignores it. Verify with python-chess asserts.
+  8. `quiet_develop`: 1.e4 e5, played Nf3. Expect story NONE or STATIC and no tactical motifs.
+  9. `only_move_defence`: build a case where the best move is the only one that avoids mate in 1 (big gap between line 1 and line 2).
+  10. `unexplained_swing`: synthetic. Big eval drop (about -300) with a PV of quiet moves and no motif. Expect UNEXPLAINED.
+- `test_golden_cases_valid.py`: every case has a legal FEN, a legal move, and legal PVs, and the schema validates.
+- Also create `scripts/golden_report.py` (stub). Later tasks make it call the real pipeline and print a pass/fail table.
+Acceptance: all cases valid, the user can add new lines to `cases.jsonl` by hand.
 
-Test:
-  Import all models successfully.
-  Instantiate each model manually with dummy data.
-  Serialize to JSON with no errors.
-```
+## T2 — Evidence pack and verification
+Status: DONE
+Create `backend/evidence/pack.py` (pydantic models at the edge, dataclasses inside) and `backend/evidence/verify.py`.
+`verify_pack(pack) -> VerifiedPack` checks:
+1. FEN legal, move legal in FEN.
+2. Every PV replays legally. On the first illegal move: truncate there, add a warning, lower confidence.
+3. First PV move of `before_lines[0]` equals the engine best move; the played line is `[move_uci] + after_lines[0].pv`.
+4. Mate claim: if `mate = n`, replaying the PV must reach checkmate within `2|n|-1` plies, otherwise drop the mate claim (warning).
+5. Material vs cp sanity: if the PV's material result (at its quiet end) contradicts cp by more than 3 pawns, flag `eval_conflict` and lower confidence.
+6. Depth floor: `depth < MIN_DEPTH` (config, default 10) lowers confidence and adds `shallow`.
+7. Bounds: max 3+2 lines, PV <= 12 plies, cp clamped.
+Wire it as an optional `evidence_pack` field on the existing explain request. If absent, the old path stays unchanged.
+Tests: one test per check, using golden cases.
 
----
+## T3 — Timeline, material, SEE
+Status: DONE
+Create `backend/evidence/timeline.py`:
+- `replay(fen, ucis, max_plies=12) -> Timeline` (fields above, `forced` = exactly one legal reply for the side to move).
+- Material values P1 N3 B3 R5 Q9, mover POV.
+- `quiet_end(timeline)`: end index = after the last capture within the line (never end mid-exchange). If no capture, end = min(2, len).
+- `material_swing(fen, ucis)`.
+- `see(board, square, side)`: static exchange evaluation (swap algorithm using `board.attackers`).
+Tests: golden `queen_hangs` swing = -8; `legal_mate_allowed` timeline ends in mate with `forced` true on the king move; SEE on hanging vs defended pieces.
 
-## Phase 1 — Facts Layer
-
-Goal: Extract all mechanical facts from a chess position.
-Outcome: Given any (fen_before, move, fen_after), return a complete PositionDelta.
-
----
-
-### [x] TASK-004 — Stockfish client
-```
-Goal:
-  Implement stockfish_client.py — the wrapper around Stockfish subprocess.
-
-Functions to implement:
-  analyze(fen: str, depth: int = 20, multipv: int = 3) -> StockfishResult
-    - Runs Stockfish on the given FEN
-    - Returns: { eval (in pawns), best_move (SAN), pv (list of UCI moves), depth, mate_in }
-    - If position is a checkmate, return mate_in = 0
-    - If Stockfish finds mate, return eval = +999 or -999 and mate_in = N
-
-  compare(fen_before: str, fen_after: str) -> dict
-    - Calls analyze() twice
-    - Returns: { before: StockfishResult, after: StockfishResult, eval_delta: float }
-
-Edge cases to handle:
-  - Stockfish not installed → raise clear error, do not crash silently
-  - FEN is invalid → raise ValueError with message
-  - Timeout → raise TimeoutError after 10 seconds
-
-Test:
-  Starting position FEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-  Expected eval: approximately 0.0 to +0.3
-  Scholar's mate position: confirm mate_in detected
-```
-
----
-
-### [x] TASK-005 — Position parser
-```
-Goal:
-  Implement position_parser.py — converts PGN or FEN input into position objects.
-
-Functions:
-  parse_pgn(pgn: str) -> List[Dict]
-    - Input: full PGN string
-    - Output: list of { move_number, color, san, uci, fen_before, fen_after }
-    - Uses python-chess to step through each move
-
-  parse_fen(fen: str) -> chess.Board
-    - Validates FEN. Raises ValueError if invalid.
-    - Returns python-chess Board object
-
-  apply_move(fen: str, move_uci: str) -> str
-    - Returns the FEN after applying the move
-    - Raises ValueError if move is illegal
-
-Test:
-  Parse "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Qh5 Nc6"
-  Expected: list of 7 move dicts
-  Each dict has valid fen_before and fen_after
-  Verify fen_before of move 2 == fen_after of move 1
-```
+## T4 — Ledger (static facts per position)
+Status: DONE
+Create `backend/evidence/ledger.py`: `build_ledger(board) -> Ledger` with, per side:
+- for every piece: attackers, defenders, SEE gain/loss, status (`hanging`, `loose`, `attacked_defended`, `safe`);
+- absolute and relative pins (pinner, pinned, behind);
+- skewer-shaped lines and x-rays (data only);
+- king zone: pawn shield count, open files near the king, castling rights, king in centre flag, attackers on the zone;
+- pawn structure: isolated, doubled, backward, passed, protected passed, chain bases, islands;
+- open and half-open files, outposts and holes, bishop pair, good/bad bishop flag;
+- development count (minor pieces off the back rank) and phase (opening/middlegame/endgame by material and move number).
+Also `ledger_delta(before, after)`: what appeared and disappeared.
+Tests: known positions for each field (build them with python-chess and assert).
 
 ---
 
-### [x] TASK-006 — Position Delta: piece movement and captures
-```
-Goal:
-  Begin implementing position_delta.py.
-  This task covers only piece movement and capture detection.
+# PHASE 1 — Backend tactical evaluation model
 
-Implement:
-  extract_piece_movement(board_before: chess.Board, move: chess.Move, board_after: chess.Board) -> dict
-    Returns:
-      {
-        piece_moved: str,        # e.g. "queen"
-        from_square: str,        # e.g. "d1"
-        to_square: str,          # e.g. "h5"
-        color: str,              # "white" | "black"
-        captured_piece: str | None,
-        is_castling: bool,
-        is_en_passant: bool,
-        is_promotion: bool,
-        promoted_to: str | None
-      }
+## T5 — Motif framework + batch 1
+Status: DONE
+Create `backend/evidence/motifs/` with `registry.py` (decorator `@motif("id")`, `run_all(verified_pack, timelines, ledgers) -> [MotifEvidence]`), `base.py`, and detectors in separate files.
+Framework rules:
+- Run on the **played line**, the **best line** (to catch missed tactics) and the **threat line**.
+- Each detector fills `works_because` (preconditions checked on the board) and `countermeasures` with each defender option actually tested (pin: unpin, interpose, attack the pinner; fork: counter-check, move a target, defend the other; mate: block, capture, king flight).
+- Test every legal reply matching each countermeasure with a one-ply static exchange or immediate mate check. Set `effective` to true if any reply avoids the loss, false if none do, or null if the result is unknown. Claim no defence only if every legal reply has been tested and is ineffective. Describe material in points and use piece names when supported.
+- `impact` is computed from the timeline: material swing at quiet end, mate_in, and `ep_swing` from cp values.
+Batch 1 detectors: `hanging_piece`, `bad_exchange` (SEE ends negative), `missed_capture` (best line wins material, played line doesn't), `mate_against` / `missed_mate` / `mate_played` (generic), `fork` (reuse `_fork_targets` from refutation.py if it is correct, otherwise rewrite; include royal fork, family fork), `pin` (absolute and relative, with whether it actually wins something).
+Tests: each detector has positives AND negatives (a fork that wins nothing must not report as the reason; a defended piece is not hanging).
 
-Test:
-  Move: Qh5 from starting position after 1.e4 e5
-  Expected: piece_moved="queen", from="d1", to="h5", captured=None
-  Move: exd5 (pawn captures pawn)
-  Expected: piece_moved="pawn", captured_piece="pawn"
-  Move: O-O (kingside castling)
-  Expected: is_castling=True
-```
+## T6 — Motif batch 2
+Status: DONE
+`skewer`, `discovered_attack`, `discovered_check`, `double_check`, `removal_of_defender` (undermining), `overloading`, `deflection_decoy`, `trapped_piece`, `x_ray`, `zwischenzug`, `desperado`, `perpetual_check`, `sacrifice` (type: piece / exchange / pawn, `sound` if the quiet end recovers material or mates), `promotion_threat`, `back_rank_weakness` (no luft + enemy heavy piece access).
+Same framework rules. Precision first: skip a detector if you cannot define it formally. List skipped ones in DEVIATIONS.
+
+## T7 — Mate pattern library
+Status: DONE
+`backend/evidence/motifs/mates.py`: when the line ends in checkmate (played, best, or allowed), name the pattern. Patterns (from the chess dictionary): back-rank, smothered, Scholar's, fool's, Légal's, Anastasia's, Arabian, Boden's, Damiano's, Dovetail, Epaulette, Hook, Opera, Swallow's Tail, Blackburne's, Vukovic, Lolli, Greco, Pillsbury's, Morphy's, Max Lange's, Kill Box, Corner, Corridor, Ladder.
+- Each pattern is a formal predicate on the final position plus the mating piece and the king's escape squares (document each one in a docstring with a diagram in FEN).
+- Output `works_because`: why the king has no flight square and who covers each one.
+- If two patterns match, choose the more specific. If none match, the pattern is `generic_mate` (never invent a name).
+- Include the sacrifice chain when it exists: sacrifice, forced reply, mate (use `forced`).
+Tests: one position per implemented pattern, built from a famous short game or a FEN checked with python-chess.
 
 ---
 
-### [x] TASK-007 — Position Delta: attack map changes
-```
-Goal:
-  Extend position_delta.py with attack map analysis.
+# PHASE 2 — Backend static principle finding
 
-Implement:
-  extract_attack_changes(board_before, move, board_after) -> dict
-    Returns:
-      {
-        new_attackers_on_moved_piece: List[str],
-          # pieces that NOW attack the square where the piece landed
-          # e.g. ["black_knight_f6", "black_bishop_c8"]
-        removed_attackers_on_moved_piece: List[str],
-          # pieces that attacked the original square but not the new square
-        new_pieces_attacked_by_move: List[str],
-          # enemy pieces now attacked by the moved piece
-        removed_pieces_attacked_by_move: List[str],
-          # enemy pieces the moved piece no longer attacks
-        moved_piece_attacked: bool,
-          # is the moved piece attacked after the move?
-        moved_piece_attacker_value: int | None
-          # value of cheapest attacker (pawn=1, knight=3, etc.)
-      }
+## T8 — Static features
+Status: DONE
+`backend/evidence/static/features.py`: functions returning 0..1 per side for a board:
+`development`, `center_control`, `king_safety`, `mobility`, `bishop_scope` (long diagonal open), `knight_outposts`, `rook_activity` (open file, 7th rank), `pawn_structure_health`, `space`, `piece_coordination` (loose pieces, defended pieces), `bishop_pair`.
+Each function is documented with its formula and has a unit test on at least two contrasting positions.
 
-Piece values for reference:
-  pawn=1, knight=3, bishop=3, rook=5, queen=9, king=99
-
-Test:
-  Qh5 (as above): black knight f6 attacks h5
-  Expected: new_attackers_on_moved_piece=["black_knight_f6"], moved_piece_attacked=True
-
-  Bc4 (bishop to c4): no piece attacks c4
-  Expected: moved_piece_attacked=False, new_attackers_on_moved_piece=[]
-```
+## T9 — Static finder
+Status: DONE
+`backend/evidence/static/finder.py`: `find_static(verified_pack, ledgers) -> [StaticFinding]`.
+- Compute features at the end of the played line and the end of the best line (quiet end), for both sides.
+- `gap` = normalised difference between played and best, weighted by phase (config table: e.g. opening: development, centre, king safety weigh most; endgame: king activity, passed pawns).
+- Map findings to dictionary terms where a feature has a name (isolated pawn, doubled pawns, bad bishop, outpost, open file, king in centre, luft, bishop pair, space).
+- All findings carry `hedge=True`.
+Tests: opening move that blocks the c-pawn with Nc3 vs Nf3; delaying castling; creating a doubled pawn.
 
 ---
 
-### [x] TASK-008 — Position Delta: defender changes
-```
-Goal:
-  Extend position_delta.py with defender analysis.
+# PHASE 3 — Backend final judgement
 
-Implement:
-  extract_defender_changes(board_before, move, board_after) -> dict
-    Returns:
-      {
-        moved_piece_defender_count_before: int,
-        moved_piece_defender_count_after: int,
-        pieces_losing_defenders: List[{
-          piece: str,
-          square: str,
-          defenders_before: int,
-          defenders_after: int
-        }],
-        pieces_gaining_defenders: List[{...same...}]
-      }
-
-Note:
-  "Defender" = a same-color piece that can recapture if the piece is taken.
-  Use python-chess attackers() to count defenders of each square.
-
-Test:
-  Qh5: queen moves away from d1, possibly removing a defender from another piece
-  Expected: correctly identifies any piece that depended on the queen at d1
-
-  Nf3: knight to f3
-  Expected: f3 square now defended by queen on d1 if applicable
-```
+## T10 — Judge (router)
+Status: DONE
+`backend/evidence/judge.py`: `build_story(verified_pack) -> Story`. Config in `backend/evidence/config.py` (all thresholds in one place):
+1. `TACTIC_MIN_MATERIAL = 2.0`, `TACTIC_MIN_EP = 0.10`, `STATIC_MAX_EP = 0.12`, `STATIC_MIN_GAP = 0.15`.
+2. Run T5-T7 motifs. If a motif with `certainty >= 0.9` and impact above the thresholds exists, `type = TACTICAL`, pick by highest impact. Add up to 2 supporting facts.
+3. Else if `|ep_swing| < STATIC_MAX_EP` and a static finding has `gap >= STATIC_MIN_GAP`: `type = STATIC`.
+4. Else if `|ep_swing|` is large and nothing verified explains it: `type = UNEXPLAINED` (no invented reason).
+5. Else `NONE`.
+6. Works for good moves too: a BEST/GREAT/BRILLIANT move gets a positive story from motifs played by the mover (fork, sound sacrifice, mate) or static gains.
+7. Also build `best_move_story` (same machinery on the best line) used for "what to play instead".
+8. Add `confidence` from the pack confidence and the motif certainty.
+9. Dedupe overlapping motifs on the same event (hanging_piece subsumes bad_exchange; a verified mate subsumes back_rank_weakness). For positive stories (BEST/GREAT/BRILLIANT) measure impact against the second-best line (gap), not against the eval before the move, because a best move keeps the eval.
+Tests: every golden case; the report script `scripts/golden_report.py` now calls `build_story` and prints a pass/fail table by case.
 
 ---
 
-### [x] TASK-009 — Position Delta: line changes and king safety
-```
-Goal:
-  Extend position_delta.py with line changes and king safety delta.
+# PHASE 4 — Evidence + knowledge to the LLM
 
-Implement:
+## T11 — Knowledge pack (chess terms + style)
+Status: DONE
+Create under `backend/knowledge/`:
+1. `chess_terms.json`: one entry per motif and static feature implemented so far: `{id, term, category, plain_meaning, why_it_works, how_to_avoid, how_to_exploit, say_it_like: [templates with {placeholders}], lesson, level_notes: {beginner, advanced}}`. All text original, plain language, no engine words.
+2. `style_guide.md` (voice rules): talk to the player directly ("you" if the player's colour is known, else "White"/"Black"); stakes first ("that's a free queen"); one reason per move; show the proof line in SAN; end with one lesson sentence; tone scales with severity (excited for brilliant, firm for blunder, calm for inaccuracy); short sentences. **Banned vocabulary** (never in output): centipawn, eval, evaluation, depth, engine, PV, Stockfish, "the computer says". Exception: UNEXPLAINED stories may say "a deeper line".
+3. `style_examples.json`: 30-40 original examples `{story (compact JSON), explanation {headline, because, line, lesson}}` covering each story type and classification. The user may add `docs/style_notes.md` (his own observations of commentators' style). Read it if it exists, and never copy phrases from any transcript.
+4. `backend/evidence/knowledge.py`: key lookup `terms_for(story)` and `examples_for(story, k=2)` (by motif id, then story type; no embeddings).
+Mark in the report which entries are drafts needing human review.
 
-  extract_line_changes(board_before, move, board_after) -> dict
-    Returns:
-      {
-        opened_files: List[str],     # files that became fully open (no pawns)
-        closed_files: List[str],
-        semi_opened_files: List[str],
-        opened_diagonals: List[str],
-        closed_diagonals: List[str]
-      }
+## T12 — Prompt builder, guard, fallback, cache
+Status: DONE
+`backend/explanation/story_prompt.py`, `guard.py`, `compose.py`:
+1. Prompt = rules + `Story` facts + terms + 2 examples. Required output: JSON `{headline, because, line, lesson}`. The prompt forbids new squares, pieces or numbers, requires hedged wording for static findings, and requires the "deeper line" wording for UNEXPLAINED.
+2. `guard(output, story)`: JSON schema valid; every square mentioned is in the story squares or the move squares; every piece named is in the story pieces; every material number matches the facts; no banned vocabulary; length limits. Permit one phrasing repair for format or voice failures only. Content failures immediately use the fallback.
+3. `compose_from_story(story)`: deterministic fallback built from `say_it_like` templates plus the facts. It must be good enough to ship alone.
+4. Cache key: `(fen_before, move_uci, story_type, motif_id, level)`.
+5. Reuse the existing provider chain (user key -> Groq -> Gemini -> fallback). Cap output tokens.
+Tests: a fake LLM returns (a) a good answer, (b) an answer with a wrong square, (c) one with banned words, (d) invalid JSON. Check that guard and fallback behave.
 
-  extract_king_safety(board_before, move, board_after, color: str) -> dict
-    Returns:
-      {
-        pawn_shelter_before: int,    # count of friendly pawns near king
-        pawn_shelter_after: int,
-        open_files_near_king_before: int,
-        open_files_near_king_after: int,
-        attackers_near_king_before: int,
-        attackers_near_king_after: int,
-        king_safety_delta: int       # composite score, negative = worse
-      }
-
-Test:
-  A pawn move that opens the e-file near the king
-  Expected: opened_files=["e"], open_files_near_king increases
-```
+## T13 — Endpoint wiring + contract doc
+Status: DONE
+Wire the pipeline into /analyze/evidence/explain (the frontend already calls /analyze/evidence/*). Write adapter from_move_evidence(MoveEvidenceSchema, player_level) -> EvidencePack (alt_lines -> before_lines, played_line -> after line, history_uci kept, player_rating -> level). Keep legacy /analyze/explain calling the same pipeline. One pipeline, no third contract. Extend the schema with optional `threat` and PV up to 12. Write docs/EVIDENCE_PACK.md.
 
 ---
 
-### [x] TASK-010 — Position Delta: material, mobility, tactical flags
-```
-Goal:
-  Complete position_delta.py with material, mobility, and tactical flags.
-
-Implement:
-
-  extract_material(board_before, move, board_after) -> dict
-    Returns:
-      {
-        material_delta: int,       # in centipawns; negative = material lost
-        captured_piece_value: int  # 0 if no capture
-      }
-  
-  extract_mobility(board_before, move, board_after) -> dict
-    Returns:
-      {
-        mobility_before: int,      # legal moves for side that just moved
-        mobility_after: int,       # legal moves for same side next turn (their reply options)
-        mobility_delta: int
-      }
-
-  extract_tactical_flags(board_before, move, board_after) -> dict
-    Returns:
-      {
-        pins_on_board_before: List[str],
-        pins_on_board_after: List[str],
-        new_pins_created: List[str],
-        forks_available_after: List[str],   # squares where fork exists
-        is_check: bool,
-        is_double_check: bool,
-        discovered_attack_created: bool
-      }
-
-Assemble:
-  compute_position_delta(fen_before: str, move_uci: str) -> PositionDelta
-    Calls all extract_* functions and assembles the full PositionDelta object.
-    This is the single public function of this module.
-
-Test:
-  1. Qh5 → attacked=True, material_delta=0, no pins
-  2. Rxe5 (rook captures pawn) → material_delta=+100 (gained pawn), captured_piece_value=100
-  3. A known fork position → forks_available_after is not empty
-```
-
----
-
-## Phase 2 — Inference Layer
-
-Goal: Map position facts to chess concepts.
-Outcome: Given a PositionDelta, return a list of ConceptMatch objects.
-
----
-
-### [x] TASK-011 — Knowledge Base: tactics concepts
-```
-Goal:
-  Create backend/knowledge/tactics.json with the first 5 concepts.
-
-Concepts to define (full schema per concept — see prompt.md):
-  1. hanging_piece
-  2. removal_of_defender
-  3. fork
-  4. pin
-  5. material_gain
-
-Each concept needs:
-  - id, category, name
-  - conditions: { required, supporting, disqualifiers }
-  - confidence_rules
-  - importance
-  - templates: { beginner, intermediate, advanced }
-  - lesson
-
-Test:
-  Load the JSON file.
-  Validate all 5 entries have all required fields.
-  No JSON syntax errors.
-```
-
----
-
-### [x] TASK-012 — Knowledge Base: development concepts
-```
-Goal:
-  Create backend/knowledge/development.json.
-
-Concepts to define:
-  1. develops_piece              (a piece moves from its starting square)
-  2. develops_with_tempo        (development + attacks enemy piece)
-  3. premature_queen_movement   (queen moves before minor pieces are out)
-  4. repeated_piece_movement    (same piece moves twice in opening)
-  5. failure_to_develop         (a non-developing move in the opening)
-  6. connecting_rooks           (move allows rooks to see each other)
-
-Test: same as TASK-011
-```
-
----
-
-### [x] TASK-013 — Knowledge Base: templates
-```
-Goal:
-  Create backend/knowledge/templates.json.
-  This file contains all explanation templates, indexed by concept ID and player level.
-
-Structure:
-  {
-    "hanging_piece": {
-      "beginner":      "Your {piece} on {square} can be captured and has no protection.",
-      "intermediate":  "Your {piece} is a hanging piece — attacked by {attacker} on {attacker_square} with {defender_count} defenders.",
-      "advanced":      "{piece} hangs on {square}; {attacker} wins the exchange with no adequate recapture available."
-    },
-    ...one entry per concept...
-  }
-
-Also define a fallback template:
-  {
-    "fallback": {
-      "beginner":      "This move changed the position significantly. The best move was {best_move}.",
-      "intermediate":  "This move led to an evaluation change of {eval_delta} pawns. The recommended move was {best_move}.",
-      "advanced":      "Evaluation shifted by {eval_delta}. Engine recommends {best_move}: {best_move_explanation}."
-    }
-  }
-
-Test:
-  Load file.
-  Every concept in tactics.json and development.json must have a matching entry here.
-  No missing keys.
-```
-
----
-
-### [x] TASK-014 — Concept matcher
-```
-Goal:
-  Implement inference/concept_matcher.py (LAYER 2).
-
-Implement:
-  match_concepts(delta: PositionDelta, stockfish: StockfishResult) -> List[ConceptMatch]
-    1. Load all knowledge base JSON files
-    2. For each concept, evaluate its conditions against delta and stockfish data
-    3. Check disqualifiers
-    4. Compute confidence: "high" | "medium" | "low"
-    5. Return all matched concepts sorted by importance + confidence
-
-  evaluate_condition(condition_str: str, delta: PositionDelta, stockfish: StockfishResult) -> bool
-    Parses simple condition strings like:
-      "piece_attacked == true"
-      "defender_count_after == 0"
-      "attacker_value < target_value"
-    Maps them to actual delta fields.
-
-Design rule:
-  The matcher must work off the JSON files.
-  No hardcoded concept logic in Python — the JSON defines the rules.
-
-Test:
-  Qh5 scenario (queen attacked, 0 defenders):
-    Expected: hanging_piece matched with high confidence
-
-  Bc4 scenario (develops bishop, no attack):
-    Expected: develops_piece matched, no hanging_piece
-
-  Sacrifice scenario (material lost but Stockfish says positive):
-    Expected: hanging_piece has low confidence or disqualified
-```
-
----
-
-## Phase 3 — Classification Layer
-
-Goal: Classify move quality using multiple signals.
-Outcome: Given PositionDelta + ConceptMatches + StockfishResult → classification label + reasoning chain.
-
----
-
-### [x] TASK-015 — Move classifier
-```
-Goal:
-  Implement inference/classifier.py (LAYER 3).
-
-Implement:
-  classify_move(
-    delta: PositionDelta,
-    concepts: List[ConceptMatch],
-    stockfish_before: StockfishResult,
-    stockfish_after: StockfishResult
-  ) -> Tuple[str, List[str]]
-    Returns: (classification_label, reasoning_chain)
-
-Classification logic (implement in this order):
-  1. Compute eval_delta = stockfish_after.eval - stockfish_before.eval
-  2. Check for sacrifice: if material_delta < 0 but eval_after > -SACRIFICE_COMPENSATION_THRESHOLD → NOT a blunder
-  3. Check for mate: if move leads to forced mate → BRILLIANT or BEST
-  4. Check concepts: if high-confidence critical concept matched → weight toward BLUNDER/MISTAKE
-  5. Apply threshold table:
-       eval_delta <= -2.0 → BLUNDER
-       eval_delta <= -0.9 → MISTAKE
-       eval_delta <= -0.3 → INACCURACY
-       eval_delta within -0.3 to 0 → GOOD
-       move == stockfish best_move → BEST
-
-Phase 1 restriction:
-  Only return BLUNDER or BEST for now.
-  Add other labels in later phases when explicitly tasked.
-
-Build reasoning_chain as a list of strings explaining each step:
-  ["eval dropped from +0.8 to -3.5 (delta: -4.3)",
-   "hanging_piece detected (high confidence)",
-   "no compensation found (eval_after: -3.5)",
-   "classification: BLUNDER"]
-
-Test:
-  Qh5 scenario: eval_delta=-4.3 → BLUNDER
-  Nf3 scenario: best_move match → BEST
-  Bxh7+ sacrifice with mate: should NOT be BLUNDER
-```
-
----
-
-### [x] TASK-016 — Causal chain builder
-```
-Goal:
-  Implement inference/causal_chain.py.
-
-Implement:
-  build_reasoning_chain(
-    delta: PositionDelta,
-    concepts: List[ConceptMatch],
-    classification: str,
-    stockfish_before: StockfishResult,
-    stockfish_after: StockfishResult
-  ) -> List[str]
-    
-    Produces an ordered list of human-readable steps, for example:
-    [
-      "Queen moved from d1 to h5",
-      "Knight on f6 now attacks h5",
-      "Queen has 0 defenders on h5",
-      "Black can play Nxh5, winning the queen",
-      "Material loss: queen (9) for knight (3) = net -6 points",
-      "No compensation detected (eval: -3.5)",
-      "Classification: BLUNDER"
-    ]
-
-Design rules:
-  - Every step is one sentence, plain English
-  - Steps are derived from delta fields and concept evidence, not invented
-  - If a step has no evidence, it is omitted
-
-Test:
-  Run on Qh5 scenario.
-  Expected: chain has 5-8 steps, all factually correct.
-  No step mentions "centipawns" — use "pawns" and piece names instead.
-```
-
----
-
-## Phase 4 — Explanation Layer
-
-Goal: Convert analysis into human-readable explanation text.
-Outcome: Given MoveAnalysis → explanation string + lesson string, at correct player level.
-
----
-
-### [x] TASK-017 — Template generator
-```
-Goal:
-  Implement explanation/template_generator.py (LAYER 4A).
-
-Implement:
-  generate_explanation(
-    concepts: List[ConceptMatch],
-    delta: PositionDelta,
-    stockfish: StockfishResult,
-    player_level: str,
-    classification: str
-  ) -> Tuple[str, str]
-    Returns: (explanation_text, lesson_text)
-
-Logic:
-  1. Take the highest-confidence concept match
-  2. Load its template from templates.json
-  3. Fill template variables using delta fields:
-       {piece} → delta.piece_moved
-       {square} → delta.to_square
-       {attacker} → delta.new_attackers_on_moved_piece[0] (if any)
-       {defender_count} → delta.moved_piece_defender_count_after
-       {best_move} → stockfish.best_move
-       {eval_delta} → formatted eval change
-  4. Select template by player_level
-  5. If no concept matched → use fallback template
-
-Also implement:
-  format_eval_delta(delta: float) -> str
-    +4.3 → "improved by 4.3 pawns"
-    -4.3 → "dropped by 4.3 pawns"
-    0.0  → "unchanged"
-
-Test:
-  Qh5 scenario, player_level="beginner":
-  Expected: "Your queen on h5 can be captured and has no protection."
-
-  Qh5 scenario, player_level="intermediate":
-  Expected: "Your queen is a hanging piece — attacked by the knight on f6 with 0 defenders."
-```
-
----
-
-### [x] TASK-018 — LLM generator (optional path)
-```
-Goal:
-  Implement explanation/llm_generator.py (LAYER 4B).
-  This is the optional LLM path. Template path must work without this.
-
-Implement:
-  generate_with_llm(
-    delta: PositionDelta,
-    concepts: List[ConceptMatch],
-    stockfish: StockfishResult,
-    classification: str,
-    player_level: str,
-    api_key: str
-  ) -> Tuple[str, str] | None
-    Returns: (explanation_text, lesson_text) or None if LLM unavailable
-
-The LLM receives a structured prompt — NOT raw FEN.
-Build the prompt as:
-  """
-  You are a chess coach explaining a move to a {player_level} player.
-  
-  Move: {move_san}
-  Classification: {classification}
-  
-  Engine data:
-  - Evaluation before: {eval_before}
-  - Evaluation after: {eval_after}
-  - Best move: {best_move}
-  - Best continuation: {pv}
-  
-  Observed facts:
-  {facts_list}
-  
-  Matched chess concepts:
-  {concepts_list}
-  
-  Write a 2-3 sentence explanation. Focus on cause and effect.
-  End with one reusable lesson starting with "Lesson:".
-  Do not invent chess facts not listed above.
-  Do not mention centipawns.
-  """
-
-Rules:
-  - Use any OpenAI-compatible API endpoint from config.py
-  - If the API call fails, return None silently
-  - Mark output with source="llm" in response
-  - Never pass raw FEN to the LLM
-
-Test:
-  Mock the API call.
-  Verify the structured prompt contains all required fields.
-  Verify fallback to None on API failure.
-```
-
----
-
-## Phase 5 — API Layer
-
-Goal: Wire all layers into FastAPI endpoints.
-Outcome: POST /analyze/move and POST /analyze/game return complete MoveAnalysis.
-
----
-
-### [x] TASK-019 — Analyze move endpoint
-```
-Goal:
-  Implement api/routes/analyze.py — POST /analyze/move.
-
-Wire the full pipeline:
-  1. Validate request (fen_before, move, player_level)
-  2. Apply move: compute fen_after from fen_before + move
-  3. Call stockfish_client.compare(fen_before, fen_after)
-  4. Call position_delta.compute_position_delta(fen_before, move)
-  5. Call concept_matcher.match_concepts(delta, stockfish_after)
-  6. Call classifier.classify_move(delta, concepts, stockfish_before, stockfish_after)
-  7. Call causal_chain.build_reasoning_chain(...)
-  8. Call template_generator.generate_explanation(...)
-     or llm_generator if use_llm=true and available
-  9. Assemble MoveAnalysis
-  10. Return as JSON
-
-Add error handling:
-  - Invalid FEN → 400 with clear message
-  - Illegal move → 400 with clear message
-  - Stockfish unavailable → 503 with message
-  - LLM unavailable → silently fall back, still return 200
-
-Test:
-  POST /analyze/move with:
-    fen_before: starting position after 1.e4 e5
-    move: "Qh5"
-    player_level: "intermediate"
-  
-  Expected response contains:
-    classification: "BLUNDER"
-    concepts_matched: includes hanging_piece
-    explanation: non-empty string
-    lesson: non-empty string
-    reasoning_chain: list with 5+ items
-```
-
----
-
-### [x] TASK-020 — Analyze game endpoint
-```
-Goal:
-  Implement POST /analyze/game.
-
-Logic:
-  1. Parse PGN → list of moves
-  2. For each move, call the analyze_move pipeline
-  3. Assemble list of MoveAnalysis objects
-  4. Generate summary:
-       total_blunders = count of BLUNDER labels
-       total_mistakes = count of MISTAKE labels
-       key_moments = top 3 by abs(eval_delta)
-       recurring_weaknesses = most common concept IDs across the game
-  5. Return { game_id, moves, summary }
-
-Performance note:
-  Run Stockfish calls with reasonable depth (depth=15 for full game, depth=20 for single move).
-  Consider async or sequential — sequential is fine for now.
-
-Test:
-  POST /analyze/game with a 20-move PGN containing one known blunder (Qh5 game).
-  Expected:
-    summary.total_blunders >= 1
-    The Qh5 move in moves[] has classification=BLUNDER
-    key_moments includes the Qh5 move
-```
-
----
-
-## Phase 6 — Frontend Integration
-
-Goal: Connect the React frontend to the backend API.
-Outcome: User uploads PGN → sees analysis on screen.
-
----
-
-### [x] TASK-021 — PGN upload and API call
-```
-Goal:
-  Implement the home page PGN upload flow.
-
-In frontend/app/page.tsx:
-  - Textarea: user pastes PGN
-  - Button: "Analyze Game"
-  - On click: POST to /analyze/game
-  - On success: navigate to /analyze/[game_id]
-  - On error: show error message
-
-In frontend/lib/api.ts:
-  Create typed API client:
-    analyzeGame(pgn: string, playerLevel: string): Promise<GameAnalysis>
-    analyzeMove(fenBefore: string, move: string, playerLevel: string): Promise<MoveAnalysis>
-  
-  Base URL from environment variable: NEXT_PUBLIC_API_URL
-
-Test:
-  Paste a PGN → click Analyze → network tab shows POST to /analyze/game → redirects to /analyze/[id]
-```
-
----
-
-### [x] TASK-022 — Move list with color badges
-```
-Goal:
-  Implement MoveList.tsx — displays moves with classification badges.
-
-Props:
-  moves: MoveAnalysis[]
-  selectedMoveIndex: number
-  onSelectMove: (index: number) => void
-
-Display:
-  Move number | White move [badge] | Black move [badge]
-
-Badge colors:
-  BRILLIANT  → purple  (#7c3aed)
-  GREAT      → teal    (#0d9488)
-  BEST       → green   (#16a34a)
-  GOOD       → light green (#4ade80)
-  INACCURACY → yellow  (#ca8a04)
-  MISTAKE    → orange  (#ea580c)
-  BLUNDER    → red     (#dc2626)
-
-Selected move is highlighted with a border.
-Clicking a move calls onSelectMove.
-
-Test:
-  Render with mock data containing one BLUNDER.
-  Verify red badge appears for that move.
-  Verify clicking changes selectedMoveIndex.
-```
-
----
-
-### [x] TASK-023 — Explanation panel
-```
-Goal:
-  Implement ExplanationPanel.tsx — the main teaching UI.
-
-Props:
-  analysis: MoveAnalysis | null
-  
-Display sections (in order):
-  1. Header: move notation + classification badge
-  2. Eval change: "+0.8 → -3.5" with colored indicator
-  3. "What changed?" — from analysis.what_changed (rendered as bullet list)
-  4. "Why it matters" — analysis.explanation (prose)
-  5. "Better move: {best_move}" — analysis.best_move_explanation
-  6. Lesson card — analysis.lesson (highlighted box, lightbulb icon)
-  7. Collapsible: "Reasoning chain" — analysis.reasoning_chain as numbered steps
-
-If analysis is null: show "Select a move to see its explanation."
-
-Test:
-  Render with Qh5 blunder mock data.
-  All 6 sections visible.
-  Reasoning chain is collapsed by default, expands on click.
-```
-
----
-
-### [x] TASK-024 — Interactive board sync
-```
-Goal:
-  Sync the chess board with the selected move in MoveList.
-
-In ChessBoard.tsx:
-  Props: position (FEN string), lastMove (for highlighting)
-  Use react-chessboard to display position
-  Highlight last move squares (from/to) in blue
-
-In analyze/[id]/page.tsx:
-  State: selectedMoveIndex
-  When selectedMoveIndex changes → update board FEN to moves[selectedMoveIndex].fen_after
-  Pass lastMove to ChessBoard for highlighting
-
-Keyboard navigation:
-  Left arrow key → go to previous move
-  Right arrow key → go to next move
-
-Test:
-  Load a game. Click move 4. Board shows position after move 4.
-  Press right arrow. Board advances to move 5.
-```
-
----
-
-### [x] TASK-025 — Eval bar
-```
-Goal:
-  Implement EvalBar.tsx — visual evaluation bar.
-
-Props:
-  evalBefore: number
-  evalAfter: number
-  classification: string
-
-Display:
-  - Vertical bar: white portion = advantage for white
-  - Clamp eval to -5 to +5 for display purposes
-  - Animate from evalBefore to evalAfter on mount
-  - Label: show +X.X or -X.X or "M3" for mate
-  - If classification is BLUNDER: bar briefly flashes red on transition
-
-Test:
-  Render with evalBefore=0.8, evalAfter=-3.5
-  Bar should go from ~60% white to ~20% white
-```
-
----
-
-## Phase 7 — More Chess Concepts
-
-Goal: Expand the inference layer with more concepts and improve classification.
-Outcome: The engine detects a richer set of chess patterns.
-
----
-
-### [x] TASK-026 — Add pin detection to position delta
-```
-Goal:
-  Extend position_delta.py extract_tactical_flags to detect and classify pins.
-
-A pin is when a piece cannot move without exposing a more valuable piece to attack.
-
-For each piece on the board after the move:
-  Check if moving it would expose the king or a higher-value piece to attack.
-  
-  Return:
-    absolute_pins: List[str]   # piece is pinned to king
-    relative_pins: List[str]   # piece is pinned to higher-value piece
-
-Add to tactics.json:
-  "pin" concept with conditions:
-    required: ["relative_pin_created == true OR absolute_pin_created == true"]
-
-Test:
-  Position where Bb5 pins a knight to the king.
-  Expected: absolute_pins includes the knight.
-```
-
----
-
-### [x] TASK-027 — Add fork detection to position delta
-```
-Goal:
-  Extend position_delta.py to detect forks created by a move.
-
-A fork is when one piece attacks two or more valuable enemy pieces simultaneously.
-
-Implement:
-  detect_forks(board_after: chess.Board, move: chess.Move) -> List[Dict]
-    For the moved piece: check how many enemy pieces it attacks.
-    If it attacks 2+ pieces of value >= knight: fork detected.
-    Return list of { forking_piece, targets, squares }
-
-Add to tactics.json:
-  "fork" concept with conditions:
-    required: ["fork_created == true"]
-
-Test:
-  Knight fork position (Nd5 attacking queen and rook).
-  Expected: fork detected, targets include queen and rook.
-```
-
----
-
-### [x] TASK-028 — Add full classification labels
-```
-Goal:
-  Extend classifier.py to support all labels, not just BLUNDER and BEST.
-
-Add MISTAKE, INACCURACY, GOOD using threshold table from prompt.md.
-
-Also add GREAT detection:
-  GREAT conditions:
-    - eval improves significantly (> +0.5)
-    - No material gained (not a simple winning capture)
-    - A strong positional concept is matched (outpost, tempo, etc.)
-
-Brilliant detection:
-  Piece sacrifice leading to decisive advantage.
-
-Test:
-  eval_delta = -1.2 → MISTAKE
-  eval_delta = -0.5 → INACCURACY
-  eval_delta = -0.1 → GOOD
-  move = best_move → BEST
-```
-
----
-
-## Phase 8 — Polish and Deployment
-
----
-
-### [x] TASK-029 — Player level adaptation
-```
-Goal:
-  Implement explanation/level_adapter.py.
-  Detect or accept a player's level and adjust explanations accordingly.
-
-Implement:
-  estimate_level_from_elo(elo: int) -> str
-    0–1000    → "beginner"
-    1000–1600 → "intermediate"
-    1600+     → "advanced"
-
-  adapt_lesson(lesson: str, player_level: str) -> str
-    beginner:      strip chess jargon, keep concrete
-    intermediate:  keep concept names, add brief definition on first use
-    advanced:      use standard chess terminology without definition
-
-Test:
-  Same Qh5 blunder explained at each level.
-  Verify beginner version has no terms like "tempo" or "principle variation".
-```
-
----
-
-### [x] TASK-030 — Game summary and recurring patterns
-```
-Goal:
-  Implement the game summary — detects patterns across the full game.
-
-Implement in api/routes/analyze.py:
-  generate_game_summary(moves: List[MoveAnalysis]) -> GameAnalysisSummary
-
-Logic:
-  total_blunders   = len([m for m in moves if m.classification == "BLUNDER"])
-  total_mistakes   = len([m for m in moves if m.classification == "MISTAKE"])
-  key_moments      = top 3 moves by abs(eval_delta)
-  recurring_weaknesses = concept IDs that appear 2+ times across the game
-  weaknesses_summary   = one sentence per recurring weakness
-
-Test:
-  Game with 3 queen moves leading to blunders.
-  Expected: recurring_weaknesses includes "premature_queen_movement"
-  Expected: weaknesses_summary contains actionable advice.
-```
-
----
-
-### [x] TASK-031 — Error states and loading UI
-```
-Goal:
-  Add proper loading and error states to the frontend.
-
-Loading states:
-  - While /analyze/game is running: spinner + "Analyzing your game..." text
-  - While /analyze/move is running: skeleton placeholder in ExplanationPanel
-
-Error states:
-  - Invalid PGN: "Could not parse PGN. Please check your input."
-  - Stockfish unavailable: "Analysis service is temporarily unavailable."
-  - Network error: "Could not connect to server. Please try again."
-
-All error messages: clear, non-technical, actionable.
-
-Test:
-  Mock API error → error message appears
-  Mock slow response → spinner appears then disappears
-```
-
----
-
-### [x] TASK-032 — Deployment configuration
-```
-Goal:
-  Prepare both frontend and backend for production deployment.
-
-Backend (Render):
-  - Add Procfile: "web: uvicorn backend.api.main:app --host 0.0.0.0 --port $PORT"
-  - Add render.yaml with buildCommand installing stockfish via apt
-  - Add environment variable documentation in README
-  - CORS: allow frontend domain
-
-Frontend (Vercel):
-  - Add NEXT_PUBLIC_API_URL environment variable
-  - Add vercel.json if needed
-  - Test build: npm run build passes with zero errors
-
-README.md:
-  - Local setup instructions
-  - How to set STOCKFISH_PATH
-  - How to configure optional LLM API key
-  - How to run tests
-
-Test:
-  npm run build → zero errors
-  uvicorn starts cleanly
-  GET /health from a different origin returns 200 (CORS working)
-```
-
----
-
-## Phase 9 — Optional LLM Enhancement
-
----
-
-### [x] TASK-033 — LLM integration and rate limiting
-```
-Goal:
-  Integrate optional LLM path with safety guards.
-
-Implement in config.py:
-  LLM_API_URL = env("LLM_API_URL", default=None)
-  LLM_API_KEY = env("LLM_API_KEY", default=None)
-  LLM_MAX_CALLS_PER_GAME = 3     # only use LLM for most important moments
-  LLM_ONLY_FOR_BLUNDERS = True   # only call LLM when classification == BLUNDER
-
-Logic in analyze.py:
-  Only use LLM for moves where:
-    - classification == BLUNDER AND
-    - no high-confidence template match exists AND
-    - LLM call count for this game < LLM_MAX_CALLS_PER_GAME
-
-  If LLM call fails or times out: fall back silently.
-  Mark response: explanation_source = "llm" or "template"
-
-Test:
-  Mock LLM returning a response.
-  Verify explanation_source == "llm" in response.
-  Mock LLM failure → explanation_source == "template", no crash.
-```
-
----
-
-## Completion Checklist
-
-### Phase 0 — Foundation
-- [x] TASK-001: Backend skeleton
-- [x] TASK-002: Frontend skeleton
-- [x] TASK-003: Data models
-
-### Phase 1 — Facts Layer
-- [x] TASK-004: Stockfish client
-- [x] TASK-005: Position parser
-- [x] TASK-006: Piece movement and captures
-- [x] TASK-007: Attack map changes
-- [x] TASK-008: Defender changes
-- [x] TASK-009: Line changes and king safety
-- [x] TASK-010: Material, mobility, tactical flags
-
-### Phase 2 — Inference Layer
-- [x] TASK-011: Knowledge base: tactics
-- [x] TASK-012: Knowledge base: development
-- [x] TASK-013: Knowledge base: templates
-- [x] TASK-014: Concept matcher
-
-### Phase 3 — Classification
-- [x] TASK-015: Move classifier
-- [x] TASK-016: Causal chain builder
-
-### Phase 4 — Explanation
-- [x] TASK-017: Template generator
-- [x] TASK-018: LLM generator (optional)
-
-### Phase 5 — API
-- [x] TASK-019: Analyze move endpoint
-- [x] TASK-020: Analyze game endpoint
-
-### Phase 6 — Frontend
-- [x] TASK-021: PGN upload and API call
-- [x] TASK-022: Move list with badges
-- [x] TASK-023: Explanation panel
-- [x] TASK-024: Board sync
-- [x] TASK-025: Eval bar
-
-### Phase 7 — More Concepts
-- [x] TASK-026: Pin detection
-- [x] TASK-027: Fork detection
-- [x] TASK-028: Full classification labels
-
-### Phase 8 — Polish
-- [x] TASK-029: Player level adaptation
-- [x] TASK-030: Game summary
-- [x] TASK-031: Error states and loading UI
-- [x] TASK-032: Deployment
-
-### Phase 9 — Optional LLM
-- [x] TASK-033: LLM integration
-
+# PHASE 5 — Frontend + quality
+
+## T14 — FRONTEND: send the pack and show the result
+Status: DONE
+FRONTEND: lib/api.ts already sends MoveEvidenceSchema. Add the threat probe (opponent-to-move search, ~300 ms) and send it. Render headline/because/line/lesson and a low-confidence note. Run tsc and build.
+
+## T15 — Quality report
+Status: TODO
+- `scripts/golden_report.py`: pass/fail table per case and per motif.
+- Offline validation script (optional, user supplies the Lichess puzzle CSV; CC0): `scripts/puzzle_theme_check.py` runs our detectors on puzzle solutions and prints precision/recall per theme (fork, pin, hangingPiece, backRankMate, smotheredMate...). Do not commit the CSV.
+- Benchmark script: latency and peak memory for 100 packs.
+- Update README: architecture section, the evidence pack contract, how to run tests, licence note (GPLv3 for python-chess and Stockfish; own detectors only).
+
+## T16 — Stretch (do NOT start unless the user says so)
+Game-level recurring patterns ("you hang pieces to forks"), "what to play instead" explanation from `best_move_story`, player-level adaptation (beginner vs advanced wording), opening/book-move stories, endgame rule detectors (opposition, rule of the square, Lucena, Philidor, wrong-colour rook pawn), confidence-based "ask for deeper search" probe round trip.

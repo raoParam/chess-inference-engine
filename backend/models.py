@@ -9,6 +9,7 @@ Layer 3 (Classification), Layer 4 (Explanation), and the API layer.
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import AliasChoices, BaseModel, Field, field_validator
+from backend.evidence.pack import EvidencePackSchema, ThreatSchema
 
 
 class ChessComProfileSchema(BaseModel):
@@ -248,6 +249,12 @@ class MoveAnalysisSchema(BaseModel):
     book_moves: List[str] = Field(default_factory=list)
     eval_source: str = "stockfish"
     ep_loss: float = 0.0
+    headline: str = ""
+    because: str = ""
+    line: str = ""
+    story_type: Optional[str] = None
+    confidence: Optional[float] = None
+    warnings: List[str] = Field(default_factory=list)
 
 
 class GameAnalysisSummarySchema(BaseModel):
@@ -318,6 +325,8 @@ class ExplainMoveRequest(BaseModel):
     api_key: Optional[str] = None
     user_provider: Optional[str] = "gemini"
     classification_override: Optional[str] = None
+    evidence_pack: Optional[EvidencePackSchema] = None
+    player_level: Optional[str] = "intermediate"
 
 
 class AnalyzeGameRequest(BaseModel):
@@ -356,7 +365,12 @@ class EngineCandidateLineSchema(BaseModel):
     mate_in: Optional[int] = Field(default=None)
     best_move_uci: str = Field(default="", max_length=10)
     best_move_san: Optional[str] = Field(default=None, max_length=15)
-    pv: List[str] = Field(default_factory=list, max_length=30)
+    pv: List[str] = Field(default_factory=list, max_length=12)
+
+    @field_validator("pv", mode="before")
+    @classmethod
+    def bound_legacy_pv(cls, value):
+        return value[:12] if isinstance(value, list) and len(value) <= 30 else value
 
 
 class PositionEvalEvidenceSchema(BaseModel):
@@ -366,9 +380,14 @@ class PositionEvalEvidenceSchema(BaseModel):
     depth: int = Field(default=0, ge=0)
     best_move_uci: str = Field(default="", max_length=10)
     best_move_san: Optional[str] = Field(default=None, max_length=15)
-    pv: List[str] = Field(default_factory=list, max_length=30)
+    pv: List[str] = Field(default_factory=list, max_length=12)
     alt_lines: List[EngineCandidateLineSchema] = Field(default_factory=list, max_length=5)
     played_line: Optional[EngineCandidateLineSchema] = None
+
+    @field_validator("pv", mode="before")
+    @classmethod
+    def bound_legacy_pv(cls, value):
+        return value[:12] if isinstance(value, list) and len(value) <= 30 else value
 
 
 class MoveEvidenceSchema(BaseModel):
@@ -385,6 +404,7 @@ class MoveEvidenceSchema(BaseModel):
     stage: Literal[1, 2] = 1
     history_uci: Optional[List[str]] = Field(default=None)
     player_rating: Optional[int] = Field(default=None, ge=100, le=3500)
+    threat: Optional[ThreatSchema] = None
 
 
 class AnalysisEvidenceSchema(BaseModel):
@@ -419,6 +439,12 @@ class MoveExplanationItemSchema(BaseModel):
     explanation_source: Literal["book", "template", "llm"]
     rate_limited: bool = False
     llm_metadata: Optional[Dict[str, str]] = None
+    headline: str = ""
+    because: str = ""
+    line: str = ""
+    story_type: Optional[str] = None
+    confidence: Optional[float] = None
+    warnings: List[str] = Field(default_factory=list)
 
 
 class ExplanationResponseSchema(BaseModel):

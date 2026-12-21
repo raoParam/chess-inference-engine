@@ -10,8 +10,9 @@ import {
   analyzeGame,
   explainEvidenceMove,
   normalizeMoveAnalysis,
+  withMoveExplanation,
 } from "@/lib/api";
-import type { MoveEvidence, PositionEvalEvidence } from "@/lib/types/evidence";
+import type { ExplanationDetails, MoveEvidence, PositionEvalEvidence } from "@/lib/types/evidence";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 import {
   parsePgn,
@@ -24,7 +25,7 @@ import {
 export type StreamStatus = "idle" | "streaming" | "done" | "error";
 export type ExplainState = "loading" | "done" | "failed";
 
-interface Explanation {
+interface Explanation extends ExplanationDetails {
   explanation: string;
   lesson?: string;
   explanation_source?: string;
@@ -164,12 +165,7 @@ export function useGameAnalysis(opts: Options) {
       rawMoves.map((m, i) => {
         const ex = explanations[i];
         if (!ex || !ex.explanation) return m;
-        return {
-          ...m,
-          explanation: ex.explanation,
-          lesson: ex.lesson || m.lesson,
-          explanation_source: ex.explanation_source || "llm",
-        };
+        return withMoveExplanation(m, { ...ex, lesson: ex.lesson || m.lesson, explanation_source: ex.explanation_source || "template" });
       }),
     [rawMoves, explanations]
   );
@@ -203,6 +199,7 @@ export function useGameAnalysis(opts: Options) {
         o.userProvider
       );
       const res: Explanation = {
+        ...rawRes,
         explanation: rawRes.explanation,
         lesson: rawRes.lesson,
         explanation_source: rawRes.explanation_source,
@@ -211,11 +208,7 @@ export function useGameAnalysis(opts: Options) {
       if (res && res.explanation) {
         setExplanations((s) => ({
           ...s,
-          [index]: {
-            explanation: res.explanation,
-            lesson: res.lesson,
-            explanation_source: res.explanation_source || "llm",
-          },
+          [index]: res,
         }));
         setExplainState((s) => ({ ...s, [index]: "done" }));
         return true;
@@ -232,7 +225,7 @@ export function useGameAnalysis(opts: Options) {
 
   const runServer = async (runId: number, controller: AbortController) => {
     try {
-      const res = await analyzeGame(pgn as string, useLlm, apiKey, userProvider);
+      const res = await analyzeGame(pgn as string, false, apiKey, userProvider);
       if (runId !== runIdRef.current || controller.signal.aborted) return;
       setRawMoves(res.moves.map((move) => normalizeMoveAnalysis(move)));
       setSummary(res.summary);

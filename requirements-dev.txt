@@ -1,0 +1,2 @@
+# Offline puzzle-validation tooling only
+zstandard>=0.23.0

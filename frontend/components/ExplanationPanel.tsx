@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { MoveAnalysis } from "../lib/api";
-import { formatPawns } from "@/lib/engine/format";
+import { formatPawns, toFigurine } from "@/lib/engine/format";
 import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 
 interface ExplanationPanelProps {
@@ -16,9 +16,11 @@ interface ExplanationPanelProps {
   errorMessage?: string;
 }
 
-function ScrollExplanation({ text, moveKey }: { text: string; moveKey: string }) {
+function ScrollExplanation({ analysis }: { analysis: MoveAnalysis }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  const uncertain = (typeof analysis.confidence === "number" && analysis.confidence < 0.7) ||
+    analysis.story_type === "UNEXPLAINED";
   useEffect(() => {
     const box = scrollRef.current;
     if (!box) return;
@@ -29,11 +31,19 @@ function ScrollExplanation({ text, moveKey }: { text: string; moveKey: string })
     update();
     box.addEventListener("scroll", update, { passive: true });
     return () => { observer.disconnect(); box.removeEventListener("scroll", update); };
-  }, [text, moveKey]);
+  }, [analysis.explanation, analysis.move_uci, analysis.headline, analysis.lesson, analysis.line, uncertain]);
   return (
     <div className="coach-scroll-wrap">
       <div className="coach-scroll" ref={scrollRef} tabIndex={0} aria-label="Move explanation">
-        <p>{text}</p>
+        {analysis.headline && <p className="font-semibold text-[#e0deda] mb-1">{analysis.headline}</p>}
+        <p>{analysis.explanation}</p>
+        {analysis.line && (
+          <p className="mt-1.5 font-medium text-[#dbd9d2] break-words" aria-label={"Continuation: " + analysis.line}>
+            {toFigurine(analysis.line)}
+          </p>
+        )}
+        {analysis.lesson && <p className="mt-1.5"><span className="font-semibold">Lesson</span>{" "}{analysis.lesson}</p>}
+        {uncertain && <p className="mt-1.5 text-[11px] text-[#a8a6a2]">Not fully sure about this one</p>}
       </div>
       {more && <span className="coach-scroll-more" aria-hidden="true">…</span>}
     </div>
@@ -71,7 +81,8 @@ export default function ExplanationPanel({
   const badge = CLASSIFICATION_CONFIG[cls];
   const isLoading = aiWaiting || explainState === "loading";
   const isFailed = explainState === "error" || explainState === "failed";
-  const isDone = explainState === "completed" || explainState === "done" || analysis.explanation_source === "llm";
+  const isDone = explainState === "completed" || explainState === "done" || analysis.explanation_source === "llm" ||
+    analysis.explanationState === "completed" || Boolean(analysis.story_type);
   const hasExplanation = Boolean(analysis.explanation);
 
   return (
@@ -101,7 +112,7 @@ export default function ExplanationPanel({
               </span>
             </div>
 
-            <ScrollExplanation text={analysis.explanation} moveKey={analysis.move_uci} />
+            <ScrollExplanation analysis={analysis} />
           </div>
         ) : isFailed ? (
           // 3. When explanation failed to generate

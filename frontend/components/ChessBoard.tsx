@@ -36,6 +36,8 @@ export interface ChessBoardProps {
   customDarkSquareColor?: string;
   customLightSquareColor?: string;
   mode?: BoardInteractionMode;
+  premoveColor?: "white" | "black";
+  premoveResetKey?: string | number;
   arrows?: Array<[string, string, string]>;
   lastMoveColor?: string;
   classification?: string;
@@ -57,6 +59,8 @@ export default function ChessBoard({
   customDarkSquareColor,
   customLightSquareColor,
   mode = "review",
+  premoveColor,
+  premoveResetKey,
   arrows,
   lastMoveColor,
   classification,
@@ -94,6 +98,8 @@ export default function ChessBoard({
 
   const {
     selectedSquare,
+    queuedPremove,
+    cancelPremove,
     legalMoves,
     showPromotionDialog,
     promotionToSquare,
@@ -108,6 +114,8 @@ export default function ChessBoard({
     chess,
     position,
     mode,
+    premoveColor,
+    premoveResetKey,
     onPieceDrop,
   });
 
@@ -118,6 +126,7 @@ export default function ChessBoard({
     lastMoveColor,
     selectedSquare,
     legalMoves,
+    queuedPremove,
   });
 
   const bestMoveOverlay = useMemo(() => {
@@ -206,6 +215,7 @@ export default function ChessBoard({
           customPieces={BOARD_PIECES}
           onPieceDrop={handlePieceDrop}
           onSquareClick={handleSquareClick}
+          onSquareRightClick={queuedPremove ? cancelPremove : undefined}
           onPieceDragBegin={handlePieceDragBegin}
           onPieceDragEnd={handlePieceDragEnd}
           isDraggablePiece={isDraggablePiece}

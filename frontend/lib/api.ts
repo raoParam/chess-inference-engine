@@ -4,11 +4,13 @@
 
 import type { EngineEval } from "@/lib/engine/stockfishEngine";
 import { type PositionEval, buildAnalysisEvidence } from "@/lib/engine/gameAnalysis";
+import { probeThreat } from "@/lib/engine/threatProbe";
 import type {
   AnalysisEvidence,
   ExplanationResponse,
   MoveEvidence,
   MoveExplanationItem,
+  ExplanationDetails,
 } from "@/lib/types/evidence";
 
 export interface PositionDelta {
@@ -57,7 +59,7 @@ export interface ConceptMatch {
   disqualifiers_present: string[];
 }
 
-export interface MoveAnalysis {
+export interface MoveAnalysis extends ExplanationDetails {
   move_san: string;
   move_uci: string;
   classificationStatus?: "pending" | "analyzing" | "completed" | "failed" | "error";
@@ -85,6 +87,23 @@ export interface MoveAnalysis {
   analysis_stage?: number;
   analysis_depth?: number;
   analysis_degraded?: boolean;
+}
+
+export function withMoveExplanation(base: MoveAnalysis, result: Pick<MoveAnalysis,
+  "explanation" | "lesson" | "explanation_source" | "headline" | "because" | "line" | "story_type" | "confidence" | "warnings"
+>): MoveAnalysis {
+  return {
+    ...base,
+    explanation: result.explanation,
+    lesson: result.lesson || base.lesson,
+    explanation_source: result.explanation_source,
+    headline: result.headline,
+    because: result.because,
+    line: result.line,
+    story_type: result.story_type,
+    confidence: result.confidence,
+    warnings: result.warnings,
+  };
 }
 
 export interface GameAnalysisSummary {
@@ -419,6 +438,8 @@ export async function explainEvidenceMove(
   signal?: AbortSignal,
   classificationOverride?: string
 ): Promise<MoveExplanationItem> {
+  const threat = evidence.threat ?? await probeThreat(evidence.fen_before, signal);
+  if (signal?.aborted) throw new DOMException("Explanation cancelled", "AbortError");
   const res = await requestWithRetry(
     "/analyze/evidence/explain",
     {
@@ -427,7 +448,7 @@ export async function explainEvidenceMove(
       signal,
       body: JSON.stringify({
         schema_version: "1.0",
-        move_evidence: evidence,
+        move_evidence: { ...evidence, threat },
         player_level: playerLevel,
         api_key: apiKey,
         user_provider: userProvider,

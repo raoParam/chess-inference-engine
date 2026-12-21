@@ -4,7 +4,8 @@ import type { EngineLine } from "./stockfishEngine";
 const FIG: Record<string, string> = { N: "♘", B: "♗", R: "♖", Q: "♕", K: "♔" };
 
 export function toFigurine(san: string): string {
-  return san.replace(/(^|\s)([NBRQK])(?=[a-h1-8x])/g, (_m, sp: string, p: string) => sp + FIG[p]);
+  return san.replace(/(^|\s)([NBRQK])(?=[a-h1-8x])/g, (_m, sp: string, p: string) => sp + FIG[p])
+    .replace(/=([NBRQ])/g, (_m, p: string) => "=" + FIG[p]);
 }
 
 export function uciLineToSan(fen: string, pv: string[], maxPlies = 10): string {

@@ -28,6 +28,12 @@ from backend.engine.opening_book import (
 )
 from backend.engine.position_delta import compute_position_delta
 from backend.engine.position_parser import apply_move, parse_fen, parse_pgn, pv_to_san
+from backend.evidence.adapter import from_legacy_request, from_move_evidence
+from backend.evidence.judge import build_story
+from backend.evidence.knowledge import finding_id
+from backend.evidence.types import EvidencePack, Line, MotifEvidence
+from backend.explanation.compose import _cache as _EXPLAIN_CACHE, compose_from_story, explain_story
+from backend.evidence.verify import verify_pack
 from backend.explanation.llm_generator import build_llm_prompt, get_explanation
 from backend.explanation.refutation import refutation_facts
 from backend.explanation.template_generator import generate_explanation
@@ -44,6 +50,7 @@ from backend.models import (
     AnalyzeGameEvalsRequest,
     AnalyzeGameRequest,
     AnalyzeMoveRequest,
+    ClientLine,
     ClientPositionEval,
     ConceptMatchSchema,
     EngineCandidateLineSchema,
@@ -66,7 +73,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/analyze", tags=["analyze"])
 
 _EXPLAIN_RATE_LIMIT: Dict[str, List[float]] = {}
-_EXPLAIN_CACHE: Dict[tuple, MoveAnalysisSchema] = {}
 
 
 def evidence_eval_to_stockfish_result(
@@ -717,84 +723,105 @@ def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
     return _analyze_game_internal(request.pgn, request.positions, allow_book_only=True)
 
 
-@router.post("/explain", response_model=MoveAnalysisSchema)
-def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisSchema:
-    """Generates an on-demand LLM explanation for a move using client facts."""
+def _explanation_rate_limited(raw_req: Request) -> bool:
     client_ip = (
         raw_req.headers.get("x-forwarded-for", "").split(",")[0].strip()
         or (raw_req.client.host if raw_req.client else "unknown")
     )
-
     now = time.time()
-    hour_ago = now - 3600.0
-    history = [t for t in _EXPLAIN_RATE_LIMIT.get(client_ip, []) if t > hour_ago]
-    is_rate_limited = False
-    if len(history) >= EXPLAIN_MAX_PER_HOUR:
-        is_rate_limited = True
-    else:
+    history = [timestamp for timestamp in _EXPLAIN_RATE_LIMIT.get(client_ip, []) if timestamp > now - 3600]
+    limited = len(history) >= EXPLAIN_MAX_PER_HOUR
+    if not limited:
         history.append(now)
-        _EXPLAIN_RATE_LIMIT[client_ip] = history
+    _EXPLAIN_RATE_LIMIT[client_ip] = history
+    return limited
 
-    cache_key = (
-        request.fen_before,
-        request.move,
-        request.eval_before,
-        request.eval_after,
-        request.best_move,
-        tuple(request.pv),
-        request.classification_override,
-    )
-    if not is_rate_limited and cache_key in _EXPLAIN_CACHE:
-        return _EXPLAIN_CACHE[cache_key]
 
-    eval_b = request.eval_before if request.eval_before is not None else 0.0
-    eval_a = request.eval_after if request.eval_after is not None else 0.0
-    sf_before = StockfishResult(
-        eval=eval_b,
-        best_move=request.best_move or "",
-        pv=request.pv or [],
-        depth=request.analysis_depth,
-        mate_in=None,
-    )
-    sf_after = StockfishResult(
-        eval=eval_a,
-        best_move="",
-        pv=[],
-        depth=request.analysis_depth,
-        mate_in=None,
-    )
-
-    book_entry = lookup_opening(request.fen_before)
+def _explain_verified(pack: EvidencePack, *, stage: int, rate_limited: bool,
+                      api_key: str | None, user_provider: str | None,
+                      classification_override: str | None, index: int | None = None) -> MoveAnalysisSchema:
+    """Single verified explanation path, with compatibility fields for both clients."""
+    verified = verify_pack(pack)
+    pack = verified.pack
+    before = chess.Board(pack.fen_before)
+    move = chess.Move.from_uci(pack.move_uci)
+    san = before.san(move)
+    after = before.copy(stack=False)
+    after.push(move)
+    sf_before = _verified_position_result(before, pack.before_lines, pack.depth_reached)
+    sf_after = _verified_position_result(after, pack.after_lines, pack.depth_reached)
+    delta = compute_position_delta(pack.fen_before, pack.move_uci)
+    opening_name = None
+    book_moves = []
     is_book = False
-    op_name = None
-    rec_moves = []
-    if book_entry:
-        op_name = book_entry.name
-        rec_moves = book_entry.moves
-        clean_move = request.move.strip()
-        if clean_move in book_entry.moves:
-            is_book = True
-
-    result = execute_move_analysis_pipeline(
-        fen_before=request.fen_before,
-        move_input=request.move,
-        use_llm=not is_rate_limited,
-        api_key=request.api_key,
-        user_provider=request.user_provider,
-        sf_before=sf_before,
-        sf_after=sf_after,
-        opening_name=op_name,
-        opening_book_hit=is_book,
-        book_moves=rec_moves,
-        llm_for_book=True,
-        classification_override=request.classification_override,
-        rate_limited=is_rate_limited,
+    if pack.history_uci or index == 0:
+        sequence = classify_game_opening_sequence([*pack.history_uci, pack.move_uci])
+        if sequence:
+            entry = sequence[-1]
+            opening_name, book_moves, is_book = entry.opening_name, entry.book_continuations, entry.is_book
+    else:
+        entry = lookup_opening(pack.fen_before)
+        if entry:
+            opening_name, book_moves = entry.name, entry.moves
+            is_book = san in book_moves or pack.move_uci in book_moves
+    classification = classification_override or ("BOOK" if is_book else classify_move(
+        delta, [], sf_before, sf_after, fen_before=pack.fen_before,
+        player_level=pack.player_level, player_rating=pack.player_rating,
+    )[0])
+    story = build_story(verified, classification)
+    explanation, source = explain_story(story, pack.player_level, use_llm=not rate_limited,
+                                        user_api_key=api_key, user_provider=user_provider,
+                                        provider=get_explanation)
+    findings = [item for item in [story.main, *story.support] if item is not None]
+    concepts = [ConceptMatchSchema(concept_id=finding_id(item), confidence="high" if isinstance(item, MotifEvidence) else "medium",
+                                  evidence=[item.fact]) for item in findings]
+    best_reason = compose_from_story(story.best_move_story)["because"] if story.best_move_story else ""
+    return MoveAnalysisSchema(
+        move_san=san, move_uci=pack.move_uci, classification=story.classification,
+        eval_before=sf_before.eval, eval_after=sf_after.eval,
+        eval_delta=(sf_after.eval - sf_before.eval) * (1 if before.turn else -1),
+        best_move=sf_before.best_move, best_move_explanation=best_reason,
+        continuation=verified.best_line,
+        continuation_san=pv_to_san(pack.fen_before, verified.best_line, max_moves=12),
+        position_delta=PositionDeltaSchema(**asdict(delta)), concepts_matched=concepts,
+        reasoning_chain=[item.fact for item in findings],
+        explanation=explanation["because"], lesson=explanation["lesson"], explanation_source=source,
+        headline=explanation["headline"], because=explanation["because"], line=explanation["line"],
+        story_type=story.type, confidence=story.confidence, warnings=verified.warnings,
+        rate_limited=rate_limited, analysis_stage=stage, analysis_depth=pack.depth_reached,
+        analysis_degraded=bool(verified.warnings), opening_name=opening_name, opening_book_hit=is_book,
+        book_moves=book_moves, eval_source="client", ep_loss=story.ep_loss,
     )
 
-    if result.explanation_source == "llm" and not is_rate_limited:
-        _EXPLAIN_CACHE[cache_key] = result
 
-    return result
+@router.post("/explain", response_model=MoveAnalysisSchema)
+def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisSchema:
+    """Explain a legacy request using the same verified pipeline as structured evidence."""
+    try:
+        pack = from_legacy_request(request)
+        return _explain_verified(pack, stage=request.analysis_stage, rate_limited=_explanation_rate_limited(raw_req),
+                                 api_key=request.api_key, user_provider=request.user_provider,
+                                 classification_override=request.classification_override)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _verified_position_result(board: chess.Board, lines: List[Line], depth: int) -> StockfishResult:
+    if not lines:
+        return client_eval_to_stockfish_result(None, board)
+    primary = lines[0]
+    position = ClientPositionEval(
+        fen=board.fen(),
+        cp=primary.cp,
+        mate=primary.mate,
+        depth=min(depth, primary.depth),
+        pv=primary.pv,
+        lines=[
+            ClientLine(multipv=index + 1, cp=line.cp, mate=line.mate, depth=line.depth, pv=line.pv)
+            for index, line in enumerate(lines)
+        ],
+    )
+    return client_eval_to_stockfish_result(position, board)
 
 
 # ==========================================
@@ -1049,148 +1076,24 @@ def analyze_move_evidence(request: MoveAnalysisEvidenceRequest) -> MoveExplanati
 
 @router.post("/evidence/explain", response_model=MoveExplanationItemSchema)
 def explain_move_evidence(request: ExplainEvidenceRequest, raw_req: Request) -> MoveExplanationItemSchema:
-    """Produces contextual coaching for a move, falling back gracefully to deterministic templates on rate limit or LLM failure."""
+    """Explain verified client evidence, retaining the existing response contract."""
     m = request.move_evidence
-    client_ip = (
-        raw_req.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (raw_req.client.host if raw_req.client else "unknown")
-    )
-
-    now = time.time()
-    hour_ago = now - 3600.0
-    history = [t for t in _EXPLAIN_RATE_LIMIT.get(client_ip, []) if t > hour_ago]
-    is_rate_limited = False
-    if len(history) >= EXPLAIN_MAX_PER_HOUR:
-        is_rate_limited = True
-    else:
-        history.append(now)
-        _EXPLAIN_RATE_LIMIT[client_ip] = history
-
     try:
-        board_b = parse_fen(m.fen_before)
-        move_obj = chess.Move.from_uci(m.uci)
-        if move_obj not in board_b.legal_moves:
-            move_obj = board_b.parse_san(m.san)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Illegal move '{m.san}': {exc}",
-        ) from exc
-
-    board_a = board_b.copy()
-    board_a.push(move_obj)
-    sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
-    sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
-
-    is_book = False
-    op_name = None
-    book_moves: List[str] = []
-
-    if m.history_uci is not None:
-        full_seq = list(m.history_uci) + [m.uci]
-        op_seq = classify_game_opening_sequence(full_seq)
-        if op_seq:
-            curr_op = op_seq[-1]
-            is_book = curr_op.is_book
-            op_name = curr_op.opening_name
-            book_moves = curr_op.book_continuations
-    elif m.index == 0:
-        op_seq = classify_game_opening_sequence([m.uci])
-        if op_seq:
-            curr_op = op_seq[-1]
-            is_book = curr_op.is_book
-            op_name = curr_op.opening_name
-            book_moves = curr_op.book_continuations
-    else:
-        book_entry = lookup_opening(m.fen_before)
-        if book_entry:
-            op_name = book_entry.name
-            book_moves = book_entry.moves
-            if m.san in book_entry.moves or m.uci in book_entry.moves:
-                is_book = True
-
-    best_uci = m.eval_before.best_move_uci or (m.eval_before.pv[0] if m.eval_before.pv else "")
-
-    cache_key = (
-        m.fen_before,
-        m.san,
-        sf_before.eval,
-        sf_after.eval,
-        sf_before.best_move,
-        tuple(sf_before.pv),
-        request.classification_override,
-        m.player_rating,
-    )
-
-    if not is_rate_limited and cache_key in _EXPLAIN_CACHE:
-        cached_res = _EXPLAIN_CACHE[cache_key]
-        return MoveExplanationItemSchema(
-            index=m.index,
-            san=cached_res.move_san,
-            uci=cached_res.move_uci,
-            fen_before=m.fen_before,
-            fen_after=m.fen_after,
-            classification=cached_res.classification,
-            classification_reason=cached_res.best_move_explanation,
-            eval_before=cached_res.eval_before,
-            eval_after=cached_res.eval_after,
-            eval_delta=cached_res.eval_delta,
-            ep_loss=cached_res.ep_loss,
-            best_move=cached_res.best_move,
-            best_move_uci=best_uci,
-            continuation_san=cached_res.continuation_san,
-            position_delta=cached_res.position_delta,
-            concepts_matched=cached_res.concepts_matched,
-            reasoning_chain=cached_res.reasoning_chain,
-            explanation=cached_res.explanation,
-            lesson=cached_res.lesson,
-            explanation_source=cached_res.explanation_source,
-            rate_limited=False,
-        )
-
-    res = execute_move_analysis_pipeline(
-        fen_before=m.fen_before,
-        move_input=m.san,
-        use_llm=not is_rate_limited,
-        api_key=request.api_key,
-        user_provider=request.user_provider,
-        sf_before=sf_before,
-        sf_after=sf_after,
-        analysis_stage=m.stage,
-        eval_source="client",
-        opening_name=op_name,
-        opening_book_hit=is_book,
-        book_moves=book_moves,
-        llm_for_book=True,
-        classification_override=request.classification_override,
-        rate_limited=is_rate_limited,
-        player_rating=m.player_rating,
-        player_level=request.player_level,
-    )
-
-    if res.explanation_source == "llm" and not is_rate_limited:
-        _EXPLAIN_CACHE[cache_key] = res
-
+        pack = from_move_evidence(m, request.player_level)
+        res = _explain_verified(pack, stage=m.stage, rate_limited=_explanation_rate_limited(raw_req),
+                                api_key=request.api_key, user_provider=request.user_provider,
+                                classification_override=request.classification_override, index=m.index)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return MoveExplanationItemSchema(
-        index=m.index,
-        san=res.move_san,
-        uci=res.move_uci,
-        fen_before=m.fen_before,
-        fen_after=m.fen_after,
-        classification=res.classification,
+        index=m.index, san=res.move_san, uci=res.move_uci,
+        fen_before=m.fen_before, fen_after=m.fen_after, classification=res.classification,
         classification_reason=res.best_move_explanation,
-        eval_before=res.eval_before,
-        eval_after=res.eval_after,
-        eval_delta=res.eval_delta,
-        ep_loss=res.ep_loss,
-        best_move=res.best_move,
-        best_move_uci=best_uci,
-        continuation_san=res.continuation_san,
-        position_delta=res.position_delta,
-        concepts_matched=res.concepts_matched,
-        reasoning_chain=res.reasoning_chain,
-        explanation=res.explanation,
-        lesson=res.lesson,
-        explanation_source=res.explanation_source,
-        rate_limited=is_rate_limited,
+        eval_before=res.eval_before, eval_after=res.eval_after, eval_delta=res.eval_delta, ep_loss=res.ep_loss,
+        best_move=res.best_move, best_move_uci=res.continuation[0] if res.continuation else "",
+        continuation_san=res.continuation_san, position_delta=res.position_delta,
+        concepts_matched=res.concepts_matched, reasoning_chain=res.reasoning_chain,
+        explanation=res.explanation, lesson=res.lesson, explanation_source=res.explanation_source,
+        rate_limited=res.rate_limited, headline=res.headline, because=res.because, line=res.line,
+        story_type=res.story_type, confidence=res.confidence, warnings=res.warnings,
     )

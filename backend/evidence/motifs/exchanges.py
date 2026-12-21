@@ -1,0 +1,131 @@
+"""Hanging pieces, losing exchanges, and missed material gains."""
+
+import chess
+
+from backend.evidence.motifs.base import LineContext, capture_gain, captures_square, material_defence, material_phrase, name, responses
+from backend.evidence.motifs.registry import motif
+from backend.evidence.timeline import see
+from backend.evidence.types import MotifEvidence
+
+
+def _wins_mate(ctx: LineContext, actor: chess.Color) -> bool:
+    return ctx.boards[-1].is_checkmate() and ctx.boards[-1].turn != actor
+
+
+def _capture_guard(before: chess.Board, move: chess.Move, reply: chess.Move) -> tuple[dict, list[str], list[str]]:
+    """Identify the original target and the guard that actually recaptured."""
+    victim = before.piece_at(move.to_square)
+    if (victim is None or victim.color == before.turn or reply.to_square != move.to_square
+            or reply.from_square not in before.attackers(victim.color, move.to_square)):
+        return {}, [], []
+    guard = before.piece_at(reply.from_square)
+    if guard is None:
+        return {}, [], []
+    captured, defender = chess.piece_name(victim.piece_type), chess.piece_name(guard.piece_type)
+    fact = f"The {defender} on {name(reply.from_square)} guards {name(move.to_square)}."
+    return {
+        "captured_piece": captured,
+        "captured_square": name(move.to_square),
+        "prior_defender": {"piece": defender, "square": name(reply.from_square)},
+        "capture_defence_fact": fact,
+    }, [fact], [captured, defender]
+
+
+@motif("hanging_piece")
+def hanging_piece(ctx: LineContext) -> MotifEvidence | None:
+    for index in range(len(ctx.timeline.plies) - 1):
+        before, after, captured_board = ctx.boards[index:index + 3]
+        move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
+        reply = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
+        actor = before.turn
+        target = reply.to_square
+        victim = after.piece_at(target)
+        if not victim or victim.color != actor or not after.is_capture(reply):
+            continue
+        if target != move.to_square and see(before, target, not actor) > 0:
+            continue
+        gain = capture_gain(after, reply)
+        if gain is None or gain <= 0 or see(after, target, not actor) <= 0:
+            continue
+        if captures_square(captured_board, target) or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor):
+            continue
+        captured_name = chess.piece_name(victim.piece_type)
+        attacker = chess.piece_name(after.piece_type_at(reply.from_square))
+        check = material_defence(captured_board, [target], baseline=after)
+        guard_roles, guard_facts, guard_pieces = _capture_guard(before, move, reply)
+        loss_fact = f"{before.san(move)} loses the {captured_name} for a {guard_roles['captured_piece']}." if guard_roles else (
+            f"The {attacker} on {name(reply.from_square)} can take the {captured_name} on {name(target)} for free."
+        )
+        return ctx.evidence(
+            "hanging_piece", actor, index, [target, reply.from_square],
+            list(dict.fromkeys([captured_name, attacker, *guard_pieces])),
+            {"hanging": name(target), "attacker": name(reply.from_square), **guard_roles},
+            [
+                *guard_facts,
+                f"{after.san(reply)} wins {material_phrase(gain, [captured_name])}.",
+                "Nothing can take back on that square.",
+            ],
+            [responses(captured_board, "recapture", lambda candidate: candidate.to_square == target and captured_board.is_capture(candidate), check),
+             responses(captured_board, "counter-check", captured_board.gives_check, check)],
+            loss_fact,
+        )
+    return None
+
+
+@motif("bad_exchange")
+def bad_exchange(ctx: LineContext) -> MotifEvidence | None:
+    for index, ply in enumerate(ctx.timeline.plies[:-1]):
+        before, after = ctx.boards[index:index + 2]
+        move = chess.Move.from_uci(ply.uci)
+        reply = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
+        actor = before.turn
+        if not before.is_capture(move) or reply.to_square != move.to_square or not after.is_capture(reply):
+            continue
+        gain = capture_gain(before, move)
+        if gain is None or gain >= 0 or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor):
+            continue
+        # A previous SEE opportunity can use another attacker. Evaluate the actual capture too.
+        if see(before, move.to_square, actor) >= 0:
+            # Explicit exchange accounting still uses SEE for the opponent's reply.
+            if see(after, move.to_square, not actor) <= 0:
+                continue
+        check = material_defence(after, [move.to_square], baseline=before)
+        guard_roles, guard_facts, guard_pieces = _capture_guard(before, move, reply)
+        return ctx.evidence(
+            "bad_exchange", actor, index, [move.from_square, move.to_square, reply.from_square],
+            list(dict.fromkeys([ply.piece, ply.captured or "pawn", *guard_pieces, chess.piece_name(after.piece_type_at(reply.from_square))])),
+            {"capture": ply.san, "recapture": after.san(reply), **guard_roles},
+            [*guard_facts, f"That capture costs {material_phrase(-gain)}.",
+             f"The next move {after.san(reply)} recaptures on {name(move.to_square)}.",
+             f"After the exchanges, {material_phrase(-ctx.swing_for(actor))} are lost."],
+            [responses(after, "recapture", lambda candidate: candidate.to_square == move.to_square and after.is_capture(candidate), check),
+             responses(after, "counter-check", after.gives_check, check)],
+            f"{ply.san} starts a losing exchange on {name(move.to_square)}.",
+        )
+    return None
+
+
+@motif("missed_capture")
+def missed_capture(ctx: LineContext) -> MotifEvidence | None:
+    if ctx.name != "best" or ctx.verified.best_line[0] == ctx.verified.pack.move_uci:
+        return None
+    if ctx.best.material_swing <= 0 or ctx.played.material_swing > 0 or ctx.boards[-1].is_checkmate():
+        return None
+    board, after = ctx.boards[:2]
+    move = chess.Move.from_uci(ctx.verified.best_line[0])
+    gain = capture_gain(board, move)
+    if gain is None or gain <= 0 or see(board, move.to_square, board.turn) <= 0:
+        return None
+    ply = ctx.timeline.plies[0]
+    check = material_defence(after, [move.to_square], baseline=board)
+    captured = ply.captured or "pawn"
+    return ctx.evidence(
+        "missed_capture", board.turn, 0, [move.from_square, move.to_square],
+        [ply.piece, ply.captured or "pawn"],
+        {"capture": ply.san, "target": name(move.to_square)},
+        [f"This capture wins {material_phrase(gain, [captured])}.",
+         f"The better move wins {material_phrase(ctx.best.material_swing, [captured])}, while the played move gains nothing."],
+        [responses(after, "recapture", lambda candidate: candidate.to_square == move.to_square and after.is_capture(candidate), check),
+         responses(after, "counter-check", after.gives_check, check)],
+        f"{ply.san} would have won the {ply.captured or 'pawn'} on {name(move.to_square)}.",
+    )

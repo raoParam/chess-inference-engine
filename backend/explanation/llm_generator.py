@@ -9,6 +9,7 @@ Stockfish data, and inferred chess concepts, with silent fallback to determinist
 import json
 import logging
 import time
+from contextvars import ContextVar
 from typing import Dict, List, Optional, Tuple
 import urllib.request
 import urllib.error
@@ -17,6 +18,21 @@ logger = logging.getLogger(__name__)
 
 _KEY_COOLDOWN_UNTIL: Dict[str, float] = {}
 _GROQ_COOLDOWN_UNTIL: Dict[str, float] = {}
+LAST_PROVIDER: ContextVar[str | None] = ContextVar("last_provider", default=None)
+
+
+def _coach_json(prompt: str) -> bool:
+    return "Return only a JSON object with string fields headline" in prompt
+
+
+def _open_with_503_retry(request):
+    try:
+        return urllib.request.urlopen(request, timeout=10)
+    except urllib.error.HTTPError as error:
+        if error.code != 503:
+            raise
+        time.sleep(1)
+        return urllib.request.urlopen(request, timeout=10)
 
 from backend.config import (
     GEMINI_API_KEY_1,
@@ -131,6 +147,12 @@ def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
             }
         ],
     }
+    if _coach_json(prompt):
+        fields = ("headline", "because", "line", "lesson")
+        payload["output_config"] = {"format": {"type": "json_schema", "schema": {
+            "type": "object", "properties": {field: {"type": "string"} for field in fields},
+            "required": list(fields), "additionalProperties": False,
+        }}}
 
     headers = {
         "x-api-key": api_key,
@@ -147,21 +169,20 @@ def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
             method="POST",
         )
 
-        with urllib.request.urlopen(req, timeout=10) as response:
+        with _open_with_503_retry(req) as response:
             res_body = response.read().decode("utf-8")
             res_json = json.loads(res_body)
 
             content_blocks = res_json.get("content", [])
             if not content_blocks:
-                logger.warning(f"[LLM:Anthropic] Empty content blocks in response: {res_json}")
+                logger.warning("[LLM:Anthropic] Empty content blocks")
                 return None
 
             text = content_blocks[0].get("text", "")
             if not text:
-                logger.warning(f"[LLM:Anthropic] Empty text field in response: {res_json}")
+                logger.warning("[LLM:Anthropic] Empty text field")
                 return None
-            safe_preview = text[:60].encode("ascii", "replace").decode("ascii")
-            logger.info(f"[LLM:Anthropic] Success! Output: {safe_preview}...")
+            logger.info("[LLM:Anthropic] Success")
             return text
 
     except urllib.error.HTTPError as e:
@@ -171,10 +192,10 @@ def call_anthropic(prompt: str, api_key: str) -> Optional[str]:
                 err_body = e.read().decode("utf-8", errors="ignore")
             except Exception:
                 err_body = ""
-        logger.error(f"[LLM:Anthropic] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
+        logger.error(f"[LLM:Anthropic] HTTPError {e.code}")
         return None
     except Exception as e:
-        logger.error(f"[LLM:Anthropic] Exception ({type(e).__name__}): {e}")
+        logger.error(f"[LLM:Anthropic] Exception ({type(e).__name__})")
         return None
 
 
@@ -196,8 +217,11 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
                     {"text": prompt}
                 ]
             }
-        ]
+        ],
+        "generationConfig": {"maxOutputTokens": 300}
     }
+    if _coach_json(prompt):
+        payload["generationConfig"].update(responseMimeType="application/json", maxOutputTokens=512)
     headers = {
         "x-goog-api-key": api_key,
         "content-type": "application/json",
@@ -218,21 +242,20 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
 
             candidates = res_json.get("candidates", [])
             if not candidates:
-                logger.warning(f"[LLM:Gemini] Empty candidates in response: {res_json}")
+                logger.warning("[LLM:Gemini] Empty candidates")
                 return None
 
             content = candidates[0].get("content", {})
             parts = content.get("parts", [])
             if not parts:
-                logger.warning(f"[LLM:Gemini] Empty parts in candidate: {content}")
+                logger.warning("[LLM:Gemini] Empty parts in candidate")
                 return None
 
             text = parts[0].get("text", "")
             if not text:
-                logger.warning(f"[LLM:Gemini] Empty text in parts: {parts}")
+                logger.warning("[LLM:Gemini] Empty text in parts")
                 return None
-            safe_preview = text[:60].encode("ascii", "replace").decode("ascii")
-            logger.info(f"[LLM:Gemini] Success! Output: {safe_preview}...")
+            logger.info("[LLM:Gemini] Success")
             return text
 
     try:
@@ -244,7 +267,7 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
                 err_body = e.read().decode("utf-8", errors="ignore")
             except Exception:
                 err_body = ""
-        logger.error(f"[LLM:Gemini] HTTPError {e.code}: {e.reason} | Response Body: {err_body}")
+        logger.error(f"[LLM:Gemini] HTTPError {e.code}")
 
         if e.code == 429:
             body = err_body.lower()
@@ -263,18 +286,18 @@ def call_gemini(prompt: str, api_key: str) -> Optional[str]:
                         retry_err_body = retry_e.read().decode("utf-8", errors="ignore")
                     except Exception:
                         retry_err_body = ""
-                logger.error(f"[LLM:Gemini] Retry HTTPError {retry_e.code}: {retry_e.reason} | Response Body: {retry_err_body}")
+                logger.error(f"[LLM:Gemini] Retry HTTPError {retry_e.code}")
                 if retry_e.code == 429:
                     r_body = retry_err_body.lower()
                     _KEY_COOLDOWN_UNTIL[api_key] = time.time() + (3 * 3600 if ("per day" in r_body or "perday" in r_body) else 60)
                 return None
             except Exception as retry_exc:
-                logger.error(f"[LLM:Gemini] Retry Exception ({type(retry_exc).__name__}): {retry_exc}")
+                logger.error(f"[LLM:Gemini] Retry Exception ({type(retry_exc).__name__})")
                 return None
 
         return None
     except Exception as e:
-        logger.error(f"[LLM:Gemini] Exception ({type(e).__name__}): {e}")
+        logger.error(f"[LLM:Gemini] Exception ({type(e).__name__})")
         return None
 
 
@@ -297,11 +320,14 @@ def call_groq(prompt: str, api_key: str, model: str) -> Optional[str]:
     body: Dict[str, object] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 600,
+        "max_tokens": 300,
         "temperature": 0.4,
     }
     if model.startswith("openai/gpt-oss"):
         body["reasoning_effort"] = "low"
+    if _coach_json(prompt):
+        body["response_format"] = {"type": "json_object"}
+        body["max_tokens"] = 512
 
     try:
         data_bytes = json.dumps(body).encode("utf-8")
@@ -312,13 +338,13 @@ def call_groq(prompt: str, api_key: str, model: str) -> Optional[str]:
             method="POST",
         )
 
-        with urllib.request.urlopen(req, timeout=10) as response:
+        with _open_with_503_retry(req) as response:
             res_body = response.read().decode("utf-8")
             res_json = json.loads(res_body)
 
             choices = res_json.get("choices", [])
             if not choices:
-                logger.warning(f"[LLM:Groq] Empty choices in response for model '{model}': {res_json}")
+                logger.warning(f"[LLM:Groq] Empty choices for model '{model}'")
                 return None
 
             content = choices[0].get("message", {}).get("content", "")
@@ -327,8 +353,7 @@ def call_groq(prompt: str, api_key: str, model: str) -> Optional[str]:
                 return None
 
             content_str = content.strip()
-            safe_preview = content_str[:60].encode("ascii", "replace").decode("ascii")
-            logger.info(f"[LLM:Groq] Success ({model})! Output: {safe_preview}...")
+            logger.info(f"[LLM:Groq] Success ({model})")
             return content_str
 
     except urllib.error.HTTPError as e:
@@ -347,7 +372,7 @@ def call_groq(prompt: str, api_key: str, model: str) -> Optional[str]:
                     err_msg = err_text
             except Exception:
                 err_msg = ""
-        logger.error(f"[LLM:Groq] HTTPError {e.code} for model '{model}': {err_msg}")
+        logger.error(f"[LLM:Groq] HTTPError {e.code} for model '{model}'")
 
         if e.code == 429:
             try:
@@ -359,7 +384,7 @@ def call_groq(prompt: str, api_key: str, model: str) -> Optional[str]:
             _GROQ_COOLDOWN_UNTIL[model] = time.time() + cooldown
         return None
     except Exception as e:
-        logger.error(f"[LLM:Groq] Exception ({type(e).__name__}) for model '{model}': {e}")
+        logger.error(f"[LLM:Groq] Exception ({type(e).__name__}) for model '{model}'")
         return None
 
 
@@ -380,6 +405,7 @@ def get_explanation(
     4. Else try call_gemini(prompt, GEMINI_API_KEY_2). Return result if not None.
     5. Else return None (caller falls back to deterministic templates).
     """
+    LAST_PROVIDER.set(None)
     if not prompt:
         logger.info("[LLM:Router] Skipped: empty prompt")
         return None
@@ -389,7 +415,7 @@ def get_explanation(
     # Step 1: User-supplied API key
     if actual_key:
         provider = (user_provider or "anthropic").lower().strip()
-        logger.info(f"[LLM:Router] Step 1: Attempting user-supplied API key with provider '{provider}'...")
+        logger.info("[LLM:Router] Step 1: Attempting user-supplied provider")
         if provider == "gemini":
             result = call_gemini(prompt, actual_key)
         elif provider == "groq":
@@ -402,6 +428,7 @@ def get_explanation(
             result = call_anthropic(prompt, actual_key)
 
         if result is not None:
+            LAST_PROVIDER.set(f"user/groq/{model}" if provider == "groq" else f"user/{provider}")
             logger.info("[LLM:Router] Step 1 (User Key) Succeeded!")
             return result
         logger.warning("[LLM:Router] Step 1 (User Key) Failed. Proceeding...")
@@ -414,15 +441,16 @@ def get_explanation(
             logger.info(f"[LLM:Router] Attempting Groq model {model}")
             result = call_groq(prompt, GROQ_API_KEY, model)
             if result is not None:
+                LAST_PROVIDER.set(f"groq/{model}")
                 logger.info("[LLM:Router] Groq succeeded")
                 return result
 
     # Primary Gemini API key from environment
     if GEMINI_API_KEY_1:
-        mask_k1 = f"{GEMINI_API_KEY_1[:4]}...{GEMINI_API_KEY_1[-4:]}" if len(GEMINI_API_KEY_1) > 8 else "***"
-        logger.info(f"[LLM:Router] Step 2: Attempting server GEMINI_API_KEY_1 ({mask_k1})...")
+        logger.info("[LLM:Router] Step 2: Attempting primary Gemini provider")
         result = call_gemini(prompt, GEMINI_API_KEY_1)
         if result is not None:
+            LAST_PROVIDER.set("gemini/primary")
             logger.info("[LLM:Router] Step 2 (Server Key 1) Succeeded!")
             return result
         logger.warning("[LLM:Router] Step 2 (Server Key 1) Failed. Proceeding to Step 3...")
@@ -431,10 +459,10 @@ def get_explanation(
 
     # Step 3: Secondary Gemini API key from environment
     if GEMINI_API_KEY_2:
-        mask_k2 = f"{GEMINI_API_KEY_2[:4]}...{GEMINI_API_KEY_2[-4:]}" if len(GEMINI_API_KEY_2) > 8 else "***"
-        logger.info(f"[LLM:Router] Step 3: Attempting server GEMINI_API_KEY_2 ({mask_k2})...")
+        logger.info("[LLM:Router] Step 3: Attempting secondary Gemini provider")
         result = call_gemini(prompt, GEMINI_API_KEY_2)
         if result is not None:
+            LAST_PROVIDER.set("gemini/secondary")
             logger.info("[LLM:Router] Step 3 (Server Key 2) Succeeded!")
             return result
         logger.warning("[LLM:Router] Step 3 (Server Key 2) Failed. Proceeding to Step 4...")

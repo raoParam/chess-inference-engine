@@ -1,0 +1,14 @@
+"""Thresholds for deciding whether a verified finding explains a move."""
+
+MAX_BEFORE_LINES = 3
+MAX_AFTER_LINES = 2
+MAX_PV_PLIES = 12
+MAX_CP = 10_000
+MIN_DEPTH = 10
+
+TACTIC_MIN_MATERIAL = 2.0
+TACTIC_MIN_EP = 0.10
+STATIC_MAX_EP = 0.12
+STATIC_MIN_GAP = 0.15
+TACTIC_MIN_CERTAINTY = 0.9
+POSITIVE_GRADES = frozenset({"BEST", "GREAT", "BRILLIANT"})

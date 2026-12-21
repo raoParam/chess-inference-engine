@@ -6,7 +6,8 @@ import NavigationShell from "@/components/NavigationShell";
 import ChessBoard from "@/components/ChessBoard";
 import EvalBar from "@/components/EvalBar";
 import AnalysisLines from "@/components/AnalysisLines";
-import { AnalysisHeader, AnalysisWorkspace } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisWorkspace, MoveNavigation } from "@/components/AnalysisWorkspace";
+import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
 import { useChessCom } from "@/lib/ChessComContext";
 import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
 import {
@@ -19,6 +20,13 @@ import {
   type ReconstructedPuzzle,
 } from "@/lib/puzzles/dailyPuzzle";
 import { recordLearningActivity } from "@/lib/streak/learningStreak";
+
+type ReviewNode = MoveTreeNode & {
+  fen: string;
+  from: string;
+  to: string;
+  uci: string;
+};
 
 export default function DailyPuzzlePage(): React.JSX.Element {
   const { username } = useChessCom();
@@ -34,6 +42,61 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   const [feedback, setFeedback] = useState<{ kind: "info" | "error" | "success"; text: string } | null>(null);
   const [progress, setProgress] = useState<PuzzleProgress | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
+  const [attempt, setAttempt] = useState(0);
+  const [variations, setVariations] = useState<ReviewNode[]>([]);
+  const [reviewSelection, setReviewSelection] = useState<string | null | undefined>(undefined);
+  const preferredChildren = useRef(new Map<string | null, string>());
+  const completed = Boolean(puzzle && stepIndex >= puzzle.solution.length);
+  const solutionNodes = useMemo<ReviewNode[]>(() => {
+    if (!puzzle || !completed) return [];
+    const board = new Chess(puzzle.initialFen);
+    const nodes: ReviewNode[] = [];
+    for (const uci of puzzle.solution) {
+      try {
+        const beforeFen = board.fen();
+        const mv = board.move(uci);
+        nodes.push({
+          id: `solution-${nodes.length}`,
+          parentId: nodes.at(-1)?.id ?? null,
+          san: mv.san, beforeFen, fen: board.fen(), from: mv.from, to: mv.to, uci,
+        });
+      } catch { break; }
+    }
+    return nodes;
+  }, [puzzle, completed]);
+  const reviewNodes = useMemo(() => [...solutionNodes, ...variations], [solutionNodes, variations]);
+  const activeReviewId = reviewSelection === undefined ? solutionNodes.at(-1)?.id ?? null : reviewSelection;
+  const activeNode = reviewNodes.find((node) => node.id === activeReviewId);
+  const nextNode = reviewNodes.find((node) => node.parentId === activeReviewId &&
+    node.id === preferredChildren.current.get(activeReviewId)) ??
+    reviewNodes.find((node) => node.parentId === activeReviewId);
+
+  const selectReviewNode = useCallback((id: string | null) => {
+    if (!puzzle || !completed) return;
+    const node = reviewNodes.find((candidate) => candidate.id === id);
+    if (id !== null && !node) return;
+    if (node) preferredChildren.current.set(node.parentId, node.id);
+    setReviewSelection(id);
+    setFen(node?.fen ?? puzzle.initialFen);
+    setLastMove(node ? { from: node.from, to: node.to } : puzzle.initialLastMove);
+  }, [puzzle, completed, reviewNodes]);
+
+  useEffect(() => {
+    if (!completed) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (event.key === "ArrowLeft" && activeNode) {
+        event.preventDefault();
+        selectReviewNode(activeNode.parentId);
+      } else if (event.key === "ArrowRight" && nextNode) {
+        event.preventDefault();
+        selectReviewNode(nextNode.id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [completed, activeNode, nextNode, selectReviewNode]);
 
   const opponentTimerRef = useRef<number | null>(null);
 
@@ -49,6 +112,10 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     setLoading(true);
     setError(null);
     setAnalyzeMode(false);
+    setAttempt((value) => value + 1);
+    setVariations([]);
+    setReviewSelection(undefined);
+    preferredChildren.current.clear();
     try {
       const data = await fetchDailyPuzzle(force);
       const parsed = reconstructDailyPuzzle(data);
@@ -97,6 +164,10 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     if (!puzzle) return;
     clearTimers();
     setAnalyzeMode(false);
+    setAttempt((value) => value + 1);
+    setVariations([]);
+    setReviewSelection(undefined);
+    preferredChildren.current.clear();
     setFen(puzzle.initialFen);
     setLastMove(puzzle.initialLastMove);
     setStepIndex(0);
@@ -184,6 +255,16 @@ export default function DailyPuzzlePage(): React.JSX.Element {
           const chess = new Chess(fen);
           const mv = chess.move({ from: sourceSquare, to: targetSquare, promotion });
           if (!mv) return false;
+          const uci = mv.from + mv.to + (mv.promotion || "");
+          const existing = reviewNodes.find((node) => node.parentId === activeReviewId && node.uci === uci);
+          const node: ReviewNode = existing ?? {
+            id: `variation-${variations.length}`,
+            parentId: activeReviewId,
+            san: mv.san, beforeFen: fen, fen: chess.fen(), from: mv.from, to: mv.to, uci,
+          };
+          if (!existing) setVariations((previous) => [...previous, node]);
+          preferredChildren.current.set(activeReviewId, node.id);
+          setReviewSelection(node.id);
           setFen(chess.fen());
           setLastMove({ from: mv.from, to: mv.to });
           return true;
@@ -197,6 +278,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
 
       try {
         const chess = new Chess(fen);
+        if (chess.turn() !== (puzzle.playerColor === "white" ? "w" : "b")) return false;
         const mv = chess.move({ from: sourceSquare, to: targetSquare, promotion });
         if (!mv) return false;
 
@@ -244,6 +326,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
 
         const replyUci = puzzle.solution[nextStep];
         opponentTimerRef.current = window.setTimeout(() => {
+          opponentTimerRef.current = null;
           try {
             const replyBoard = new Chess(afterPlayerFen);
             const replyMv = replyBoard.move({
@@ -264,7 +347,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
         return false;
       }
     },
-    [fen, puzzle, stepIndex, progress, updateProgress, analyzeMode, username]
+    [fen, puzzle, stepIndex, progress, updateProgress, analyzeMode, username, reviewNodes, activeReviewId, variations.length]
   );
 
   const { lines: liveLines, depth: liveDepth } = useLiveAnalysis(fen, {
@@ -290,8 +373,6 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     const uci = puzzle.solution[stepIndex];
     return [[uci.slice(0, 2), uci.slice(2, 4), "#81b64c"]];
   }, [analyzeMode, puzzle, hintLevel, stepIndex]);
-
-  const completed = Boolean(puzzle && stepIndex >= puzzle.solution.length);
 
   return (
     <NavigationShell>
@@ -353,12 +434,22 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     onPieceDrop={handlePieceDrop}
                     arrows={hintArrows}
                     bestMoveArrow={bestMoveArrow}
-                    classification={!analyzeMode && completed ? (progress?.status === "solved" ? "BEST" : "GOOD") : undefined}
+                    classification={!analyzeMode && completed && activeReviewId === solutionNodes.at(-1)?.id ? (progress?.status === "solved" ? "BEST" : "GOOD") : undefined}
                     badgeSquare={!analyzeMode && completed ? lastMove?.to : undefined}
-                    mode="interactive"
+                    mode={completed && !analyzeMode ? "review" : "interactive"}
+                    premoveColor={!completed ? puzzle.playerColor : undefined}
+                    premoveResetKey={attempt}
                   />
                 </div>
               </div>
+              {completed && (
+                <MoveNavigation
+                  onPrev={() => activeNode && selectReviewNode(activeNode.parentId)}
+                  onNext={() => nextNode && selectReviewNode(nextNode.id)}
+                  canPrev={Boolean(activeNode)}
+                  canNext={Boolean(nextNode)}
+                />
+              )}
             </>}
             tools={
               <div className="flex flex-col gap-3 w-full">
@@ -470,6 +561,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     waiting={false}
                   />
                 )}
+                {completed && <MoveTree nodes={reviewNodes} activeId={activeReviewId} onSelect={selectReviewNode} />}
               </div>
             }
           />

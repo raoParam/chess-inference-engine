@@ -42,6 +42,21 @@ export interface MoveEvidence {
   stage: 1 | 2;
   history_uci?: string[];
   player_rating?: number;
+  threat?: ThreatEvidence;
+}
+
+export interface ThreatEvidence {
+  fen: string;
+  line: { cp: number | null; mate: number | null; depth: number; pv: string[] };
+}
+
+export interface ExplanationDetails {
+  headline?: string;
+  because?: string;
+  line?: string;
+  story_type?: "TACTICAL" | "STATIC" | "UNEXPLAINED" | "NONE" | null;
+  confidence?: number | null;
+  warnings?: string[];
 }
 
 export interface AnalysisEvidence {
@@ -66,7 +81,7 @@ export interface AnalysisEvidence {
   moves: MoveEvidence[];
 }
 
-export interface MoveExplanationItem {
+export interface MoveExplanationItem extends ExplanationDetails {
   index: number;
   san: string;
   uci: string;

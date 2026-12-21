@@ -236,7 +236,7 @@ function PlayBotsContent(): React.JSX.Element {
 
   const handlePlayerDrop = useCallback(
     (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n"): boolean => {
-      if (!gameStarted || outcome || botThinking) return false;
+      if (!gameStarted || outcome || (whiteTime !== null && whiteTime <= 0) || (blackTime !== null && blackTime <= 0)) return false;
       const board = chessRef.current;
       const expectedTurn = playerColor === "white" ? "w" : "b";
       if (board.turn() !== expectedTurn) return false;
@@ -269,7 +269,7 @@ function PlayBotsContent(): React.JSX.Element {
         return false;
       }
     },
-    [gameStarted, outcome, botThinking, playerColor, timeFormat.incrementSeconds, selectedBot, triggerBotTurn]
+    [gameStarted, outcome, whiteTime, blackTime, playerColor, timeFormat.incrementSeconds, selectedBot, triggerBotTurn]
   );
 
   const handleResign = () => {
@@ -417,7 +417,9 @@ function PlayBotsContent(): React.JSX.Element {
                 lastMove={lastMove}
                 boardOrientation={boardOrientation}
                 onPieceDrop={handlePlayerDrop}
-                mode="interactive"
+                mode={gameStarted && !outcome ? "interactive" : "review"}
+                premoveColor={gameStarted && !outcome ? playerColor : undefined}
+                premoveResetKey={gameIdRef.current}
                 gameResult={outcome?.result}
               />
             </div>

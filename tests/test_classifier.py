@@ -20,7 +20,9 @@ from backend.inference.classifier import (
     classify_move,
     expected_points,
     get_best_move_explanation,
+    is_minor_or_major_sacrifice,
 )
+import chess
 from backend.models import (
     ConceptMatch,
     MoveAnalysisSchema,
@@ -577,6 +579,78 @@ class TestBrilliantAndGreatRefinements(unittest.TestCase):
         label, _ = classify_move(delta, [], sf_before, sf_after, fen_before=fen)
         self.assertNotEqual(label, "BRILLIANT")
         self.assertEqual(label, "BEST")
+
+    def test_pinned_pawn_cannot_accept_bishop_sacrifice(self) -> None:
+        board = chess.Board("4k3/4p3/8/8/3B4/8/8/K3R3 w - - 0 1")
+        move = chess.Move.from_uci("d4f6")
+        delta = compute_position_delta(board.fen(), move.uci())
+        after = board.copy()
+        after.push(move)
+        self.assertIn(chess.E7, after.attackers(chess.BLACK, chess.F6))
+        self.assertNotIn(chess.Move.from_uci("e7f6"), after.legal_moves)
+        self.assertFalse(is_minor_or_major_sacrifice(delta, board.fen(), ["e8d7"]))
+        before = StockfishResult(0.3, move.uci(), [move.uci()], 20)
+        reply = StockfishResult(0.3, "e8d7", ["e8d7"], 20)
+        self.assertEqual(classify_move(delta, [], before, reply, fen_before=board.fen())[0], "BEST")
+
+    def test_scandinavian_queen_capture_is_not_a_sacrifice(self) -> None:
+        board = chess.Board()
+        for san in ("e4", "d5", "exd5", "Qxd5", "d4", "Nc6", "Nf3", "Bg4", "c4", "Bxf3"):
+            board.push_san(san)
+        move = board.parse_san("cxd5")
+        delta = compute_position_delta(board.fen(), move.uci())
+        after = board.copy()
+        after.push(move)
+        reply = after.parse_san("Bxd1")
+        self.assertEqual(board.piece_at(move.to_square).piece_type, chess.QUEEN)
+        self.assertEqual(after.piece_at(reply.to_square).piece_type, chess.QUEEN)
+        self.assertFalse(is_minor_or_major_sacrifice(delta, board.fen(), [reply.uci(), "e1d1"]))
+        before = StockfishResult(0.5, move.uci(), [move.uci(), reply.uci()], 20)
+        after_eval = StockfishResult(0.5, reply.uci(), [reply.uci(), "e1d1"], 20)
+        self.assertEqual(classify_move(delta, [], before, after_eval, fen_before=board.fen())[0], "BEST")
+
+    def test_equal_exchange_is_not_a_sacrifice(self) -> None:
+        board = chess.Board("4k3/8/4b3/8/2P5/2N5/8/4K3 w - - 0 1")
+        delta = compute_position_delta(board.fen(), "c3d5")
+        self.assertFalse(is_minor_or_major_sacrifice(delta, board.fen(), ["e6d5", "c4d5"]))
+
+    def test_newly_exposed_other_piece_can_be_sacrificed(self) -> None:
+        board = chess.Board("4k3/8/8/q7/8/2N5/1B6/4K3 w - - 0 1")
+        delta = compute_position_delta(board.fen(), "b2a3")
+        self.assertTrue(is_minor_or_major_sacrifice(delta, board.fen(), ["a5c3"]))
+
+    def test_discovered_check_can_offer_an_already_attacked_rook(self) -> None:
+        board = chess.Board("r1bqk2r/pp1p1ppp/8/4N3/1b6/8/PPP2PPP/RNBQR1K1 w kq - 0 1")
+        delta = compute_position_delta(board.fen(), "e5c6")
+        after = board.copy()
+        after.push_uci("e5c6")
+        self.assertIn(chess.E1, after.checkers())
+        self.assertIn(chess.Move.from_uci("b4e1"), after.legal_moves)
+        self.assertTrue(is_minor_or_major_sacrifice(delta, board.fen()))
+
+    def test_essential_rook_sacrifice_in_winning_mate_is_brilliant(self) -> None:
+        board = chess.Board()
+        for san in ("e4", "e5", "Nf3", "d6", "d4", "Bg4", "dxe5", "Bxf3", "Qxf3", "dxe5",
+                    "Bc4", "Nf6", "Qb3", "Qe7", "Nc3", "c6", "Bg5", "b5", "Nxb5", "cxb5",
+                    "Bxb5+", "Nbd7", "O-O-O", "Rd8"):
+            board.push_san(san)
+        root = board.fen()
+        continuation = [board.push_san(san).uci() for san in
+                        ("Rxd7", "Rxd7", "Rd1", "Qe6", "Bxd7+", "Nxd7", "Qb8+", "Nxb8", "Rd8#")]
+        self.assertTrue(board.is_checkmate())
+        delta = compute_position_delta(root, continuation[0])
+        self.assertTrue(is_minor_or_major_sacrifice(delta, root, continuation[1:]))
+        before = StockfishResult(994.0, continuation[0], continuation, 22, mate_in=5, alt_evals=[0.4])
+        after = StockfishResult(995.0, continuation[1], continuation[1:], 22, mate_in=4)
+        self.assertEqual(classify_move(delta, [], before, after, fen_before=root)[0], "BRILLIANT")
+        # Another overwhelmingly winning move removes the need for this sacrifice.
+        before.alt_evals = [8.5]
+        self.assertEqual(classify_move(delta, [], before, after, fen_before=root)[0], "BEST")
+        # A score still saturated near a win cannot hide the loss of forced mate.
+        before.alt_evals = [0.4]
+        after.eval = 50.0
+        after.mate_in = None
+        self.assertNotEqual(classify_move(delta, [], before, after, fen_before=root)[0], "BRILLIANT")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1424 @@
+[
+  {
+    "id": "fork",
+    "term": "Fork",
+    "category": "tactic",
+    "plain_meaning": "One piece attacks several targets at once.",
+    "why_it_works": "The defender must deal with competing threats.",
+    "how_to_avoid": "Check which targets can be attacked together.",
+    "how_to_exploit": "Find a safe square that attacks valuable pieces.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before counting a fork as a win, check whether the forking piece can be captured.",
+    "level_notes": {
+      "beginner": "One piece attacks several targets at once.",
+      "advanced": "The defender must deal with competing threats."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "pin",
+    "term": "Pin",
+    "category": "tactic",
+    "plain_meaning": "A piece shields a more valuable piece behind it.",
+    "why_it_works": "Moving the shield exposes the target.",
+    "how_to_avoid": "Break the alignment or defend the target.",
+    "how_to_exploit": "Increase pressure on the restricted piece.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before moving a pinned piece, check what moving it exposes behind it.",
+    "level_notes": {
+      "beginner": "A piece shields a more valuable piece behind it.",
+      "advanced": "Moving the shield exposes the target."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "skewer",
+    "term": "Skewer",
+    "category": "tactic",
+    "plain_meaning": "A valuable piece is attacked with a weaker piece behind it.",
+    "why_it_works": "The front piece moves and exposes the rear target.",
+    "how_to_avoid": "Keep valuable pieces off shared attack lines.",
+    "how_to_exploit": "Attack the front piece first.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Avoid lining up a valuable piece in front of another target on the same ray.",
+    "level_notes": {
+      "beginner": "A valuable piece is attacked with a weaker piece behind it.",
+      "advanced": "The front piece moves and exposes the rear target."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "discovered_attack",
+    "term": "Discovered attack",
+    "category": "tactic",
+    "plain_meaning": "Moving one piece opens an attack by another.",
+    "why_it_works": "The newly opened line creates a second threat.",
+    "how_to_avoid": "Watch the lines hidden behind pieces.",
+    "how_to_exploit": "Move the blocking piece with purpose.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before moving a blocker, look for attacks it could uncover along a line.",
+    "level_notes": {
+      "beginner": "Moving one piece opens an attack by another.",
+      "advanced": "The newly opened line creates a second threat."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "discovered_check",
+    "term": "Discovered check",
+    "category": "tactic",
+    "plain_meaning": "A move uncovers a check by a different piece.",
+    "why_it_works": "The defender must answer the uncovered check.",
+    "how_to_avoid": "Notice hidden checking lines.",
+    "how_to_exploit": "Use the uncovered check to gain time.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for moves that uncover a check while creating a second threat.",
+    "level_notes": {
+      "beginner": "A move uncovers a check by a different piece.",
+      "advanced": "The defender must answer the uncovered check."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "double_check",
+    "term": "Double check",
+    "category": "tactic",
+    "plain_meaning": "Two pieces check the king together.",
+    "why_it_works": "Only a king move can answer both checks.",
+    "how_to_avoid": "Avoid positions where both lines can open.",
+    "how_to_exploit": "Look for a checking move that uncovers another check.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Against double check, look for a legal king move immediately.",
+    "level_notes": {
+      "beginner": "Two pieces check the king together.",
+      "advanced": "Only a king move can answer both checks."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "x_ray",
+    "term": "X-ray",
+    "category": "tactic",
+    "plain_meaning": "A sliding piece influences a target behind another piece.",
+    "why_it_works": "Removing the intervening piece opens the line.",
+    "how_to_avoid": "Check what lies behind each threatened piece.",
+    "how_to_exploit": "Arrange pressure along the shared line.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Trace each long-range attack through the first piece to the target behind it.",
+    "level_notes": {
+      "beginner": "A sliding piece influences a target behind another piece.",
+      "advanced": "Removing the intervening piece opens the line."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "hanging_piece",
+    "term": "Hanging piece",
+    "category": "tactic",
+    "plain_meaning": "A piece can be captured without adequate compensation.",
+    "why_it_works": "The capture leaves the owner with a material loss.",
+    "how_to_avoid": "Check whether the piece can be taken safely.",
+    "how_to_exploit": "Take exposed material when the capture is safe.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before you grab a pawn, check what is guarding it.",
+    "level_notes": {
+      "beginner": "A piece can be captured without adequate compensation.",
+      "advanced": "The capture leaves the owner with a material loss."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "bad_exchange",
+    "term": "Losing exchange",
+    "category": "tactic",
+    "plain_meaning": "A sequence of captures costs material.",
+    "why_it_works": "The return captures exceed what the first capture gains.",
+    "how_to_avoid": "Count the whole sequence of captures.",
+    "how_to_exploit": "Choose exchanges that leave you ahead.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Count the value of every capture and recapture before starting an exchange.",
+    "level_notes": {
+      "beginner": "A sequence of captures costs material.",
+      "advanced": "The return captures exceed what the first capture gains."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "missed_capture",
+    "term": "Missed capture",
+    "category": "tactic",
+    "plain_meaning": "A safe material-winning capture was available.",
+    "why_it_works": "The chance disappears after a different move.",
+    "how_to_avoid": "Look for safe captures before moving.",
+    "how_to_exploit": "Take the opportunity while it exists.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for undefended captures before choosing a quiet move.",
+    "level_notes": {
+      "beginner": "A safe material-winning capture was available.",
+      "advanced": "The chance disappears after a different move."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "removal_of_defender",
+    "term": "Removal of a defender",
+    "category": "tactic",
+    "plain_meaning": "A defender is captured before its target is taken.",
+    "why_it_works": "Without its guard the target becomes vulnerable.",
+    "how_to_avoid": "Give important targets more support.",
+    "how_to_exploit": "Remove the guard before taking the target.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before exchanging a defender, check which other target it protects.",
+    "level_notes": {
+      "beginner": "A defender is captured before its target is taken.",
+      "advanced": "Without its guard the target becomes vulnerable."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "overloading",
+    "term": "Overloading",
+    "category": "tactic",
+    "plain_meaning": "One piece has several defensive duties.",
+    "why_it_works": "Answering one threat leaves another target exposed.",
+    "how_to_avoid": "Share defensive duties between pieces.",
+    "how_to_exploit": "Force the busy defender to choose.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Avoid assigning two essential defensive jobs to a single piece.",
+    "level_notes": {
+      "beginner": "One piece has several defensive duties.",
+      "advanced": "Answering one threat leaves another target exposed."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "deflection_decoy",
+    "term": "Deflection or decoy",
+    "category": "tactic",
+    "plain_meaning": "A piece is drawn away from a useful square or onto an exposed one.",
+    "why_it_works": "Its new position permits a follow-up threat.",
+    "how_to_avoid": "Check where a forced response leads.",
+    "how_to_exploit": "Use a forcing move to change the defender's position.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for a forcing move that draws the defender away from its protected target.",
+    "level_notes": {
+      "beginner": "A piece is drawn away from a useful square or onto an exposed one.",
+      "advanced": "Its new position permits a follow-up threat."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "trapped_piece",
+    "term": "Trapped piece",
+    "category": "tactic",
+    "plain_meaning": "A threatened piece lacks safe retreats.",
+    "why_it_works": "Its escape squares are unavailable or losing.",
+    "how_to_avoid": "Keep an escape route for exposed pieces.",
+    "how_to_exploit": "Restrict retreats before attacking the piece.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check safe retreat squares before sending a piece deep into opposing territory.",
+    "level_notes": {
+      "beginner": "A threatened piece lacks safe retreats.",
+      "advanced": "Its escape squares are unavailable or losing."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "desperado",
+    "term": "Desperado",
+    "category": "tactic",
+    "plain_meaning": "A doomed piece takes something before being lost.",
+    "why_it_works": "It recovers material before the opponent captures it.",
+    "how_to_avoid": "Consider what a trapped piece can take first.",
+    "how_to_exploit": "Extract value from a piece with no safe retreat.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "If a piece cannot escape, check whether it can capture material before it is lost.",
+    "level_notes": {
+      "beginner": "A doomed piece takes something before being lost.",
+      "advanced": "It recovers material before the opponent captures it."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "sacrifice",
+    "term": "Sacrifice",
+    "category": "tactic",
+    "plain_meaning": "Material is given up for a concrete return.",
+    "why_it_works": "A forcing continuation supplies compensation.",
+    "how_to_avoid": "Calculate the response before accepting material.",
+    "how_to_exploit": "Check the whole continuation before offering a piece.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before offering material, verify the concrete return through the forced replies.",
+    "level_notes": {
+      "beginner": "Material is given up for a concrete return.",
+      "advanced": "A forcing continuation supplies compensation."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "promotion_threat",
+    "term": "Promotion threat",
+    "category": "tactic",
+    "plain_meaning": "A pawn threatens to reach the final rank.",
+    "why_it_works": "Promotion can create a much stronger piece.",
+    "how_to_avoid": "Stop the pawn before its last advance.",
+    "how_to_exploit": "Support the pawn's route to promotion.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Stop a dangerous passed pawn before it can promote.",
+    "level_notes": {
+      "beginner": "A pawn threatens to reach the final rank.",
+      "advanced": "Promotion can create a much stronger piece."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "zwischenzug",
+    "term": "Intermediate move",
+    "category": "tactic",
+    "plain_meaning": "A forcing move interrupts the expected sequence.",
+    "why_it_works": "The opponent must respond before the original exchange resumes.",
+    "how_to_avoid": "Look for checks and captures before recapturing.",
+    "how_to_exploit": "Search for a stronger move before the obvious reply.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before recapturing, look for an intermediate check or other forcing move.",
+    "level_notes": {
+      "beginner": "A forcing move interrupts the expected sequence.",
+      "advanced": "The opponent must respond before the original exchange resumes."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "perpetual_check",
+    "term": "Perpetual check",
+    "category": "tactic",
+    "plain_meaning": "Repeated checks can reproduce the same position.",
+    "why_it_works": "The checking side can keep the king responding.",
+    "how_to_avoid": "Seek a safe route away from repeated checks.",
+    "how_to_exploit": "Check whether repetition can secure a draw.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "When facing repeated checks, look for a safe king square outside the checking sequence.",
+    "level_notes": {
+      "beginner": "Repeated checks can reproduce the same position.",
+      "advanced": "The checking side can keep the king responding."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "back_rank_weakness",
+    "term": "Back-rank weakness",
+    "category": "tactic",
+    "plain_meaning": "A king has limited escape squares on its home rank.",
+    "why_it_works": "A heavy piece can threaten along the rank.",
+    "how_to_avoid": "Create a safe flight square when necessary.",
+    "how_to_exploit": "Look for access to the trapped king's rank.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Leave the king a safe escape square when the back rank is exposed.",
+    "level_notes": {
+      "beginner": "A king has limited escape squares on its home rank.",
+      "advanced": "A heavy piece can threaten along the rank."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "mate_against",
+    "term": "Checkmate allowed",
+    "category": "mate",
+    "plain_meaning": "The continuation ends with the opposing side mating.",
+    "why_it_works": "Every legal response to the final check is excluded.",
+    "how_to_avoid": "Check the opponent's strongest checks first.",
+    "how_to_exploit": "Use forcing checks to close the king's exits.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before committing to a move, check for an immediate mating reply.",
+    "level_notes": {
+      "beginner": "The continuation ends with the opposing side mating.",
+      "advanced": "Every legal response to the final check is excluded."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "mate_played",
+    "term": "Checkmate delivered",
+    "category": "mate",
+    "plain_meaning": "The played continuation reaches checkmate.",
+    "why_it_works": "The defending king has no legal answer.",
+    "how_to_avoid": "Keep king escape squares available.",
+    "how_to_exploit": "Cover escape squares before the final check.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before delivering the final check, verify that every escape, capture and block is covered.",
+    "level_notes": {
+      "beginner": "The played continuation reaches checkmate.",
+      "advanced": "The defending king has no legal answer."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "missed_mate",
+    "term": "Missed checkmate",
+    "category": "mate",
+    "plain_meaning": "A demonstrated mating continuation was available.",
+    "why_it_works": "The sequence ends with a check the king cannot escape.",
+    "how_to_avoid": "Examine forcing checks before choosing a move.",
+    "how_to_exploit": "Follow the mating sequence when it is available.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for forcing checks that leave the opposing king with no legal reply.",
+    "level_notes": {
+      "beginner": "A demonstrated mating continuation was available.",
+      "advanced": "The sequence ends with a check the king cannot escape."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "generic_mate",
+    "term": "Checkmate",
+    "category": "mate",
+    "plain_meaning": "A king is checked with no legal response.",
+    "why_it_works": "All flights, captures and blocks are unavailable.",
+    "how_to_avoid": "Count legal king escapes and possible blocks.",
+    "how_to_exploit": "Verify every answer to the final check.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Against a mating threat, check every king escape, capture and block.",
+    "level_notes": {
+      "beginner": "A king is checked with no legal response.",
+      "advanced": "All flights, captures and blocks are unavailable."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "scholars_mate",
+    "term": "Scholar’s mate",
+    "category": "mate",
+    "plain_meaning": "A queen checks on the vulnerable bishop-pawn square with bishop support.",
+    "why_it_works": "The supported queen attacks close to the uncastled king.",
+    "how_to_avoid": "Protect the vulnerable bishop-pawn square.",
+    "how_to_exploit": "Coordinate queen and bishop on that square.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Protect the vulnerable bishop-pawn square when the queen and bishop converge on it.",
+    "level_notes": {
+      "beginner": "A queen checks on the vulnerable bishop-pawn square with bishop support.",
+      "advanced": "The supported queen attacks close to the uncastled king."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "fools_mate",
+    "term": "Fool’s mate",
+    "category": "mate",
+    "plain_meaning": "Early pawn advances expose a diagonal to the king.",
+    "why_it_works": "A queen checks down the opened diagonal.",
+    "how_to_avoid": "Avoid opening the king's diagonal without protection.",
+    "how_to_exploit": "Use the open diagonal when the king has no reply.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Avoid opening the diagonal to your king with early pawn advances.",
+    "level_notes": {
+      "beginner": "Early pawn advances expose a diagonal to the king.",
+      "advanced": "A queen checks down the opened diagonal."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "legal_mate",
+    "term": "Légal’s mate",
+    "category": "mate",
+    "plain_meaning": "Two knights and a bishop cooperate against the king.",
+    "why_it_works": "A knight checks while the other minor pieces cover escapes.",
+    "how_to_avoid": "Check the mating threat before taking offered material.",
+    "how_to_exploit": "Calculate the minor-piece checks before offering material.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before taking an offered queen, check whether the remaining minor pieces have a mating sequence.",
+    "level_notes": {
+      "beginner": "Two knights and a bishop cooperate against the king.",
+      "advanced": "A knight checks while the other minor pieces cover escapes."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "anastasia_mate",
+    "term": "Anastasia’s mate",
+    "category": "mate",
+    "plain_meaning": "A rook checks an edge-bound king with a knight guarding inner escapes.",
+    "why_it_works": "A friendly blocker and the knight restrict the king.",
+    "how_to_avoid": "Keep a route away from the edge.",
+    "how_to_exploit": "Coordinate the knight and rook against the edge.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep an escape away from the edge when a knight cuts off the inner squares.",
+    "level_notes": {
+      "beginner": "A rook checks an edge-bound king with a knight guarding inner escapes.",
+      "advanced": "A friendly blocker and the knight restrict the king."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "arabian_mate",
+    "term": "Arabian mate",
+    "category": "mate",
+    "plain_meaning": "A knight supports a rook beside a cornered king.",
+    "why_it_works": "The knight protects the checker and covers the other exit.",
+    "how_to_avoid": "Avoid letting the king become confined to a corner.",
+    "how_to_exploit": "Bring the knight close enough to support the rook.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Watch the squares where a knight can support a rook against a cornered king.",
+    "level_notes": {
+      "beginner": "A knight supports a rook beside a cornered king.",
+      "advanced": "The knight protects the checker and covers the other exit."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "boden_mate",
+    "term": "Boden’s mate",
+    "category": "mate",
+    "plain_meaning": "Two bishops close intersecting diagonals near a king.",
+    "why_it_works": "The king's own pieces block the remaining exits.",
+    "how_to_avoid": "Keep the crossing diagonals guarded.",
+    "how_to_exploit": "Open the intersecting diagonals for the bishops.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep at least one king escape outside the crossing bishop diagonals.",
+    "level_notes": {
+      "beginner": "Two bishops close intersecting diagonals near a king.",
+      "advanced": "The king's own pieces block the remaining exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "damiano_mate",
+    "term": "Damiano’s mate",
+    "category": "mate",
+    "plain_meaning": "A queen checks close to the king with pawn support.",
+    "why_it_works": "The pawn protects the queen and nearby blockers restrict flight.",
+    "how_to_avoid": "Watch advanced enemy pawns near the king.",
+    "how_to_exploit": "Use a pawn to support the queen's entry.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Prevent an advanced pawn from supporting a queen beside your king.",
+    "level_notes": {
+      "beginner": "A queen checks close to the king with pawn support.",
+      "advanced": "The pawn protects the queen and nearby blockers restrict flight."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "dovetail_mate",
+    "term": "Dovetail mate",
+    "category": "mate",
+    "plain_meaning": "A protected queen checks diagonally beside a king.",
+    "why_it_works": "Two friendly blockers occupy the opposite orthogonal escapes.",
+    "how_to_avoid": "Keep the opposite exits open.",
+    "how_to_exploit": "Use the diagonal queen check with support.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep the opposite side squares clear when a queen approaches diagonally.",
+    "level_notes": {
+      "beginner": "A protected queen checks diagonally beside a king.",
+      "advanced": "Two friendly blockers occupy the opposite orthogonal escapes."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "epaulette_mate",
+    "term": "Epaulette mate",
+    "category": "mate",
+    "plain_meaning": "A queen checks a king boxed in by pieces on either side.",
+    "why_it_works": "The adjacent blockers take away side exits.",
+    "how_to_avoid": "Avoid boxing the king between friendly pieces.",
+    "how_to_exploit": "Use the queen along the open checking line.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Avoid trapping the king between friendly pieces on adjacent squares.",
+    "level_notes": {
+      "beginner": "A queen checks a king boxed in by pieces on either side.",
+      "advanced": "The adjacent blockers take away side exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "hook_mate",
+    "term": "Hook mate",
+    "category": "mate",
+    "plain_meaning": "A rook, knight and pawn cooperate around a king.",
+    "why_it_works": "The knight protects the rook and the pawn reinforces the net.",
+    "how_to_avoid": "Break the supporting chain before the check.",
+    "how_to_exploit": "Coordinate the three pieces around the king.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Break the knight and pawn support before a rook reaches the mating square.",
+    "level_notes": {
+      "beginner": "A rook, knight and pawn cooperate around a king.",
+      "advanced": "The knight protects the rook and the pawn reinforces the net."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "opera_mate",
+    "term": "Opera mate",
+    "category": "mate",
+    "plain_meaning": "A bishop supports a rook checking along the king's rank.",
+    "why_it_works": "Their intersecting lines and a blocker seal the exits.",
+    "how_to_avoid": "Watch the bishop's supporting diagonal.",
+    "how_to_exploit": "Bring the rook onto the bishop-supported square.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Watch for a bishop securing a rook's entry along the king's rank.",
+    "level_notes": {
+      "beginner": "A bishop supports a rook checking along the king's rank.",
+      "advanced": "Their intersecting lines and a blocker seal the exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "swallows_tail_mate",
+    "term": "Swallow’s tail mate",
+    "category": "mate",
+    "plain_meaning": "A queen checks from an adjacent orthogonal square.",
+    "why_it_works": "Two friendly blockers occupy the opposite diagonal exits.",
+    "how_to_avoid": "Keep the diagonal retreats clear.",
+    "how_to_exploit": "Use the queen's close check when it is supported.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep the two diagonal retreats free when an enemy queen approaches the king.",
+    "level_notes": {
+      "beginner": "A queen checks from an adjacent orthogonal square.",
+      "advanced": "Two friendly blockers occupy the opposite diagonal exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "blackburne_mate",
+    "term": "Blackburne’s mate",
+    "category": "mate",
+    "plain_meaning": "Two bishops and a knight surround the defending king.",
+    "why_it_works": "The bishops cover diagonal exits and the knight provides support.",
+    "how_to_avoid": "Avoid allowing the minor pieces to converge.",
+    "how_to_exploit": "Coordinate the bishops with a supporting knight.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Break up the converging bishop diagonals before a knight supports the final check.",
+    "level_notes": {
+      "beginner": "Two bishops and a knight surround the defending king.",
+      "advanced": "The bishops cover diagonal exits and the knight provides support."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "vukovic_mate",
+    "term": "Vukovic mate",
+    "category": "mate",
+    "plain_meaning": "A supported rook checks beside a king while a knight seals exits.",
+    "why_it_works": "The knight covers the side escapes beyond the rook.",
+    "how_to_avoid": "Disrupt the knight's control of the escape squares.",
+    "how_to_exploit": "Use the supported rook to give the final check.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Prevent the knight from sealing the side exits of a rook's mating net.",
+    "level_notes": {
+      "beginner": "A supported rook checks beside a king while a knight seals exits.",
+      "advanced": "The knight covers the side escapes beyond the rook."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "lolli_mate",
+    "term": "Lolli mate",
+    "category": "mate",
+    "plain_meaning": "A queen enters beside the king supported by an advanced pawn.",
+    "why_it_works": "The pawn guards the queen while the king's pieces limit flight.",
+    "how_to_avoid": "Challenge advanced pawns near the king.",
+    "how_to_exploit": "Use the advanced pawn as a foothold for the queen.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Challenge the advanced pawn before it supports a queen beside your king.",
+    "level_notes": {
+      "beginner": "A queen enters beside the king supported by an advanced pawn.",
+      "advanced": "The pawn guards the queen while the king's pieces limit flight."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "greco_mate",
+    "term": "Greco mate",
+    "category": "mate",
+    "plain_meaning": "A queen checks down an edge file with a bishop cutting off escape.",
+    "why_it_works": "The bishop and a friendly blocker seal the inside exits.",
+    "how_to_avoid": "Guard the edge file and the bishop's diagonal.",
+    "how_to_exploit": "Coordinate the queen's file with the bishop's diagonal.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Guard the edge file if a bishop controls the king's inner escape.",
+    "level_notes": {
+      "beginner": "A queen checks down an edge file with a bishop cutting off escape.",
+      "advanced": "The bishop and a friendly blocker seal the inside exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "pillsburys_mate",
+    "term": "Pillsbury’s mate",
+    "category": "mate",
+    "plain_meaning": "A rook checks along a file while a bishop covers a corner exit.",
+    "why_it_works": "The rook and bishop restrict the king together.",
+    "how_to_avoid": "Preserve an escape outside the bishop's diagonal.",
+    "how_to_exploit": "Use the rook's file and bishop's diagonal together.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep a king escape outside the bishop diagonal when a rook attacks the file.",
+    "level_notes": {
+      "beginner": "A rook checks along a file while a bishop covers a corner exit.",
+      "advanced": "The rook and bishop restrict the king together."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "morphys_mate",
+    "term": "Morphy’s mate",
+    "category": "mate",
+    "plain_meaning": "A bishop checks a cornered king with rook support on the adjacent file.",
+    "why_it_works": "The rook cuts off the adjacent file and a blocker closes the edge.",
+    "how_to_avoid": "Keep access to the adjacent file.",
+    "how_to_exploit": "Use the bishop once the rook seals the file.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep the adjacent file available when a bishop can check the king in the corner.",
+    "level_notes": {
+      "beginner": "A bishop checks a cornered king with rook support on the adjacent file.",
+      "advanced": "The rook cuts off the adjacent file and a blocker closes the edge."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "max_lange_mate",
+    "term": "Max Lange’s mate",
+    "category": "mate",
+    "plain_meaning": "A queen and bishop coordinate close to an edge-bound king.",
+    "why_it_works": "The bishop protects the queen and nearby blockers limit flight.",
+    "how_to_avoid": "Watch the bishop-supported queen entry.",
+    "how_to_exploit": "Use the queen on a bishop-protected square.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Prevent a queen from entering a square protected by a bishop near the king.",
+    "level_notes": {
+      "beginner": "A queen and bishop coordinate close to an edge-bound king.",
+      "advanced": "The bishop protects the queen and nearby blockers limit flight."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "kill_box_mate",
+    "term": "Kill box mate",
+    "category": "mate",
+    "plain_meaning": "A rook and queen form a compact net around the king.",
+    "why_it_works": "The queen guards the rook and cuts off the available exits.",
+    "how_to_avoid": "Keep the king away from the tightening net.",
+    "how_to_exploit": "Use the queen to support the nearby rook.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Avoid letting the queen and rook close a compact net around your king.",
+    "level_notes": {
+      "beginner": "A rook and queen form a compact net around the king.",
+      "advanced": "The queen guards the rook and cuts off the available exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "corner_mate",
+    "term": "Corner mate",
+    "category": "mate",
+    "plain_meaning": "A knight checks a cornered king while a rook covers the adjacent file.",
+    "why_it_works": "A blocker seals the last edge square.",
+    "how_to_avoid": "Avoid letting the adjacent file be controlled.",
+    "how_to_exploit": "Use the knight's check when the rook seals the file.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep access to the adjacent file before a knight check traps the king in the corner.",
+    "level_notes": {
+      "beginner": "A knight checks a cornered king while a rook covers the adjacent file.",
+      "advanced": "A blocker seals the last edge square."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "corridor_mate",
+    "term": "Corridor mate",
+    "category": "mate",
+    "plain_meaning": "A heavy piece checks along an enclosed lane.",
+    "why_it_works": "The king's own pieces block the lateral exits.",
+    "how_to_avoid": "Keep a route out of the lane.",
+    "how_to_exploit": "Use the open checking lane when exits are blocked.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep a lateral escape open when the king is confined to a narrow lane.",
+    "level_notes": {
+      "beginner": "A heavy piece checks along an enclosed lane.",
+      "advanced": "The king's own pieces block the lateral exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "ladder_mate",
+    "term": "Ladder mate",
+    "category": "mate",
+    "plain_meaning": "Two heavy pieces control neighbouring lines at the edge.",
+    "why_it_works": "One checks while the other seals the inward exits.",
+    "how_to_avoid": "Avoid being pushed to the edge.",
+    "how_to_exploit": "Alternate the heavy pieces to restrict the king.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Avoid allowing heavy pieces to control parallel lines that drive the king to the edge.",
+    "level_notes": {
+      "beginner": "Two heavy pieces control neighbouring lines at the edge.",
+      "advanced": "One checks while the other seals the inward exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "back_rank_mate",
+    "term": "Back-rank mate",
+    "category": "mate",
+    "plain_meaning": "A heavy piece checks along the king's home rank.",
+    "why_it_works": "The king's own pieces block all inward exits.",
+    "how_to_avoid": "Leave the king a safe flight square.",
+    "how_to_exploit": "Look for entry along the home rank.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Give the king a safe flight square before a rook can enter the back rank.",
+    "level_notes": {
+      "beginner": "A heavy piece checks along the king's home rank.",
+      "advanced": "The king's own pieces block all inward exits."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "smothered_mate",
+    "term": "Smothered mate",
+    "category": "mate",
+    "plain_meaning": "A knight checks a king surrounded by its own pieces.",
+    "why_it_works": "The king's neighbours are occupied by friendly pieces.",
+    "how_to_avoid": "Keep a vacant safe square near the king.",
+    "how_to_exploit": "Look for a knight check against a boxed-in king.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep a vacant safe square near the king when enemy knight checks are possible.",
+    "level_notes": {
+      "beginner": "A knight checks a king surrounded by its own pieces.",
+      "advanced": "The king's neighbours are occupied by friendly pieces."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "development",
+    "term": "Development",
+    "category": "static",
+    "plain_meaning": "Minor pieces leave their original squares.",
+    "why_it_works": "Active pieces can reach more useful squares.",
+    "how_to_avoid": "Avoid leaving too many pieces at home.",
+    "how_to_exploit": "Bring remaining pieces into play.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Bring unused minor pieces off their home squares before moving the same developed piece repeatedly.",
+    "level_notes": {
+      "beginner": "Minor pieces leave their original squares.",
+      "advanced": "Active pieces can reach more useful squares."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "center_control",
+    "term": "Central control",
+    "category": "static",
+    "plain_meaning": "Pieces or pawns influence the middle squares.",
+    "why_it_works": "Central influence can give pieces room to manoeuvre.",
+    "how_to_avoid": "Contest the central squares.",
+    "how_to_exploit": "Use pieces and pawns to influence the centre.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Choose moves that contest or occupy the central squares.",
+    "level_notes": {
+      "beginner": "Pieces or pawns influence the middle squares.",
+      "advanced": "Central influence can give pieces room to manoeuvre."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "king_safety",
+    "term": "King safety",
+    "category": "static",
+    "plain_meaning": "The king has shelter and fewer exposed squares.",
+    "why_it_works": "Friendly pawns can restrict access to the king.",
+    "how_to_avoid": "Watch open lines near the king.",
+    "how_to_exploit": "Protect the king while developing.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep the king away from open attacking lines and retain a useful pawn shelter.",
+    "level_notes": {
+      "beginner": "The king has shelter and fewer exposed squares.",
+      "advanced": "Friendly pawns can restrict access to the king."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "mobility",
+    "term": "Mobility",
+    "category": "static",
+    "plain_meaning": "Pieces have useful legal moves available.",
+    "why_it_works": "More choices can make coordination easier.",
+    "how_to_avoid": "Avoid unnecessary restrictions on your pieces.",
+    "how_to_exploit": "Open routes for restricted pieces.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Avoid placing friendly pieces where they restrict each other's legal moves.",
+    "level_notes": {
+      "beginner": "Pieces have useful legal moves available.",
+      "advanced": "More choices can make coordination easier."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "bishop_scope",
+    "term": "Bishop scope",
+    "category": "static",
+    "plain_meaning": "A bishop has accessible diagonal squares.",
+    "why_it_works": "Open diagonals can increase its influence.",
+    "how_to_avoid": "Avoid unnecessarily blocking a bishop.",
+    "how_to_exploit": "Open a useful diagonal when possible.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Open a useful diagonal before committing a bishop to a restricted square.",
+    "level_notes": {
+      "beginner": "A bishop has accessible diagonal squares.",
+      "advanced": "Open diagonals can increase its influence."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "knight_outposts",
+    "term": "Knight outpost",
+    "category": "static",
+    "plain_meaning": "A knight occupies a supported advanced square hard for pawns to challenge.",
+    "why_it_works": "The knight may remain active there for several moves.",
+    "how_to_avoid": "Prevent protected advanced squares.",
+    "how_to_exploit": "Look for supported squares beyond pawn challenge.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Challenge advanced pawn-supported knight squares before the knight settles there.",
+    "level_notes": {
+      "beginner": "A knight occupies a supported advanced square hard for pawns to challenge.",
+      "advanced": "The knight may remain active there for several moves."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "rook_activity",
+    "term": "Rook activity",
+    "category": "static",
+    "plain_meaning": "A rook has access to open files or the seventh rank.",
+    "why_it_works": "Open lines can increase the rook's reach.",
+    "how_to_avoid": "Contest open files.",
+    "how_to_exploit": "Place rooks on useful open lines.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for open files or a safe entry on the seventh rank for a rook.",
+    "level_notes": {
+      "beginner": "A rook has access to open files or the seventh rank.",
+      "advanced": "Open lines can increase the rook's reach."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "pawn_structure_health",
+    "term": "Pawn structure",
+    "category": "static",
+    "plain_meaning": "Pawns form a structure with fewer structural weaknesses.",
+    "why_it_works": "Connected pawns may be easier to protect.",
+    "how_to_avoid": "Consider the lasting effect of pawn captures.",
+    "how_to_exploit": "Keep pawns mutually supportive when practical.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check whether a capture leaves isolated, doubled or backward pawns.",
+    "level_notes": {
+      "beginner": "Pawns form a structure with fewer structural weaknesses.",
+      "advanced": "Connected pawns may be easier to protect."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "space",
+    "term": "Space",
+    "category": "static",
+    "plain_meaning": "Pieces and pawns influence the opposing half.",
+    "why_it_works": "Extra room can ease manoeuvring.",
+    "how_to_avoid": "Challenge restricting pawn advances.",
+    "how_to_exploit": "Use the room to improve your pieces.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Use pawn advances to gain room while keeping your pieces supported.",
+    "level_notes": {
+      "beginner": "Pieces and pawns influence the opposing half.",
+      "advanced": "Extra room can ease manoeuvring."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "piece_coordination",
+    "term": "Piece coordination",
+    "category": "static",
+    "plain_meaning": "Friendly pieces protect each other.",
+    "why_it_works": "Mutual protection can reduce vulnerability.",
+    "how_to_avoid": "Check loose pieces before moving.",
+    "how_to_exploit": "Arrange pieces to support each other.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check which loose pieces can be protected by improving another piece.",
+    "level_notes": {
+      "beginner": "Friendly pieces protect each other.",
+      "advanced": "Mutual protection can reduce vulnerability."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "bishop_pair",
+    "term": "Bishop pair",
+    "category": "static",
+    "plain_meaning": "The bishops cover both square colours.",
+    "why_it_works": "Together they may influence more diagonals.",
+    "how_to_avoid": "Limit the bishops' open lines.",
+    "how_to_exploit": "Open diagonals for both bishops.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Preserve useful diagonals for bishops on both square colours.",
+    "level_notes": {
+      "beginner": "The bishops cover both square colours.",
+      "advanced": "Together they may influence more diagonals."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "isolated_pawn",
+    "term": "Isolated pawn",
+    "category": "static",
+    "plain_meaning": "A pawn has no friendly pawn on either adjacent file.",
+    "why_it_works": "It may need piece protection.",
+    "how_to_avoid": "Consider whether a pawn capture isolates another pawn.",
+    "how_to_exploit": "Target an isolated pawn when it is vulnerable.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check whether a pawn capture leaves a pawn without neighbours on adjacent files.",
+    "level_notes": {
+      "beginner": "A pawn has no friendly pawn on either adjacent file.",
+      "advanced": "It may need piece protection."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "doubled_pawns",
+    "term": "Doubled pawns",
+    "category": "static",
+    "plain_meaning": "Two or more friendly pawns share a file.",
+    "why_it_works": "They may restrict one another's advance.",
+    "how_to_avoid": "Consider the structure left by a recapture.",
+    "how_to_exploit": "Pressure doubled pawns when they lack support.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before recapturing, check whether two pawns will end up on the same file.",
+    "level_notes": {
+      "beginner": "Two or more friendly pawns share a file.",
+      "advanced": "They may restrict one another's advance."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "passed_pawns",
+    "term": "Passed pawn",
+    "category": "static",
+    "plain_meaning": "No enemy pawn lies ahead on its own or an adjacent file.",
+    "why_it_works": "It may advance towards promotion without a pawn blocking it.",
+    "how_to_avoid": "Block or challenge the passed pawn.",
+    "how_to_exploit": "Support its advance.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Block a dangerous passed pawn or support your own before advancing it.",
+    "level_notes": {
+      "beginner": "No enemy pawn lies ahead on its own or an adjacent file.",
+      "advanced": "It may advance towards promotion without a pawn blocking it."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "king_in_centre",
+    "term": "King in the centre",
+    "category": "static",
+    "plain_meaning": "The king remains on a central file.",
+    "why_it_works": "Open central lines may expose it to checks.",
+    "how_to_avoid": "Consider castling while the position permits it.",
+    "how_to_exploit": "Open central lines when the opposing king is exposed.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Consider castling before opening the central files near your king.",
+    "level_notes": {
+      "beginner": "The king remains on a central file.",
+      "advanced": "Open central lines may expose it to checks."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "king_activity",
+    "term": "King activity",
+    "category": "static",
+    "plain_meaning": "The king approaches the middle in reduced material positions.",
+    "why_it_works": "It can influence more squares there.",
+    "how_to_avoid": "Keep opposing king entry squares guarded.",
+    "how_to_exploit": "Bring the king towards useful squares when safe.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "In reduced material positions, bring the king toward useful central squares when safe.",
+    "level_notes": {
+      "beginner": "The king approaches the middle in reduced material positions.",
+      "advanced": "It can influence more squares there."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "luft",
+    "term": "Luft",
+    "category": "static",
+    "plain_meaning": "A safe neighbouring escape square is available to the king.",
+    "why_it_works": "It may give the king a route away from rank checks.",
+    "how_to_avoid": "Check the king's escape squares.",
+    "how_to_exploit": "Create a safe escape square when needed.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Leave a safe flight square near the king when rank checks are possible.",
+    "level_notes": {
+      "beginner": "A safe neighbouring escape square is available to the king.",
+      "advanced": "It may give the king a route away from rank checks."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "blocked_c_pawn",
+    "term": "Blocked c-pawn",
+    "category": "static",
+    "plain_meaning": "A friendly knight occupies the square ahead of the c-pawn.",
+    "why_it_works": "The pawn cannot advance until the knight moves.",
+    "how_to_avoid": "Consider the pawn's role before developing the knight.",
+    "how_to_exploit": "Keep the c-pawn free when its advance matters.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before putting a knight on the c-file, check whether the c-pawn needs to advance.",
+    "level_notes": {
+      "beginner": "A friendly knight occupies the square ahead of the c-pawn.",
+      "advanced": "The pawn cannot advance until the knight moves."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "bad_bishop",
+    "term": "Bad bishop",
+    "category": "static",
+    "plain_meaning": "A bishop shares a colour complex with many friendly pawns.",
+    "why_it_works": "Those pawns can limit useful diagonals.",
+    "how_to_avoid": "Consider pawn placement when choosing bishop routes.",
+    "how_to_exploit": "Find a diagonal outside the pawn chain.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for a diagonal outside the colour complex blocked by your pawn chain.",
+    "level_notes": {
+      "beginner": "A bishop shares a colour complex with many friendly pawns.",
+      "advanced": "Those pawns can limit useful diagonals."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "open_file",
+    "term": "Open file",
+    "category": "static",
+    "plain_meaning": "A file contains no pawns.",
+    "why_it_works": "A rook may use the clear line to increase activity.",
+    "how_to_avoid": "Contest useful open files.",
+    "how_to_exploit": "Place a rook on a useful open file.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Place rooks on useful open files and contest opposing entry squares.",
+    "level_notes": {
+      "beginner": "A file contains no pawns.",
+      "advanced": "A rook may use the clear line to increase activity."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "develops_piece",
+    "term": "Development",
+    "category": "static",
+    "plain_meaning": "A minor piece moves off its home rank.",
+    "why_it_works": "Development usually gives pieces more useful squares.",
+    "how_to_avoid": "Avoid leaving minor pieces idle.",
+    "how_to_exploit": "Develop a minor piece toward an active square.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Bring undeveloped pieces into play before moving the same piece repeatedly.",
+    "level_notes": {
+      "beginner": "A minor piece moves off its home rank.",
+      "advanced": "Development usually gives pieces more useful squares."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "castles",
+    "term": "Castling",
+    "category": "static",
+    "plain_meaning": "The king and rook move together in a legal castle.",
+    "why_it_works": "Castling usually improves king shelter.",
+    "how_to_avoid": "Keep the route to castling clear.",
+    "how_to_exploit": "Castle when the destination is safe.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check king shelter before opening central lines, and castle when safe.",
+    "level_notes": {
+      "beginner": "The king and rook move together in a legal castle.",
+      "advanced": "Castling usually shelters the king and brings a rook closer to the centre."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "attacks_piece_or_pawn",
+    "term": "Material pressure",
+    "category": "static",
+    "plain_meaning": "A move creates a profitable capture against an enemy piece or pawn.",
+    "why_it_works": "The target may need to move or gain protection.",
+    "how_to_avoid": "Check the opponent’s new captures.",
+    "how_to_exploit": "Develop while creating a profitable capture.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for moves that develop with a genuine threat.",
+    "level_notes": {
+      "beginner": "A move creates a profitable capture against an enemy piece or pawn.",
+      "advanced": "The target may need to move or gain protection."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "opens_line_for_bishop_or_rook",
+    "term": "Open line",
+    "category": "static",
+    "plain_meaning": "Moving a blocker frees squares along a friendly sliding piece’s line.",
+    "why_it_works": "The piece usually gains room to work.",
+    "how_to_avoid": "Avoid trapping long-range pieces behind friendly material.",
+    "how_to_exploit": "Move a blocker to release a bishop or rook.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for pawn or piece moves that open useful lines.",
+    "level_notes": {
+      "beginner": "Moving a blocker frees squares along a friendly sliding piece’s line.",
+      "advanced": "The piece usually gains room to work."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "takes_center_square",
+    "term": "Central occupation",
+    "category": "static",
+    "plain_meaning": "A piece occupies one of the four central squares.",
+    "why_it_works": "Central occupation usually gives influence over both sides of the board.",
+    "how_to_avoid": "Contest central squares.",
+    "how_to_exploit": "Occupy useful central squares with support.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Choose central squares that your pieces can hold safely.",
+    "level_notes": {
+      "beginner": "A piece occupies one of the four central squares.",
+      "advanced": "Central occupation usually gives influence over both sides of the board."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "defends_loose_piece",
+    "term": "Improved protection",
+    "category": "static",
+    "plain_meaning": "A previously undefended piece gains a defender.",
+    "why_it_works": "Mutual protection usually makes pieces harder to win.",
+    "how_to_avoid": "Check which pieces lack protection.",
+    "how_to_exploit": "Improve a piece while protecting another.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep loose pieces connected to friendly defenders.",
+    "level_notes": {
+      "beginner": "A previously undefended piece gains a defender.",
+      "advanced": "Mutual protection usually makes pieces harder to win."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "creates_passed_pawn",
+    "term": "Passed pawn",
+    "category": "static",
+    "plain_meaning": "A pawn gains a clear path with no opposing pawn ahead on its file or an adjacent file.",
+    "why_it_works": "It can become a promotion threat.",
+    "how_to_avoid": "Check which pawn exchanges create passers.",
+    "how_to_exploit": "Support the new passed pawn.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Support passed pawns before advancing them.",
+    "level_notes": {
+      "beginner": "A pawn gains a clear path with no opposing pawn ahead on its file or an adjacent file.",
+      "advanced": "It can become a promotion threat."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "creates_doubled_or_isolated_pawn",
+    "term": "Pawn weakness",
+    "category": "static",
+    "plain_meaning": "A move creates doubled or isolated pawns.",
+    "why_it_works": "Such pawns may need extra protection or restrict each other.",
+    "how_to_avoid": "Consider the resulting pawn structure before capturing.",
+    "how_to_exploit": "Attack the weakened pawns when they are exposed.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check the pawn structure before choosing a recapture.",
+    "level_notes": {
+      "beginner": "A move creates doubled or isolated pawns.",
+      "advanced": "Such pawns may need extra protection or restrict each other."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "loses_castling_rights",
+    "term": "Castling rights lost",
+    "category": "static",
+    "plain_meaning": "A move gives up an available castling right.",
+    "why_it_works": "The king may need another route to safety.",
+    "how_to_avoid": "Keep castling rights until the king has a safe plan.",
+    "how_to_exploit": "Open lines against a king that stays exposed.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Retain castling rights until the king has a safe plan.",
+    "level_notes": {
+      "beginner": "A move gives up an available castling right.",
+      "advanced": "The king may need another route to safety."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "blocks_own_piece",
+    "term": "Restricted piece",
+    "category": "static",
+    "plain_meaning": "A move obstructs a friendly piece or pawn advance.",
+    "why_it_works": "The blocked piece may need another route to become active.",
+    "how_to_avoid": "Check the squares behind your destination.",
+    "how_to_exploit": "Restrict opposing pieces by limiting their routes.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Before developing, check whether the destination blocks a friendly piece.",
+    "level_notes": {
+      "beginner": "A move obstructs a friendly piece or pawn advance.",
+      "advanced": "The blocked piece may need another route to become active."
+    },
+    "review_status": "draft_needs_human_review"
+  }
+]

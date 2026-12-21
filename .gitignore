@@ -69,3 +69,7 @@ backend/scripts/
 .playwright-mcp/
 frontend/AGENTS.md
 frontend/CLAUDE.md
+
+# Local puzzle dataset and validation reports
+/data/
+/reports/

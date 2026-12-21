@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import {
   explainEvidenceMove,
+  withMoveExplanation,
   type MoveAnalysis,
 } from "@/lib/api";
 import type { AnalysisEvidence, MoveEvidence, PositionEvalEvidence, MoveExplanationItem } from "@/lib/types/evidence";
@@ -97,7 +98,7 @@ export function useMoveExplanation({
   useEffect(() => {
     const restored: Record<number, MoveAnalysis> = {};
     moves.forEach((move, index) => {
-      if (move.explanation && move.explanation_source === "llm") {
+      if (move.explanation && (move.explanation_source === "llm" || move.story_type || move.explanationState === "completed")) {
         restored[index] = move;
         setStates((current) => ({ ...current, [index]: "completed" }));
       }
@@ -110,7 +111,7 @@ export function useMoveExplanation({
       const explained = explainedMoves[index];
       if (!explained || explained.move_uci !== move.move_uci || explained.classification !== move.classification ||
           explained.eval_before !== move.eval_before || explained.eval_after !== move.eval_after) return move;
-      return { ...move, explanation: explained.explanation, lesson: explained.lesson, explanation_source: explained.explanation_source };
+      return withMoveExplanation(move, explained);
     }),
     [moves, explainedMoves]
   );
@@ -122,7 +123,7 @@ export function useMoveExplanation({
       return false;
     }
     if (inFlight.current.has(index)) return true;
-    if (mergedMoves[index]?.explanation_source === "llm") return true;
+    if (mergedMoves[index]?.explanation_source === "llm" || mergedMoves[index]?.story_type) return true;
     if (!moves[index]?.classification || moves[index].classificationStatus === "pending") return false;
 
     const moveEvidence = evidenceForMove(pgn, moves, evidence, index);
@@ -153,10 +154,8 @@ export function useMoveExplanation({
 
       const base = moves[index];
       const updated: MoveAnalysis = {
-        ...base,
-        explanation: result.explanation,
-        lesson: result.lesson || base.lesson,
-        explanation_source: result.explanation_source,
+        ...withMoveExplanation(base, result),
+        explanationState: "completed",
         reasoning_chain: result.reasoning_chain?.length ? result.reasoning_chain : base.reasoning_chain,
       };
       setExplainedMoves((current) => ({ ...current, [index]: updated }));

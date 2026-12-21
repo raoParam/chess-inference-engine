@@ -10,7 +10,8 @@ interface SquareHighlightsOptions {
   lastMove?: { from: string; to: string };
   lastMoveColor?: string;
   selectedSquare: Square | null;
-  legalMoves: Move[];
+  legalMoves: Pick<Move, "to" | "captured">[];
+  queuedPremove?: { from: Square; to: Square } | null;
 }
 
 export function useSquareHighlights({
@@ -20,6 +21,7 @@ export function useSquareHighlights({
   lastMoveColor,
   selectedSquare,
   legalMoves,
+  queuedPremove,
 }: SquareHighlightsOptions): Record<string, React.CSSProperties> {
   // 1. Stable Base Layer: Last Move & Checked King (recomputed only when position or lastMove changes)
   const baseStyles = useMemo<Record<string, React.CSSProperties>>(() => {
@@ -51,8 +53,14 @@ export function useSquareHighlights({
       }
     } catch {}
 
+    if (queuedPremove) {
+      for (const square of [queuedPremove.from, queuedPremove.to]) {
+        styles[square] = { ...styles[square], backgroundColor: "rgba(220, 55, 55, 0.55)" };
+      }
+    }
+
     return styles;
-  }, [chess, position, lastMove?.from, lastMove?.to, lastMoveColor]);
+  }, [chess, position, lastMove?.from, lastMove?.to, lastMoveColor, queuedPremove]);
 
   // 2. Interactive Layer: Selected Square & Legal Moves (only applied when a square is actively clicked/selected)
   return useMemo(() => {

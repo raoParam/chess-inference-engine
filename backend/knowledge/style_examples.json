@@ -1,0 +1,506 @@
+[
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "BLUNDER",
+      "motif_id": "hanging_piece"
+    },
+    "explanation": {
+      "headline": "The queen is exposed.",
+      "because": "After Qxe5+ Nxe5, the knight takes the queen.",
+      "line": "Qxe5+ Nxe5",
+      "lesson": "Check what can capture the piece you just moved."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "MISS",
+      "motif_id": "missed_capture"
+    },
+    "explanation": {
+      "headline": "A free capture was available.",
+      "because": "Nxh4 wins the queen on h4.",
+      "line": "Nxh4",
+      "lesson": "Check safe captures before developing."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "BEST",
+      "motif_id": "fork"
+    },
+    "explanation": {
+      "headline": "The knight wins material.",
+      "because": "Nc7+ forks the king and queen.",
+      "line": "Nc7+ Kd7 Nxa6",
+      "lesson": "Look for checks that threaten another target."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "GREAT",
+      "motif_id": "mate_played"
+    },
+    "explanation": {
+      "headline": "The king is caught.",
+      "because": "Ra8# leaves no legal reply.",
+      "line": "Ra8#",
+      "lesson": "Count the king's exits before giving check."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "BRILLIANT",
+      "motif_id": "sacrifice"
+    },
+    "explanation": {
+      "headline": "The offer creates a decisive threat.",
+      "because": "The demonstrated mating sequence justifies the offered queen.",
+      "line": "Qh7+ Kxh7 Rh8#",
+      "lesson": "Calculate all forced replies before offering material."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "MISTAKE",
+      "motif_id": "bad_exchange"
+    },
+    "explanation": {
+      "headline": "The exchange costs material.",
+      "because": "The knight recaptures the queen on e5.",
+      "line": "Qxe5 Nxe5",
+      "lesson": "Count what both sides take."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "INACCURACY",
+      "motif_id": "pin"
+    },
+    "explanation": {
+      "headline": "The knight is restricted.",
+      "because": "Bb5 pins the knight against the king.",
+      "line": "Bb5",
+      "lesson": "Check the piece behind an attacked target."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "BLUNDER",
+      "motif_id": "scholars_mate"
+    },
+    "explanation": {
+      "headline": "The king is mated on f7.",
+      "because": "The bishop supports Qxf7#.",
+      "line": "Qxf7#",
+      "lesson": "Watch the vulnerable bishop-pawn square."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "BEST",
+      "motif_id": "smothered_mate"
+    },
+    "explanation": {
+      "headline": "A knight seals the game.",
+      "because": "Nf7# checks a king surrounded by friendly pieces.",
+      "line": "Nf7#",
+      "lesson": "Look for knight checks against boxed-in kings."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "GREAT",
+      "motif_id": "removal_of_defender"
+    },
+    "explanation": {
+      "headline": "The guard is gone.",
+      "because": "Taking the defender makes the next capture possible.",
+      "line": "Bxf6",
+      "lesson": "Look at what a defender protects before exchanging it."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "BEST",
+      "motif_id": "back_rank_mate"
+    },
+    "explanation": {
+      "headline": "The back rank is sealed.",
+      "because": "The rook checks across the rank while the pawns block the king.",
+      "line": "Ra8#",
+      "lesson": "Check whether the king has a flight square."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "MISTAKE",
+      "motif_id": "trapped_piece"
+    },
+    "explanation": {
+      "headline": "The rook has no safe retreat.",
+      "because": "The line shows the rook being captured.",
+      "line": "Bxa8",
+      "lesson": "Keep a retreat square for exposed pieces."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "MISS",
+      "motif_id": "missed_mate"
+    },
+    "explanation": {
+      "headline": "A mating chance was available.",
+      "because": "The demonstrated checkmate ends immediately.",
+      "line": "Qh7#",
+      "lesson": "Examine forcing checks before moving."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "TACTICAL",
+      "classification": "GOOD",
+      "motif_id": "promotion_threat"
+    },
+    "explanation": {
+      "headline": "The pawn is dangerous.",
+      "because": "The line reaches promotion.",
+      "line": "e8=Q+",
+      "lesson": "Check whether the pawn can be stopped."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "INACCURACY",
+      "motif_id": "blocked_c_pawn"
+    },
+    "explanation": {
+      "headline": "The c-pawn may become restricted.",
+      "because": "Nc3 occupies its advance square.",
+      "line": "Nc3",
+      "lesson": "Consider which pawn advances your development allows."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "MISTAKE",
+      "motif_id": "king_in_centre"
+    },
+    "explanation": {
+      "headline": "The king may remain exposed.",
+      "because": "Castling would move the king away from the centre.",
+      "line": "O-O",
+      "lesson": "Consider king shelter before opening central lines."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "BEST",
+      "motif_id": "development"
+    },
+    "explanation": {
+      "headline": "The pieces may gain activity.",
+      "because": "Nf3 brings a knight into play.",
+      "line": "Nf3",
+      "lesson": "Develop pieces toward useful squares."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "EXCELLENT",
+      "motif_id": "center_control"
+    },
+    "explanation": {
+      "headline": "The centre may become easier to control.",
+      "because": "d4 puts a pawn on a central square.",
+      "line": "d4",
+      "lesson": "Look for central influence while developing."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "GOOD",
+      "motif_id": "bishop_scope"
+    },
+    "explanation": {
+      "headline": "The bishop may become more active.",
+      "because": "The move opens a diagonal for the bishop.",
+      "line": "e4",
+      "lesson": "Notice which pawn moves free your pieces."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "GREAT",
+      "motif_id": "rook_activity"
+    },
+    "explanation": {
+      "headline": "The rook may gain influence.",
+      "because": "The rook enters an open file.",
+      "line": "Rd1",
+      "lesson": "Look for open files when improving rooks."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "INACCURACY",
+      "motif_id": "doubled_pawns"
+    },
+    "explanation": {
+      "headline": "The pawn structure may become awkward.",
+      "because": "The recapture leaves two pawns sharing a file.",
+      "line": "bxc3",
+      "lesson": "Consider the pawn structure after exchanges."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "MISTAKE",
+      "motif_id": "isolated_pawn"
+    },
+    "explanation": {
+      "headline": "The pawn may need extra support.",
+      "because": "The resulting pawn has no neighbours on adjacent files.",
+      "line": "dxc5",
+      "lesson": "Check whether a capture leaves an isolated pawn."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "BEST",
+      "motif_id": "knight_outposts"
+    },
+    "explanation": {
+      "headline": "The knight may find a stable home.",
+      "because": "Nd5 occupies a supported advanced square.",
+      "line": "Nd5",
+      "lesson": "Seek squares that enemy pawns cannot challenge."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "GOOD",
+      "motif_id": "bishop_pair"
+    },
+    "explanation": {
+      "headline": "The bishops may work well together.",
+      "because": "The line retains bishops on both square colours.",
+      "line": "Be2",
+      "lesson": "Keep useful diagonals open for the bishops."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "EXCELLENT",
+      "motif_id": "luft"
+    },
+    "explanation": {
+      "headline": "The king may gain breathing room.",
+      "because": "h3 creates a neighbouring flight square.",
+      "line": "h3",
+      "lesson": "Look for safe escape squares."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "BEST",
+      "motif_id": "space"
+    },
+    "explanation": {
+      "headline": "The position may offer more room.",
+      "because": "d5 increases influence in the opposing half.",
+      "line": "d5",
+      "lesson": "Use space to improve the placement of pieces."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "STATIC",
+      "classification": "GOOD",
+      "motif_id": "piece_coordination"
+    },
+    "explanation": {
+      "headline": "The pieces may support each other better.",
+      "because": "The move adds protection to a friendly piece.",
+      "line": "Re1",
+      "lesson": "Look for moves that improve mutual support."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "UNEXPLAINED",
+      "classification": "BLUNDER",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "There is a serious problem.",
+      "because": "A deeper line may explain the change in the position.",
+      "line": "Bd3",
+      "lesson": "Compare the strongest replies before choosing a move."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "UNEXPLAINED",
+      "classification": "MISTAKE",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "This move needs a closer look.",
+      "because": "A deeper line may reveal the reason.",
+      "line": "Qd2",
+      "lesson": "Consider other candidate moves."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "UNEXPLAINED",
+      "classification": "MISS",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "A stronger chance may have slipped away.",
+      "because": "A deeper line may clarify the opportunity.",
+      "line": "Nc3",
+      "lesson": "Check forcing possibilities before quiet moves."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "UNEXPLAINED",
+      "classification": "INACCURACY",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "The reason remains uncertain.",
+      "because": "A deeper line may clarify the difference.",
+      "line": "a3",
+      "lesson": "Compare the alternatives carefully."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "NONE",
+      "classification": "BEST",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "This is a good choice.",
+      "because": "The supplied continuation shows no decisive tactical difference.",
+      "line": "Nf3",
+      "lesson": "Keep checking your opponent's replies."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "NONE",
+      "classification": "BOOK",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "The game continues.",
+      "because": "The move fits the supplied opening continuation.",
+      "line": "e4",
+      "lesson": "Develop with a clear purpose."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "NONE",
+      "classification": "EXCELLENT",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "A sound choice.",
+      "because": "There is no clear tactical issue in the shown line.",
+      "line": "Nc6",
+      "lesson": "Continue looking for useful squares."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "NONE",
+      "classification": "GOOD",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "The position remains playable.",
+      "because": "The shown continuation offers no clear tactical lesson.",
+      "line": "a6",
+      "lesson": "Consider your next piece improvement."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "story": {
+      "type": "NONE",
+      "classification": "INACCURACY",
+      "motif_id": null
+    },
+    "explanation": {
+      "headline": "A small difference remains.",
+      "because": "The shown continuation gives no clear reason to single out.",
+      "line": "h3",
+      "lesson": "Inspect the destination square before your next quiet move."
+    },
+    "review_status": "draft_needs_human_review"
+  }
+]

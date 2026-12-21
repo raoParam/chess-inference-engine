@@ -14,7 +14,7 @@ import { favouritePgnId } from "@/lib/favouriteGames";
 import SettingsSheet from "@/components/SettingsSheet";
 import NavigationShell from "@/components/NavigationShell";
 import { useLiveAnalysis, type PositionAnalysisSnapshot } from "@/lib/useLiveAnalysis";
-import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove } from "@/lib/api";
+import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, withMoveExplanation } from "@/lib/api";
 import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
 import { useEngineSettings } from "@/lib/hooks/useEngineSettings";
 import { useOpeningName } from "@/lib/hooks/useOpeningName";
@@ -523,7 +523,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       position_delta: {} as any,
       concepts_matched: [],
       reasoning_chain: [],
-      explanation: "Make a move on the board to see classification and AI coach analysis.",
+      explanation: "Make a move on the board to review it with the coach.",
       lesson: "Control the center, develop knights and bishops, and ensure king safety.",
       explanation_source: "template",
     };
@@ -550,9 +550,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
           if (idx >= 0) {
             next[idx] = {
               ...next[idx],
-              explanation: res.explanation,
-              lesson: res.lesson || next[idx].lesson,
-              explanation_source: "llm",
+              ...withMoveExplanation(next[idx], res),
               explanationState: "completed",
             };
           }
