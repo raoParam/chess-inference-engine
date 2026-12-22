@@ -7,7 +7,7 @@ const VALID_MOVETIMES = [1000, 3000, 5000, 10000];
 export type EvalPlacement = "auto" | "top" | "side";
 export type LoaderAnimation = "flipping" | "simple";
 
-export function useEngineSettings(initialLlm = true) {
+export function useEngineSettings(initialLlm = true, forceInitialAnalysis = false) {
   const [multipv, setMultipvState] = useState<number>(3);
   const [movetimeMs, setMovetimeMsState] = useState<number>(3000);
   const [analysisOn, setAnalysisOnState] = useState<boolean>(true);
@@ -30,7 +30,7 @@ export function useEngineSettings(initialLlm = true) {
         if (parsed.evalPlacement === "top" || parsed.evalPlacement === "side") {
           setEvalPlacementState(parsed.evalPlacement);
         }
-        if (typeof parsed.analysisOn === "boolean") {
+        if (!forceInitialAnalysis && typeof parsed.analysisOn === "boolean") {
           setAnalysisOnState(parsed.analysisOn);
         }
         if (parsed.loaderAnimation === "flipping" || parsed.loaderAnimation === "simple") {
@@ -38,7 +38,7 @@ export function useEngineSettings(initialLlm = true) {
         }
       }
     } catch {}
-  }, []);
+  }, [forceInitialAnalysis]);
 
   const setMultipv = useCallback((n: number) => {
     setMultipvState(n);

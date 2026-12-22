@@ -3,6 +3,7 @@
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { getChessComGame, type ChessComGame } from "@/lib/api";
 import type { BotGameRecord } from "@/lib/bots/botStorage";
+import { getFallbackAvatarUrl } from "@/lib/avatars";
 
 export type GameSource = "chesscom" | "bot";
 
@@ -133,12 +134,12 @@ export function mergeUnifiedGames(
 
 export async function openUnifiedGame(
   game: UnifiedGame,
-  router: AppRouterInstance,
-  playerAvatar?: string | null
+  router: AppRouterInstance
 ): Promise<void> {
   if (game.source === "bot" && game.rawBot) {
     const record = game.rawBot;
     const whiteIsPlayer = record.playerColor === "white";
+    const playerAvatar = getFallbackAvatarUrl(record.playerUsername || record.playerName);
     sessionStorage.setItem(
       "analysis_meta",
       JSON.stringify({

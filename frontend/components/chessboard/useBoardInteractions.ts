@@ -46,7 +46,7 @@ interface BoardInteractionsProps {
   mode: BoardInteractionMode;
   premoveColor?: "white" | "black";
   premoveResetKey?: string | number;
-  onPieceDrop?: (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n") => boolean;
+  onPieceDrop?: (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n", isPremove?: boolean) => boolean;
 }
 
 export function useBoardInteractions({
@@ -61,14 +61,16 @@ export function useBoardInteractions({
   const [showPromotionDialog, setShowPromotionDialog] = useState<boolean>(false);
   const [promotionToSquare, setPromotionToSquare] = useState<Square | null>(null);
   const [promotionFromSquare, setPromotionFromSquare] = useState<Square | null>(null);
-  const [queuedPremove, setQueuedPremove] = useState<Premove | null>(null);
-  const pendingRef = useRef<Premove | null>(null);
+  const [queuedPremoves, setQueuedPremoves] = useState<Premove[]>([]);
+  const pendingRef = useRef<Premove[]>([]);
+  const dropRef = useRef(onPieceDrop);
+  dropRef.current = onPieceDrop;
   const controlledColor = premoveColor ? (premoveColor === "white" ? "w" : "b") : chess.turn();
   const waiting = Boolean(premoveColor && controlledColor !== chess.turn());
 
   const cancelPremove = useCallback(() => {
-    pendingRef.current = null;
-    setQueuedPremove(null);
+    pendingRef.current = [];
+    setQueuedPremoves([]);
   }, []);
 
   useEffect(() => {
@@ -79,40 +81,75 @@ export function useBoardInteractions({
     setPromotionFromSquare(null);
   }, [premoveColor, premoveResetKey, mode, cancelPremove]);
 
+  // Preview queued moves so subsequent premoves can use the same piece.
+  const inputChess = useMemo(() => {
+    if (!waiting || !queuedPremoves.length) return chess;
+    const preview = new Chess(chess.fen());
+    for (const move of queuedPremoves) {
+      const piece = preview.get(move.from);
+      if (!piece || piece.color !== controlledColor) break;
+      if (piece.type === "k" && Math.abs(move.from.charCodeAt(0) - move.to.charCodeAt(0)) === 2) {
+        const kingSide = move.to[0] === "g";
+        const rookFrom = `${kingSide ? "h" : "a"}${move.from[1]}` as Square;
+        const rookTo = `${kingSide ? "f" : "d"}${move.from[1]}` as Square;
+        const rook = preview.remove(rookFrom);
+        if (rook) preview.put(rook, rookTo);
+      }
+      preview.remove(move.from);
+      preview.remove(move.to);
+      preview.put({ color: piece.color, type: move.promotion ?? piece.type }, move.to);
+    }
+    return preview;
+  }, [chess, waiting, queuedPremoves, controlledColor]);
+
+  const displayPosition = useMemo(() => {
+    if (inputChess === chess) return position;
+    return Object.fromEntries(inputChess.board().flat().flatMap(piece => piece ? [[piece.square, `${piece.color}${piece.type.toUpperCase()}`]] : []));
+  }, [inputChess, chess, position]);
+
   useEffect(() => {
-    const pending = pendingRef.current;
-    if (!pending) return;
+    if (!pendingRef.current.length) return;
     if (!premoveColor || mode !== "interactive" || chess.isGameOver()) {
       cancelPremove();
       return;
     }
     if (waiting) return;
-    cancelPremove();
-    const legal = chess.moves({ square: pending.from, verbose: true }).some(
-      (move) => move.to === pending.to && move.promotion === pending.promotion
-    );
-    if (legal) onPieceDrop?.(pending.from, pending.to, pending.promotion);
-  }, [chess, waiting, premoveColor, mode, onPieceDrop, cancelPremove]);
+    const timer = window.setTimeout(() => {
+      const pending = pendingRef.current[0];
+      if (!pending) return;
+      const legal = chess.moves({ square: pending.from, verbose: true }).some(
+        move => move.to === pending.to && move.promotion === pending.promotion
+      );
+      if (!legal || !dropRef.current?.(pending.from, pending.to, pending.promotion, true)) {
+        cancelPremove();
+        return;
+      }
+      pendingRef.current = pendingRef.current.slice(1);
+      setQueuedPremoves(pendingRef.current);
+    }, 10);
+    return () => window.clearTimeout(timer);
+  }, [chess, waiting, premoveColor, mode, cancelPremove]);
 
   useEffect(() => {
-    if (!queuedPremove) return;
+    if (!queuedPremoves.length) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") cancelPremove();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [queuedPremove, cancelPremove]);
+  }, [queuedPremoves.length, cancelPremove]);
 
   const submitMove = useCallback((from: Square, to: Square, promotion?: Promotion) => {
     if (mode === "review") return false;
     if (waiting) {
-      const pending = { from, to, promotion };
-      pendingRef.current = pending;
-      setQueuedPremove(pending);
-      return false; // Keep the displayed FEN unchanged until the move executes.
+      if (pendingRef.current.length >= 5) return false;
+      pendingRef.current = [...pendingRef.current, { from, to, promotion }];
+      setQueuedPremoves(pendingRef.current);
+      return true;
     }
+    cancelPremove();
     return onPieceDrop?.(from, to, promotion) ?? false;
-  }, [mode, waiting, onPieceDrop]);
+  }, [mode, waiting, onPieceDrop, cancelPremove]);
 
   // Position-scoped LRU cache for legal moves to avoid recalculation
   const legalMovesCacheRef = useRef<Map<string, Move[]>>(new Map());
@@ -128,7 +165,7 @@ export function useBoardInteractions({
   // Fast memoized legal moves retrieval per (position, square)
   const getLegalMovesForSquare = useCallback(
     (sq: Square): MoveTarget[] => {
-      if (waiting) return chess.get(sq)?.color === controlledColor ? premoveTargets(chess, sq) : [];
+      if (waiting) return inputChess.get(sq)?.color === controlledColor ? premoveTargets(inputChess, sq) : [];
       const cache = legalMovesCacheRef.current;
       const cacheKey = `${position}:${sq}`;
       const cached = cache.get(cacheKey);
@@ -149,7 +186,7 @@ export function useBoardInteractions({
         return [];
       }
     },
-    [chess, position, waiting, controlledColor]
+    [chess, inputChess, position, waiting, controlledColor]
   );
 
   // Legal moves for currently selected square (instant O(1) cache lookup)
@@ -226,7 +263,7 @@ export function useBoardInteractions({
       setSelectedSquare(null);
 
       try {
-        const pieceOnSource = chess.get(sourceSquare as Square);
+        const pieceOnSource = inputChess.get(sourceSquare as Square);
         if (!pieceOnSource || pieceOnSource.color !== controlledColor) {
           return false;
         }
@@ -264,22 +301,18 @@ export function useBoardInteractions({
         return false;
       }
     },
-    [chess, getLegalMovesForSquare, mode, onPieceDrop, controlledColor, submitMove]
+    [inputChess, getLegalMovesForSquare, mode, onPieceDrop, controlledColor, submitMove]
   );
 
   const handleSquareClick = useCallback(
     (square: Square): void => {
-      if (!selectedSquare && queuedPremove && (square === queuedPremove.from || square === queuedPremove.to)) {
-        cancelPremove();
-        return;
-      }
       if (selectedSquare) {
         if (selectedSquare === square) {
           setSelectedSquare(null);
           return;
         }
 
-        const clickedPiece = chess.get(square);
+        const clickedPiece = inputChess.get(square);
         if (clickedPiece && clickedPiece.color === controlledColor &&
             (!waiting || !legalMoves.some((m) => m.to === square))) {
           setSelectedSquare(square);
@@ -288,7 +321,7 @@ export function useBoardInteractions({
 
         const isLegal = legalMoves.some((m) => m.to === square);
         if (isLegal) {
-          const pieceOnSource = chess.get(selectedSquare);
+          const pieceOnSource = inputChess.get(selectedSquare);
           const isPromotion =
             pieceOnSource?.type === "p" &&
             ((pieceOnSource.color === "w" && square.endsWith("8")) ||
@@ -314,14 +347,14 @@ export function useBoardInteractions({
         return;
       }
 
-      const piece = chess.get(square);
+      const piece = inputChess.get(square);
       if (piece && piece.color === controlledColor) {
         setSelectedSquare(square);
-      } else if (queuedPremove) {
+      } else if (queuedPremoves.length) {
         cancelPremove();
       }
     },
-    [selectedSquare, chess, legalMoves, mode, handlePieceDrop, controlledColor, waiting, queuedPremove, cancelPremove]
+    [selectedSquare, inputChess, legalMoves, mode, handlePieceDrop, controlledColor, waiting, queuedPremoves.length, cancelPremove]
   );
 
   // Optimized Drag Start: Avoid synchronous React updates and legal move recalculations on pointer-down.
@@ -343,7 +376,8 @@ export function useBoardInteractions({
 
   return {
     selectedSquare,
-    queuedPremove,
+    queuedPremoves,
+    displayPosition,
     cancelPremove,
     setSelectedSquare,
     legalMoves,

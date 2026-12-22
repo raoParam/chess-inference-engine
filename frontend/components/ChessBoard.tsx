@@ -31,7 +31,7 @@ export interface ChessBoardProps {
   id?: string;
   position?: string;
   lastMove?: { from: string; to: string };
-  onPieceDrop?: (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n") => boolean;
+  onPieceDrop?: (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n", isPremove?: boolean) => boolean;
   boardOrientation?: "white" | "black";
   customDarkSquareColor?: string;
   customLightSquareColor?: string;
@@ -98,7 +98,8 @@ export default function ChessBoard({
 
   const {
     selectedSquare,
-    queuedPremove,
+    queuedPremoves,
+    displayPosition,
     cancelPremove,
     legalMoves,
     showPromotionDialog,
@@ -126,7 +127,7 @@ export default function ChessBoard({
     lastMoveColor,
     selectedSquare,
     legalMoves,
-    queuedPremove,
+    queuedPremoves,
   });
 
   const bestMoveOverlay = useMemo(() => {
@@ -211,11 +212,11 @@ export default function ChessBoard({
         <Chessboard
           id={id}
           key={id || "chess-board"}
-          position={position}
+          position={displayPosition as React.ComponentProps<typeof Chessboard>["position"]}
           customPieces={BOARD_PIECES}
           onPieceDrop={handlePieceDrop}
           onSquareClick={handleSquareClick}
-          onSquareRightClick={queuedPremove ? cancelPremove : undefined}
+          onSquareRightClick={queuedPremoves.length ? cancelPremove : undefined}
           onPieceDragBegin={handlePieceDragBegin}
           onPieceDragEnd={handlePieceDragEnd}
           isDraggablePiece={isDraggablePiece}
@@ -224,7 +225,7 @@ export default function ChessBoard({
           customSquareStyles={customSquareStyles}
           customDarkSquareStyle={{ backgroundColor: customDarkSquareColor ?? theme.dark }}
           customLightSquareStyle={{ backgroundColor: customLightSquareColor ?? theme.light }}
-          animationDuration={reducedMotion || promotionTransition ? 0 : 180}
+          animationDuration={reducedMotion || promotionTransition || queuedPremoves.length ? 0 : 180}
           customArrows={(combinedArrows as any) ?? []}
           snapToCursor={false}
           allowDragOutsideBoard={true}
@@ -241,6 +242,11 @@ export default function ChessBoard({
           customDndBackendOptions={TOUCH_BACKEND_OPTIONS}
         />
 
+        {queuedPremoves.length > 0 && (
+          <button type="button" onClick={cancelPremove} className="absolute bottom-1 right-1 z-30 rounded bg-[#161512]/90 px-2 py-1 text-xs text-white" title="Cancel premoves (Escape or right-click)">
+            {queuedPremoves.length}/5 premoves ×
+          </button>
+        )}
         {bestMoveOverlay}
 
         {isAnalyzing ? (

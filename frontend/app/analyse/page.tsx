@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo, useCallback, Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Chess } from "chess.js";
+import { Chess, type Move } from "chess.js";
+import Link from "next/link";
 import ChessBoard from "@/components/ChessBoard";
 import { AnalysisHeader, AnalysisWorkspace, AnalysisPlayerRow, MoveNavigation } from "@/components/AnalysisWorkspace";
 import EvalBar from "@/components/EvalBar";
@@ -34,7 +35,7 @@ interface PlayedMoveItem extends MoveAnalysis {
   toSquare: string;
   beforeEvalEvidence: PositionEvalEvidence;
   finalEvidence?: MoveEvidence;
-  classificationStatus: "pending" | "analyzing" | "completed" | "failed" | "error";
+  classificationStatus?: "pending" | "analyzing" | "completed" | "failed" | "error";
   explanationState: "not_requested" | "loading" | "completed" | "error";
 }
 
@@ -57,6 +58,49 @@ function linesToEvidence(lines: EngineLine[], fallbackDepth = 0): PositionEvalEv
   };
 }
 
+function createPlayedMove(move: Move, moveId: string, parentId: string | null,
+  beforeEvalEvidence: PositionEvalEvidence, classificationStatus?: PlayedMoveItem["classificationStatus"]): PlayedMoveItem {
+  return {
+    moveId,
+    parentId,
+    move_san: move.san,
+    move_uci: move.from + move.to + (move.promotion || ""),
+    classification: "",
+    classificationStatus,
+    explanationState: "not_requested",
+    eval_before: 0,
+    eval_after: 0,
+    eval_delta: 0,
+    best_move: "",
+    best_move_explanation: "",
+    continuation: [],
+    position_delta: {} as any,
+    concepts_matched: [],
+    reasoning_chain: [],
+    explanation: "",
+    lesson: "",
+    explanation_source: "template",
+    beforeFen: move.before,
+    afterFen: move.after,
+    fromSquare: move.from,
+    toSquare: move.to,
+    beforeEvalEvidence,
+  };
+}
+
+function initialSolution(fen: string, solution: string | null): PlayedMoveItem[] {
+  const moves: PlayedMoveItem[] = [];
+  if (!solution) return moves;
+  try {
+    const board = new Chess(fen);
+    for (const uci of solution.split(" ")) {
+      const move = board.move(uci);
+      moves.push(createPlayedMove(move, `solution-${moves.length}`, moves.at(-1)?.moveId ?? null, linesToEvidence([])));
+    }
+  } catch { return []; }
+  return moves;
+}
+
 export default function AnalyseInteractivePage(): React.JSX.Element {
   return (
     <NavigationShell>
@@ -67,22 +111,31 @@ export default function AnalyseInteractivePage(): React.JSX.Element {
           </div>
         }
       >
-        <AnalyseInteractiveContent />
+        <AnalyseInteractiveRoute />
       </Suspense>
     </NavigationShell>
   );
 }
 
-function AnalyseInteractiveContent(): React.JSX.Element {
+function AnalyseInteractiveRoute() {
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const initialFenParam = searchParams.get("fen");
+  return <AnalyseInteractiveContent key={searchParams.toString()} searchParams={searchParams} />;
+}
 
-  const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
+function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<typeof useSearchParams> }): React.JSX.Element {
+  const router = useRouter();
+  const initialFenParam = useMemo(() => {
+    const fen = searchParams.get("fen");
+    try { return fen ? new Chess(fen).fen() : null; } catch { return null; }
+  }, [searchParams]);
+  const puzzleId = searchParams.get("puzzle");
+  const solution = useMemo(() => initialSolution(initialFenParam || START_FEN, searchParams.get("solution")), [initialFenParam, searchParams]);
+
+  const [boardOrientation, setBoardOrientation] = useState<"white" | "black">(searchParams.get("orientation") === "black" ? "black" : "white");
   const [showPgnImport, setShowPgnImport] = useState(false);
   const [pgnImport, setPgnImport] = useState("");
-  const [treeMoves, setTreeMoves] = useState<PlayedMoveItem[]>([]);
-  const [pathIds, setPathIds] = useState<string[]>([]);
+  const [treeMoves, setTreeMoves] = useState<PlayedMoveItem[]>(solution);
+  const [pathIds, setPathIds] = useState<string[]>(solution.map(move => move.moveId));
   const treeById = useMemo(() => new Map(treeMoves.map(move => [move.moveId, move])), [treeMoves]);
   const playedMoves = useMemo(() => pathIds.flatMap(id => {
     const move = treeById.get(id);
@@ -112,7 +165,7 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     setEvalPlacement,
     loaderAnimation,
     setLoaderAnimation,
-  } = useEngineSettings(true);
+  } = useEngineSettings(true, Boolean(puzzleId));
 
   const explanationRequestRef = useRef(0);
   const classificationRequestRef = useRef(0);
@@ -284,35 +337,9 @@ function AnalyseInteractiveContent(): React.JSX.Element {
           setPositionRevision((revision) => revision + 1);
 
           const moveUci = sourceSquare + targetSquare + (move.promotion || "");
-          const evalBefore = 0;
-          const evalAfter = 0;
 
-          const moveObj: PlayedMoveItem = {
-            moveId: `move-${++moveSequence.current}`,
-            parentId: playedMoves[selectedMoveIndexRef.current]?.moveId ?? null,
-            move_san: move.san,
-            move_uci: moveUci,
-            classification: "",
-            classificationStatus: "pending",
-            explanationState: "not_requested",
-            eval_before: evalBefore,
-            eval_after: evalAfter,
-            eval_delta: 0,
-            best_move: "",
-            best_move_explanation: "",
-            continuation: [],
-            position_delta: {} as any,
-            concepts_matched: [],
-            reasoning_chain: [],
-            explanation: `Played ${move.san}. Controls key squares and develops tactical activity.`,
-            lesson: "Maintain coordination between pieces as you develop.",
-            explanation_source: "template",
-            beforeFen,
-            afterFen: newFen,
-            fromSquare: sourceSquare,
-            toSquare: targetSquare,
-            beforeEvalEvidence: linesToEvidence(lines, depth),
-          };
+          const moveObj = createPlayedMove(move, `move-${++moveSequence.current}`,
+            playedMoves[selectedMoveIndexRef.current]?.moveId ?? null, linesToEvidence(lines, depth), "pending");
 
           const selectedIndex = selectedMoveIndexRef.current;
           const baseHistory = playedMoves.slice(0, selectedIndex + 1);
@@ -353,8 +380,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
     classificationEngineRef.current?.stop();
     activeFenRef.current = initialFenParam || START_FEN;
     setPositionRevision((revision) => revision + 1);
-    setTreeMoves([]);
-    setPathIds([]);
+    setTreeMoves(solution);
+    setPathIds(solution.map(move => move.moveId));
     explanationRequestRef.current++;
     selectedMoveIndexRef.current = -1;
     setSelectedMoveIndex(-1);
@@ -582,7 +609,8 @@ function AnalyseInteractiveContent(): React.JSX.Element {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
-      <AnalysisHeader onSettings={() => setShowSettings(true)} />
+      <AnalysisHeader title={puzzleId ? "Puzzle Analysis" : "Analysis"} onSettings={() => setShowSettings(true)} onFlipBoard={toggleOrientation} />
+      {puzzleId && <div className="flex items-center justify-between text-sm px-2"><span className="text-[#a5ce76]">Puzzle completed</span><Link href="/puzzles" className="text-[#d4b184] hover:underline">Return to puzzles</Link></div>}
 
       {showPgnImport && (
         <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -632,14 +660,14 @@ function AnalyseInteractiveContent(): React.JSX.Element {
       <AnalysisWorkspace
         opening={opening}
         evalPlacement={evalPlacement}
-        report={playedMoves.length > 0 && <GameReviewCard moves={playedMoves} fens={reportFens} favourite={reportPgn ? {
+        report={!puzzleId && playedMoves.length > 0 && <GameReviewCard moves={playedMoves} fens={reportFens} favourite={reportPgn ? {
           id: favouritePgnId(reportPgn), pgn: reportPgn, white: { username: "White" }, black: { username: "Black" }, savedAt: 0,
         } : undefined} />}
         coach={<ExplanationPanel
           analysis={activeMove?.classificationStatus === "completed" ? activeAnalysis : null}
           onExplain={activeMove?.classificationStatus === "completed" ? handleExplain : undefined}
           explainState={activeMove?.explanationState}
-          emptyText={activeMove ? (activeMove.classificationStatus === "failed" ? "Move analysis failed" : "Analyzing move…") : "Explore moves freely on the board"}
+          emptyText={activeMove ? (activeMove.classificationStatus === "failed" ? "Move analysis failed" : activeMove.classificationStatus ? "Analyzing move…" : "Solution move") : "Explore moves freely on the board"}
           fen={activeFen}
           liveMate={lines[0]?.mate}
         />}

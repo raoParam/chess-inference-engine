@@ -15,7 +15,7 @@ import { loadOpeningBook } from "@/lib/openingBook";
 
 export default function RepertoirePage(): React.JSX.Element {
   const router = useRouter();
-  const { games: chessComGames, username, profile } = useChessCom();
+  const { games: chessComGames, username } = useChessCom();
   const [botGames, setBotGames] = useState<BotGameRecord[]>([]);
   const [bookLoaded, setBookLoaded] = useState(false);
   const [referenceNow] = useState(() => Date.now());
@@ -68,7 +68,7 @@ export default function RepertoirePage(): React.JSX.Element {
   const handleOpenGame = async (game: UnifiedGame) => {
     setOpenError(null);
     try {
-      await openUnifiedGame(game, router, profile?.avatar);
+      await openUnifiedGame(game, router);
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : "Could not open game.");
     }

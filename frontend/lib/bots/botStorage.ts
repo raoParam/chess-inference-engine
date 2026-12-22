@@ -12,6 +12,7 @@ export interface BotGameRecord {
   botRating: number;
   botTier: string;
   playerName: string;
+  playerUsername?: string;
   playerColor: "white" | "black";
   playerResult: "win" | "loss" | "draw";
   result: "1-0" | "0-1" | "1/2-1/2";

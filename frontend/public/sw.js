@@ -1,4 +1,4 @@
-const ASSET_CACHE = "chesslysis-assets-v2";
+const ASSET_CACHE = "chesslysis-assets-v3";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -18,14 +18,10 @@ self.addEventListener("fetch", (event) => {
 
   const isSameOriginAsset =
     url.origin === self.location.origin &&
-    (url.pathname.startsWith("/pieces/") || url.pathname.startsWith("/bots/") || url.pathname === "/coach.webp" || url.pathname.startsWith("/icon"));
+    (url.pathname.startsWith("/pieces/") || url.pathname.startsWith("/bots/") || url.pathname.startsWith("/avatars/") || url.pathname === "/coach.webp" || url.pathname.startsWith("/icon"));
 
-  const isAvatarAsset =
-    url.hostname === "api.dicebear.com" ||
-    url.hostname.endsWith("chesscomfiles.com");
-
-  // Cache-first for piece SVGs, app icons, and player avatars (Chess.com + fallback AI avatars).
-  if (isSameOriginAsset || isAvatarAsset) {
+  // Cache-first for bundled piece SVGs, app icons, and avatars.
+  if (isSameOriginAsset) {
     event.respondWith(
       caches.open(ASSET_CACHE).then((cache) =>
         cache.match(event.request).then((cached) => {

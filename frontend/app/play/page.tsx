@@ -8,6 +8,7 @@ import ChessBoard from "@/components/ChessBoard";
 import BotAvatar from "@/components/BotAvatar";
 import { AnalysisHeader, AnalysisPlayerRow, AnalysisWorkspace } from "@/components/AnalysisWorkspace";
 import { useChessCom } from "@/lib/ChessComContext";
+import { getFallbackAvatarUrl } from "@/lib/avatars";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 import {
   BOTS,
@@ -15,6 +16,8 @@ import {
   configureBotEngine,
   formatClockSeconds,
   pickBotMove,
+  botThinkBudget,
+  type TimeFormat,
   type BotProfile,
 } from "@/lib/bots/botConfig";
 import { saveBotGame } from "@/lib/bots/botStorage";
@@ -49,6 +52,7 @@ function PlayBotsContent(): React.JSX.Element {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { username, profile } = useChessCom();
+  const playerAvatar = getFallbackAvatarUrl(username || profile?.name || "You");
 
   const initialBot = useMemo(() => {
     const param = searchParams.get("bot")?.toLowerCase();
@@ -77,6 +81,25 @@ function PlayBotsContent(): React.JSX.Element {
   const autoStartedRef = useRef(false);
   const chessRef = useRef(new Chess());
   const movesListRef = useRef<HTMLDivElement>(null);
+  const clocksRef = useRef<{ w: number | null; b: number | null }>({ w: 300, b: 300 });
+  const turnStartedAtRef = useRef(0);
+
+  const remainingTime = useCallback((turn: "w" | "b") => {
+    const remaining = clocksRef.current[turn];
+    return remaining === null ? null : Math.max(0, remaining - (performance.now() - turnStartedAtRef.current) / 1000);
+  }, []);
+
+  const finishTurn = useCallback((turn: "w" | "b", increment: number, isPremove = false) => {
+    const remaining = clocksRef.current[turn];
+    if (remaining !== null) {
+      const elapsed = isPremove ? 0.01 : (performance.now() - turnStartedAtRef.current) / 1000;
+      const updated = Math.max(0, remaining - elapsed) + increment;
+      clocksRef.current[turn] = updated;
+      if (turn === "w") setWhiteTime(updated);
+      else setBlackTime(updated);
+    }
+    turnStartedAtRef.current = performance.now();
+  }, []);
 
   const timeFormat = useMemo(
     () => TIME_FORMATS.find((t) => t.id === selectedTimeId) ?? TIME_FORMATS[0],
@@ -104,7 +127,8 @@ function PlayBotsContent(): React.JSX.Element {
   }, [moves.length]);
 
   const triggerBotTurn = useCallback(
-    async (currentFen: string, bot: BotProfile, activeGameId: number, increment: number) => {
+    async (currentFen: string, bot: BotProfile, activeGameId: number, format: TimeFormat) => {
+      const start = performance.now();
       setBotThinking(true);
       try {
         if (!engineRef.current) {
@@ -113,13 +137,12 @@ function PlayBotsContent(): React.JSX.Element {
         await configureBotEngine(engineRef.current, bot);
         if (gameIdRef.current !== activeGameId) return;
 
-        const [minThink, maxThink] = bot.thinkMs;
-        const delayMs = minThink + Math.random() * (maxThink - minThink);
-        const start = performance.now();
+        const delayMs = botThinkBudget(bot, format, remainingTime(chessRef.current.turn()), currentFen);
         const uci = await pickBotMove(
           engineRef.current,
           currentFen,
           bot,
+          delayMs,
           () => gameIdRef.current !== activeGameId
         );
         if (gameIdRef.current !== activeGameId || !uci) return;
@@ -131,7 +154,7 @@ function PlayBotsContent(): React.JSX.Element {
         if (gameIdRef.current !== activeGameId) return;
 
         const board = chessRef.current;
-        if (board.fen() !== currentFen || board.isGameOver()) return;
+        if (board.fen() !== currentFen || board.isGameOver() || remainingTime(board.turn()) === 0) return;
 
         const movingTurn = board.turn();
         const mv = board.move({
@@ -148,10 +171,7 @@ function PlayBotsContent(): React.JSX.Element {
           { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen },
         ]);
 
-        if (increment > 0) {
-          if (movingTurn === "w") setWhiteTime((t) => (t === null ? null : t + increment));
-          else setBlackTime((t) => (t === null ? null : t + increment));
-        }
+        finishTurn(movingTurn, format.incrementSeconds);
 
         const resolved = resolveOutcome(board);
         if (resolved) setOutcome(resolved);
@@ -161,7 +181,7 @@ function PlayBotsContent(): React.JSX.Element {
         }
       }
     },
-    []
+    [remainingTime, finishTurn]
   );
 
   const startGame = useCallback(
@@ -181,12 +201,14 @@ function PlayBotsContent(): React.JSX.Element {
       setMoves([]);
       setOutcome(null);
       setBotThinking(false);
+      clocksRef.current = { w: timeFormat.initialSeconds, b: timeFormat.initialSeconds };
+      turnStartedAtRef.current = performance.now();
       setWhiteTime(timeFormat.initialSeconds);
       setBlackTime(timeFormat.initialSeconds);
       setGameStarted(true);
 
       if (resolvedColor === "black") {
-        void triggerBotTurn(fresh.fen(), bot, activeId, timeFormat.incrementSeconds);
+        void triggerBotTurn(fresh.fen(), bot, activeId, timeFormat);
       }
     },
     [selectedBot, sideChoice, timeFormat, triggerBotTurn]
@@ -194,30 +216,31 @@ function PlayBotsContent(): React.JSX.Element {
 
   useEffect(() => {
     if (!autoStart || autoStartedRef.current) return;
-    autoStartedRef.current = true;
-    const id = requestAnimationFrame(() => startGame(initialBot));
+    const id = requestAnimationFrame(() => {
+      autoStartedRef.current = true;
+      startGame(initialBot);
+    });
     return () => cancelAnimationFrame(id);
   }, [autoStart, initialBot, startGame]);
 
-  // Active clock countdown when game is in progress & timed
+  // Render the active clock from elapsed real time, including delayed browser ticks.
   useEffect(() => {
     if (!gameStarted || outcome || timeFormat.initialSeconds === null) return;
-    const turn = chessRef.current.turn();
-    const interval = window.setInterval(() => {
-      if (turn === "w") {
-        setWhiteTime((prev) => (prev === null ? null : Math.max(0, prev - 0.1)));
-      } else {
-        setBlackTime((prev) => (prev === null ? null : Math.max(0, prev - 0.1)));
-      }
-    }, 100);
+    const tick = () => {
+      const turn = chessRef.current.turn();
+      if (turn === "w") setWhiteTime(remainingTime(turn));
+      else setBlackTime(remainingTime(turn));
+    };
+    const interval = window.setInterval(tick, 100);
     return () => window.clearInterval(interval);
-  }, [gameStarted, outcome, fen, timeFormat.initialSeconds]);
+  }, [gameStarted, outcome, timeFormat.initialSeconds, remainingTime]);
 
   // Resolve flag/timeout cleanly outside state updaters
   useEffect(() => {
     if (!gameStarted || outcome || timeFormat.initialSeconds === null) return;
     if (whiteTime !== null && whiteTime <= 0) {
       gameIdRef.current++;
+      engineRef.current?.stop();
       const id = requestAnimationFrame(() => {
         setBotThinking(false);
         setOutcome({ result: "0-1", reason: "Time out" });
@@ -226,6 +249,7 @@ function PlayBotsContent(): React.JSX.Element {
     }
     if (blackTime !== null && blackTime <= 0) {
       gameIdRef.current++;
+      engineRef.current?.stop();
       const id = requestAnimationFrame(() => {
         setBotThinking(false);
         setOutcome({ result: "1-0", reason: "Time out" });
@@ -235,11 +259,11 @@ function PlayBotsContent(): React.JSX.Element {
   }, [gameStarted, outcome, whiteTime, blackTime, timeFormat.initialSeconds]);
 
   const handlePlayerDrop = useCallback(
-    (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n"): boolean => {
+    (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n", isPremove = false): boolean => {
       if (!gameStarted || outcome || (whiteTime !== null && whiteTime <= 0) || (blackTime !== null && blackTime <= 0)) return false;
       const board = chessRef.current;
       const expectedTurn = playerColor === "white" ? "w" : "b";
-      if (board.turn() !== expectedTurn) return false;
+      if (board.turn() !== expectedTurn || remainingTime(expectedTurn) === 0) return false;
 
       try {
         const mv = board.move({ from: sourceSquare, to: targetSquare, promotion });
@@ -252,10 +276,7 @@ function PlayBotsContent(): React.JSX.Element {
           { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen },
         ]);
 
-        if (timeFormat.incrementSeconds > 0) {
-          if (expectedTurn === "w") setWhiteTime((t) => (t === null ? null : t + timeFormat.incrementSeconds));
-          else setBlackTime((t) => (t === null ? null : t + timeFormat.incrementSeconds));
-        }
+        finishTurn(expectedTurn, timeFormat.incrementSeconds, isPremove);
 
         const resolved = resolveOutcome(board);
         if (resolved) {
@@ -263,18 +284,19 @@ function PlayBotsContent(): React.JSX.Element {
           return true;
         }
 
-        void triggerBotTurn(nextFen, selectedBot, gameIdRef.current, timeFormat.incrementSeconds);
+        void triggerBotTurn(nextFen, selectedBot, gameIdRef.current, timeFormat);
         return true;
       } catch {
         return false;
       }
     },
-    [gameStarted, outcome, whiteTime, blackTime, playerColor, timeFormat.incrementSeconds, selectedBot, triggerBotTurn]
+    [gameStarted, outcome, whiteTime, blackTime, playerColor, timeFormat, selectedBot, triggerBotTurn, remainingTime, finishTurn]
   );
 
   const handleResign = () => {
     if (!gameStarted || outcome) return;
     gameIdRef.current++;
+    engineRef.current?.stop();
     setBotThinking(false);
     setOutcome({
       result: playerColor === "white" ? "0-1" : "1-0",
@@ -333,6 +355,7 @@ function PlayBotsContent(): React.JSX.Element {
       botRating: selectedBot.rating,
       botTier: selectedBot.tier,
       playerName,
+      playerUsername: username ?? undefined,
       playerColor,
       playerResult,
       result: outcome.result,
@@ -363,12 +386,12 @@ function PlayBotsContent(): React.JSX.Element {
         white: {
           username: whiteName,
           rating: playerColor === "black" ? selectedBot.rating : undefined,
-          avatar: playerColor === "white" ? profile?.avatar : `/bots/${selectedBot.name}.png`,
+          avatar: playerColor === "white" ? playerAvatar : `/bots/${selectedBot.name}.png`,
         },
         black: {
           username: blackName,
           rating: playerColor === "white" ? selectedBot.rating : undefined,
-          avatar: playerColor === "black" ? profile?.avatar : `/bots/${selectedBot.name}.png`,
+          avatar: playerColor === "black" ? playerAvatar : `/bots/${selectedBot.name}.png`,
         },
       })
     );
@@ -382,13 +405,13 @@ function PlayBotsContent(): React.JSX.Element {
     name: playerColor === "white" ? playerDisplayName : `${selectedBot.name} (${selectedBot.tier})`,
     rating: playerColor === "white" ? undefined : selectedBot.rating,
     clock: formatClockSeconds(whiteTime),
-    avatar: playerColor === "white" ? profile?.avatar : `/bots/${selectedBot.name}.png`,
+    avatar: playerColor === "white" ? playerAvatar : `/bots/${selectedBot.name}.png`,
   };
   const blackRow = {
     name: playerColor === "black" ? playerDisplayName : `${selectedBot.name} (${selectedBot.tier})`,
     rating: playerColor === "black" ? undefined : selectedBot.rating,
     clock: formatClockSeconds(blackTime),
-    avatar: playerColor === "black" ? profile?.avatar : `/bots/${selectedBot.name}.png`,
+    avatar: playerColor === "black" ? playerAvatar : `/bots/${selectedBot.name}.png`,
   };
 
   const pairedMoves: Array<{ num: number; white?: string; black?: string }> = [];
@@ -436,6 +459,7 @@ function PlayBotsContent(): React.JSX.Element {
                     type="button"
                     onClick={() => {
                       gameIdRef.current++;
+                      engineRef.current?.stop();
                       setBotThinking(false);
                       setGameStarted(false);
                     }}

@@ -14,11 +14,10 @@ export interface BotProfile {
   uciLimitStrength: boolean;
   uciElo?: number;
   depth: number;
-  movetimeMs: number;
   multipv: number;
   /** Probability [0..1] of picking a suboptimal candidate when multipv > 1. */
   blunderRate: number;
-  thinkMs: [number, number];
+  timeUsage: number;
 }
 
 export const BOTS: BotProfile[] = [
@@ -32,10 +31,9 @@ export const BOTS: BotProfile[] = [
     skillLevel: 0,
     uciLimitStrength: false,
     depth: 2,
-    movetimeMs: 250,
     multipv: 5,
     blunderRate: 0.65,
-    thinkMs: [350, 700],
+    timeUsage: 0.9,
   },
   {
     id: "rooki",
@@ -47,10 +45,9 @@ export const BOTS: BotProfile[] = [
     skillLevel: 4,
     uciLimitStrength: false,
     depth: 5,
-    movetimeMs: 450,
     multipv: 3,
     blunderRate: 0.35,
-    thinkMs: [450, 850],
+    timeUsage: 0.97,
   },
   {
     id: "veyra",
@@ -63,10 +60,9 @@ export const BOTS: BotProfile[] = [
     uciLimitStrength: true,
     uciElo: 1600,
     depth: 10,
-    movetimeMs: 700,
     multipv: 2,
     blunderRate: 0.12,
-    thinkMs: [550, 1000],
+    timeUsage: 1.04,
   },
   {
     id: "zerith",
@@ -78,10 +74,9 @@ export const BOTS: BotProfile[] = [
     skillLevel: 20,
     uciLimitStrength: false,
     depth: 14,
-    movetimeMs: 1100,
     multipv: 1,
     blunderRate: 0,
-    thinkMs: [600, 1150],
+    timeUsage: 1.1,
   },
 ];
 
@@ -145,14 +140,31 @@ function chooseCandidateMove(lines: EngineLine[], bestMove: string, bot: BotProf
   return pool[Math.floor(Math.random() * pool.length)] || candidates[0];
 }
 
+/** Allocate time across the likely remaining moves, with pressure and position variation. */
+export function botThinkBudget(bot: BotProfile, format: TimeFormat, remaining: number | null, fen: string): number {
+  const board = new Chess(fen);
+  const moveNumber = Number(fen.split(" ")[5]);
+  const movesRemaining = Math.max(12, 42 - moveNumber * 0.65);
+  const legalMoves = board.moves().length;
+  const complexity = Math.min(1.3, Math.max(0.65, 0.65 + legalMoves / 65));
+  const openingFactor = moveNumber <= 5 ? 0.55 : moveNumber <= 10 ? 0.8 : 1;
+  const randomness = 0.55 + Math.random() * 0.9;
+  if (remaining === null) return Math.round(2000 * bot.timeUsage * complexity * openingFactor * randomness);
+  const reserve = Math.min(remaining * 0.18, Math.max(0.15, (format.initialSeconds ?? 60) * 0.035));
+  const allocation = (remaining - reserve) / movesRemaining + format.incrementSeconds * 0.85;
+  const seconds = allocation * bot.timeUsage * complexity * openingFactor * randomness;
+  return Math.round(Math.max(10, Math.min(seconds * 1000, (remaining - reserve) * 1000)));
+}
+
 export async function pickBotMove(
   engine: StockfishEngine,
   fen: string,
   bot: BotProfile,
+  budgetMs: number,
   isCancelled: () => boolean
 ): Promise<string | null> {
   const evalResult = await engine.analyze(fen, {
-    movetimeMs: bot.movetimeMs,
+    movetimeMs: Math.max(10, Math.round(budgetMs * 0.8)),
     depth: bot.depth,
     multipv: bot.multipv,
     isStale: isCancelled,

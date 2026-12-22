@@ -62,7 +62,8 @@ export function PlayerAvatar({ color, player }: { color: "white" | "black"; play
   const King = SVG_PIECES[color === "white" ? "wk" : "bk"];
   const [failedUrl, setFailedUrl] = useState<string>();
   const fallbackSrc = getFallbackAvatarUrl(player?.name || color);
-  const src = player?.avatar && failedUrl !== player.avatar ? player.avatar : fallbackSrc;
+  const localAvatar = player?.avatar && /^\/(avatars|bots)\//.test(player.avatar) ? player.avatar : undefined;
+  const src = localAvatar && failedUrl !== localAvatar ? localAvatar : fallbackSrc;
 
   useEffect(() => {
     warmAvatarUrl(src);

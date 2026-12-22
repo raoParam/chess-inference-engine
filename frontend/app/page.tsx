@@ -105,7 +105,7 @@ function QuickStatPanel({ title, subtitle, stats }: { title: string; subtitle: s
 
 export default function HomePage() {
   const router = useRouter();
-  const { profile, username, games: chessComGames } = useChessCom();
+  const { username, games: chessComGames } = useChessCom();
 
   const [botGames, setBotGames] = useState<BotGameRecord[]>([]);
   const [dailyPuzzle, setDailyPuzzle] = useState<ReconstructedPuzzle | null>(null);
@@ -193,7 +193,7 @@ export default function HomePage() {
     openingGamesRef.current.add(game.uid);
     setOpenError(null);
     try {
-      await openUnifiedGame(game, router, profile?.avatar);
+      await openUnifiedGame(game, router);
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : "Could not open this game.");
     } finally {
@@ -249,7 +249,7 @@ export default function HomePage() {
               {username ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={profile?.avatar || getFallbackAvatarUrl(username)}
+                  src={getFallbackAvatarUrl(username)}
                   alt={username}
                   className="size-8 rounded-full object-cover"
                 />

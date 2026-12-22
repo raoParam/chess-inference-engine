@@ -228,7 +228,7 @@ export default function HistoryPage(): React.JSX.Element {
     openingGamesRef.current.add(game.uid);
     setOpenError(null);
     try {
-      await openUnifiedGame(game, router, profile?.avatar);
+      await openUnifiedGame(game, router);
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : "Could not open this game.");
     } finally {

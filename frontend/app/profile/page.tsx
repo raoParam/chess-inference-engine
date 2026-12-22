@@ -23,6 +23,7 @@ export default function ProfilePage(): React.JSX.Element {
   const [importInput, setImportInput] = useState("");
   const [analysisInputError, setAnalysisInputError] = useState<string | null>(null);
   const favourites = useFavouriteGames();
+  const profileName = profile?.name?.trim();
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setInput(username || ""));
@@ -84,21 +85,15 @@ export default function ProfilePage(): React.JSX.Element {
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={profile.avatar || getFallbackAvatarUrl(username)}
+                src={getFallbackAvatarUrl(username)}
                 alt=""
                 className="w-20 h-20 rounded-2xl object-cover border border-[#484541] bg-[#1b1a17]"
               />
               <div className="flex-1 min-w-0 text-center sm:text-left">
-                <p className="text-xl font-bold text-white">{profile.name || username}</p>
-                {profile.title && <p className="text-xs text-[#81b64c] font-bold mt-1">{profile.title}</p>}
-                <a
-                  href={profile.url || `https://www.chess.com/member/${encodeURIComponent(username)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sm text-[#b9b6af] hover:text-white"
-                >
-                  chess.com/member/{username}
-                </a>
+                <p className="text-xl font-bold text-white break-words">{profileName || username}</p>
+                {profileName && profileName.toLowerCase() !== username.toLowerCase() && (
+                  <p className="mt-1 text-sm text-[#b9b6af] break-words">{username}</p>
+                )}
               </div>
             </div>
           </div>

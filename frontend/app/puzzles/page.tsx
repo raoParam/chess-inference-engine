@@ -4,12 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import ChessBoard from "@/components/ChessBoard";
-import EvalBar from "@/components/EvalBar";
-import AnalysisLines from "@/components/AnalysisLines";
-import { AnalysisHeader, AnalysisWorkspace, MoveNavigation } from "@/components/AnalysisWorkspace";
-import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
+import { AnalysisHeader, AnalysisWorkspace } from "@/components/AnalysisWorkspace";
 import { useChessCom } from "@/lib/ChessComContext";
-import { useLiveAnalysis } from "@/lib/useLiveAnalysis";
+import { useRouter } from "next/navigation";
 import {
   fetchDailyPuzzle,
   formatPuzzleTheme,
@@ -21,14 +18,8 @@ import {
 } from "@/lib/puzzles/dailyPuzzle";
 import { recordLearningActivity } from "@/lib/streak/learningStreak";
 
-type ReviewNode = MoveTreeNode & {
-  fen: string;
-  from: string;
-  to: string;
-  uci: string;
-};
-
 export default function DailyPuzzlePage(): React.JSX.Element {
+  const router = useRouter();
   const { username } = useChessCom();
   const [puzzle, setPuzzle] = useState<ReconstructedPuzzle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,65 +29,21 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | undefined>(undefined);
   const [stepIndex, setStepIndex] = useState(0);
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
-  const [analyzeMode, setAnalyzeMode] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "info" | "error" | "success"; text: string } | null>(null);
   const [progress, setProgress] = useState<PuzzleProgress | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
   const [attempt, setAttempt] = useState(0);
-  const [variations, setVariations] = useState<ReviewNode[]>([]);
-  const [reviewSelection, setReviewSelection] = useState<string | null | undefined>(undefined);
-  const preferredChildren = useRef(new Map<string | null, string>());
   const completed = Boolean(puzzle && stepIndex >= puzzle.solution.length);
-  const solutionNodes = useMemo<ReviewNode[]>(() => {
-    if (!puzzle || !completed) return [];
-    const board = new Chess(puzzle.initialFen);
-    const nodes: ReviewNode[] = [];
-    for (const uci of puzzle.solution) {
-      try {
-        const beforeFen = board.fen();
-        const mv = board.move(uci);
-        nodes.push({
-          id: `solution-${nodes.length}`,
-          parentId: nodes.at(-1)?.id ?? null,
-          san: mv.san, beforeFen, fen: board.fen(), from: mv.from, to: mv.to, uci,
-        });
-      } catch { break; }
-    }
-    return nodes;
-  }, [puzzle, completed]);
-  const reviewNodes = useMemo(() => [...solutionNodes, ...variations], [solutionNodes, variations]);
-  const activeReviewId = reviewSelection === undefined ? solutionNodes.at(-1)?.id ?? null : reviewSelection;
-  const activeNode = reviewNodes.find((node) => node.id === activeReviewId);
-  const nextNode = reviewNodes.find((node) => node.parentId === activeReviewId &&
-    node.id === preferredChildren.current.get(activeReviewId)) ??
-    reviewNodes.find((node) => node.parentId === activeReviewId);
-
-  const selectReviewNode = useCallback((id: string | null) => {
-    if (!puzzle || !completed) return;
-    const node = reviewNodes.find((candidate) => candidate.id === id);
-    if (id !== null && !node) return;
-    if (node) preferredChildren.current.set(node.parentId, node.id);
-    setReviewSelection(id);
-    setFen(node?.fen ?? puzzle.initialFen);
-    setLastMove(node ? { from: node.from, to: node.to } : puzzle.initialLastMove);
-  }, [puzzle, completed, reviewNodes]);
+  const analysisUrl = puzzle ? `/analyse?${new URLSearchParams({
+    fen: puzzle.initialFen,
+    solution: puzzle.solution.join(" "),
+    orientation: puzzle.playerColor,
+    puzzle: puzzle.id,
+  })}` : null;
 
   useEffect(() => {
-    if (!completed) return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-      if (event.key === "ArrowLeft" && activeNode) {
-        event.preventDefault();
-        selectReviewNode(activeNode.parentId);
-      } else if (event.key === "ArrowRight" && nextNode) {
-        event.preventDefault();
-        selectReviewNode(nextNode.id);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [completed, activeNode, nextNode, selectReviewNode]);
+    if (completed && analysisUrl) router.push(analysisUrl);
+  }, [completed, analysisUrl, router]);
 
   const opponentTimerRef = useRef<number | null>(null);
 
@@ -111,11 +58,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     clearTimers();
     setLoading(true);
     setError(null);
-    setAnalyzeMode(false);
     setAttempt((value) => value + 1);
-    setVariations([]);
-    setReviewSelection(undefined);
-    preferredChildren.current.clear();
     try {
       const data = await fetchDailyPuzzle(force);
       const parsed = reconstructDailyPuzzle(data);
@@ -163,11 +106,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   const handleRetry = () => {
     if (!puzzle) return;
     clearTimers();
-    setAnalyzeMode(false);
     setAttempt((value) => value + 1);
-    setVariations([]);
-    setReviewSelection(undefined);
-    preferredChildren.current.clear();
     setFen(puzzle.initialFen);
     setLastMove(puzzle.initialLastMove);
     setStepIndex(0);
@@ -179,7 +118,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   };
 
   const handleHint = () => {
-    if (!puzzle || stepIndex >= puzzle.solution.length || analyzeMode) return;
+    if (!puzzle || stepIndex >= puzzle.solution.length) return;
     const expectedUci = puzzle.solution[stepIndex];
     const nextHint = hintLevel === 0 ? 1 : 2;
     setHintLevel(nextHint);
@@ -214,7 +153,6 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   const handleRevealSolution = () => {
     if (!puzzle) return;
     clearTimers();
-    setAnalyzeMode(false);
     const chess = new Chess(puzzle.initialFen);
     let last: { from: string; to: string } | undefined = puzzle.initialLastMove;
     const sans: string[] = [];
@@ -249,29 +187,6 @@ export default function DailyPuzzlePage(): React.JSX.Element {
   const handlePieceDrop = useCallback(
     (sourceSquare: string, targetSquare: string, promotion?: "q" | "r" | "b" | "n"): boolean => {
       if (!puzzle) return false;
-
-      if (analyzeMode) {
-        try {
-          const chess = new Chess(fen);
-          const mv = chess.move({ from: sourceSquare, to: targetSquare, promotion });
-          if (!mv) return false;
-          const uci = mv.from + mv.to + (mv.promotion || "");
-          const existing = reviewNodes.find((node) => node.parentId === activeReviewId && node.uci === uci);
-          const node: ReviewNode = existing ?? {
-            id: `variation-${variations.length}`,
-            parentId: activeReviewId,
-            san: mv.san, beforeFen: fen, fen: chess.fen(), from: mv.from, to: mv.to, uci,
-          };
-          if (!existing) setVariations((previous) => [...previous, node]);
-          preferredChildren.current.set(activeReviewId, node.id);
-          setReviewSelection(node.id);
-          setFen(chess.fen());
-          setLastMove({ from: mv.from, to: mv.to });
-          return true;
-        } catch {
-          return false;
-        }
-      }
 
       if (stepIndex >= puzzle.solution.length) return false;
       const expectedUci = puzzle.solution[stepIndex];
@@ -347,32 +262,14 @@ export default function DailyPuzzlePage(): React.JSX.Element {
         return false;
       }
     },
-    [fen, puzzle, stepIndex, progress, updateProgress, analyzeMode, username, reviewNodes, activeReviewId, variations.length]
+    [fen, puzzle, stepIndex, progress, updateProgress, username]
   );
 
-  const { lines: liveLines, depth: liveDepth } = useLiveAnalysis(fen, {
-    enabled: analyzeMode,
-    multipv: 3,
-    movetimeMs: 2000,
-  });
-
-  const liveLine = liveLines[0];
-  const liveEval = liveLine
-    ? liveLine.mate
-      ? Math.sign(liveLine.mate) * (999 - Math.abs(liveLine.mate))
-      : (liveLine.cp ?? 0) / 100
-    : 0;
-
-  const bestMoveArrow = useMemo(() => {
-    if (!analyzeMode || !liveLine?.pv?.[0] || liveLine.pv[0].length < 4) return null;
-    return { from: liveLine.pv[0].slice(0, 2), to: liveLine.pv[0].slice(2, 4) };
-  }, [analyzeMode, liveLine]);
-
   const hintArrows = useMemo<Array<[string, string, string]>>(() => {
-    if (analyzeMode || !puzzle || hintLevel < 2 || stepIndex >= puzzle.solution.length) return [];
+    if (!puzzle || hintLevel < 2 || stepIndex >= puzzle.solution.length) return [];
     const uci = puzzle.solution[stepIndex];
     return [[uci.slice(0, 2), uci.slice(2, 4), "#81b64c"]];
-  }, [analyzeMode, puzzle, hintLevel, stepIndex]);
+  }, [puzzle, hintLevel, stepIndex]);
 
   return (
     <NavigationShell>
@@ -399,58 +296,17 @@ export default function DailyPuzzlePage(): React.JSX.Element {
           </div>
         ) : (
           <AnalysisWorkspace
-            board={<>
-              {analyzeMode && (
-                <div className="analysis-eval-top">
-                  <EvalBar
-                    orientation="horizontal"
-                    boardOrientation={boardOrientation}
-                    evaluation={liveEval}
-                    fen={fen}
-                    liveMate={liveLine?.mate}
-                    continuation={liveLine?.pv}
-                  />
-                </div>
-              )}
-              <div className="analysis-board-row w-full flex items-stretch gap-2">
-                {analyzeMode && (
-                  <div className="analysis-eval-side shrink-0">
-                    <EvalBar
-                      orientation="vertical"
-                      boardOrientation={boardOrientation}
-                      evaluation={liveEval}
-                      fen={fen}
-                      liveMate={liveLine?.mate}
-                      continuation={liveLine?.pv}
-                    />
-                  </div>
-                )}
-                <div className="flex-1 min-w-0">
-                  <ChessBoard
-                    id="daily-puzzle-board"
-                    position={fen}
-                    lastMove={lastMove}
-                    boardOrientation={boardOrientation}
-                    onPieceDrop={handlePieceDrop}
-                    arrows={hintArrows}
-                    bestMoveArrow={bestMoveArrow}
-                    classification={!analyzeMode && completed && activeReviewId === solutionNodes.at(-1)?.id ? (progress?.status === "solved" ? "BEST" : "GOOD") : undefined}
-                    badgeSquare={!analyzeMode && completed ? lastMove?.to : undefined}
-                    mode={completed && !analyzeMode ? "review" : "interactive"}
-                    premoveColor={!completed ? puzzle.playerColor : undefined}
-                    premoveResetKey={attempt}
-                  />
-                </div>
-              </div>
-              {completed && (
-                <MoveNavigation
-                  onPrev={() => activeNode && selectReviewNode(activeNode.parentId)}
-                  onNext={() => nextNode && selectReviewNode(nextNode.id)}
-                  canPrev={Boolean(activeNode)}
-                  canNext={Boolean(nextNode)}
-                />
-              )}
-            </>}
+            board={<ChessBoard
+              id="daily-puzzle-board"
+              position={fen}
+              lastMove={lastMove}
+              boardOrientation={boardOrientation}
+              onPieceDrop={handlePieceDrop}
+              arrows={hintArrows}
+              mode={completed ? "review" : "interactive"}
+              premoveColor={!completed ? puzzle.playerColor : undefined}
+              premoveResetKey={attempt}
+            />}
             tools={
               <div className="flex flex-col gap-3 w-full">
                 <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-4 w-full">
@@ -502,7 +358,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     <button
                       type="button"
                       onClick={handleHint}
-                      disabled={completed || analyzeMode}
+                      disabled={completed}
                       className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#e0deda]"
                     >
                       {hintLevel === 0 ? "Hint" : "Show Move"}
@@ -510,7 +366,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     <button
                       type="button"
                       onClick={handleRevealSolution}
-                      disabled={completed || analyzeMode}
+                      disabled={completed}
                       className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#d4b184]"
                     >
                       Solution
@@ -524,17 +380,9 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     </button>
                   </div>
 
-                  {completed && (
-                    <button
-                      type="button"
-                      onClick={() => setAnalyzeMode((v) => !v)}
-                      className={`w-full py-2.5 rounded-xl text-xs font-extrabold transition-colors ${
-                        analyzeMode
-                          ? "border border-[#484541] bg-[#1b1a17] text-[#e0deda] hover:bg-[#302e2a]"
-                          : "bg-[#81b64c] hover:bg-[#72a342] text-white"
-                      }`}
-                    >
-                      {analyzeMode ? "Hide Stockfish Analysis" : "Analyze with Stockfish"}
+                  {(completed || progress?.status === "solved" || progress?.revealedSolution) && analysisUrl && (
+                    <button type="button" onClick={() => router.push(analysisUrl)} className="w-full py-2.5 rounded-xl bg-[#81b64c] text-xs font-extrabold text-white">
+                      Analyze with Stockfish
                     </button>
                   )}
 
@@ -551,17 +399,6 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                   </div>
                 </div>
 
-                {analyzeMode && (
-                  <AnalysisLines
-                    fen={fen}
-                    lines={liveLines}
-                    depth={liveDepth}
-                    multipv={3}
-                    enabled={analyzeMode}
-                    waiting={false}
-                  />
-                )}
-                {completed && <MoveTree nodes={reviewNodes} activeId={activeReviewId} onSelect={selectReviewNode} />}
               </div>
             }
           />

@@ -14,7 +14,6 @@ export function useAnalysisFocus() { return useContext(FocusContext); }
 export default function NavigationShell({ children }: NavigationShellProps): React.JSX.Element {
   const pathname = usePathname();
   const analysisPage = /^\/(analyse|analysis|analyze)(\/|$)/.test(pathname);
-  const workspacePage = analysisPage || pathname.startsWith("/play");
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [focused, setFocused] = useState(false);
   const [compactNav, setCompactNav] = useState(false);
@@ -207,7 +206,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
     <div ref={shellRef} className={`workspace-shell min-h-screen text-[#e0deda] flex flex-col md:flex-row ${focused ? "analysis-focus" : ""}`}>
       {/* Desktop Sidebar (hidden on mobile) */}
       <aside
-        className={`hidden ${workspacePage ? "" : "md:flex"} flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
+        className={`hidden md:flex flex-col fixed top-0 bottom-0 left-0 z-40 bg-[#1b1a17] border-r border-[#2d2b27] transition-all duration-300 ease-in-out ${
           isCollapsed ? "w-20" : "w-64"
         }`}
       >
@@ -283,7 +282,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       {/* Main Content Area */}
       <main
         className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${
-          workspacePage ? "" : isCollapsed ? "md:pl-20" : "md:pl-64"
+          isCollapsed ? "md:pl-20" : "md:pl-64"
         } pb-24 md:pb-0`}
       >
         {children}
