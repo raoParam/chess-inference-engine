@@ -19,6 +19,7 @@ export function extractPgnResult(pgn?: string): string | null {
 
 interface UseReviewNavigationOptions {
   moves: MoveAnalysis[];
+  enabled?: boolean;
   initialIndex?: number;
   pgn?: string;
   onBeforeNavigate?: () => void;
@@ -28,6 +29,7 @@ interface UseReviewNavigationOptions {
 
 export function useReviewNavigation({
   moves,
+  enabled = true,
   initialIndex,
   pgn,
   onBeforeNavigate,
@@ -210,9 +212,10 @@ export function useReviewNavigation({
   );
 
   useEffect(() => {
+    if (!enabled) return;
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleKeyDown]);
+  }, [enabled, handleKeyDown]);
 
   return {
     selectedMoveIndex,

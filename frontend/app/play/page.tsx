@@ -22,6 +22,7 @@ import {
 } from "@/lib/bots/botConfig";
 import { saveBotGame } from "@/lib/bots/botStorage";
 import { recordLearningActivity } from "@/lib/streak/learningStreak";
+import { useOpeningName } from "@/lib/hooks/useOpeningName";
 
 interface PlayedMove {
   san: string;
@@ -81,6 +82,8 @@ function PlayBotsContent(): React.JSX.Element {
   const [moves, setMoves] = useState<PlayedMove[]>([]);
   const [outcome, setOutcome] = useState<GameOutcome | null>(null);
   const [botThinking, setBotThinking] = useState(false);
+  const openingMoves = useMemo(() => moves.map(move => move.uci), [moves]);
+  const opening = useOpeningName(openingMoves, gameStarted);
 
   const [whiteTime, setWhiteTime] = useState<number | null>(300);
   const [blackTime, setBlackTime] = useState<number | null>(300);
@@ -459,6 +462,7 @@ function PlayBotsContent(): React.JSX.Element {
         />
 
         <AnalysisWorkspace
+          opening={opening}
           board={<>
             <AnalysisPlayerRow
               color={boardOrientation === "white" ? "black" : "white"}

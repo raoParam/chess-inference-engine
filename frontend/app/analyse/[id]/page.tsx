@@ -14,7 +14,7 @@ import ExplanationPanel from "@/components/ExplanationPanel";
 import EvalBar from "@/components/EvalBar";
 import SettingsSheet from "@/components/SettingsSheet";
 import AnalysisLines from "@/components/AnalysisLines";
-import NavigationShell from "@/components/NavigationShell";
+import NavigationShell, { useAnalysisFocus } from "@/components/NavigationShell";
 import { GameAnalysisResponse, getChessComGame, type MoveAnalysis } from "@/lib/api";
 import { getFallbackAvatarUrl } from "@/lib/avatars";
 import { readAnalysisPlayers } from "@/lib/analysisPlayers";
@@ -109,11 +109,11 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
 
   return (
     <NavigationShell>
-      {loaded ? <GameReview key={id} initial={loaded.initial} meta={loaded.meta} /> :
+      {loaded ? <GameReview key={id} initial={loaded.initial} meta={loaded.meta} /> : loadError ?
         <div className="mx-auto max-w-lg p-8 text-center text-sm text-[#bcbcbc]" role="status">
-          {loadError || "Loading game…"}
-          {loadError && <Link href="/" className="block mt-4 font-semibold text-[#a5ce76]">Back to game library</Link>}
-        </div>}
+          {loadError}
+          <Link href="/" className="block mt-4 font-semibold text-[#a5ce76]">Back to game library</Link>
+        </div> : <AnalysisProgressModal status="Loading game…" />}
     </NavigationShell>
   );
 }
@@ -122,6 +122,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const apiKey: string = meta?.apiKey || "";
   const userProvider: string = meta?.userProvider || "gemini";
   const [analysisRevision, setAnalysisRevision] = useState(0);
+  const [analysisStarted, setAnalysisStarted] = useState(false);
+  const { focused, toggleFocus } = useAnalysisFocus();
+  const analysisActive = analysisStarted || focused;
   const streamPgn: string | null = (meta?.isFast || analysisRevision > 0) && meta?.pgn ? meta.pgn : null;
   const chessComGameUuid: string | null = meta?.chessComGameUuid || null;
 
@@ -222,6 +225,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     handleSelectMove,
   } = useReviewNavigation({
     moves,
+    enabled: analysisActive && !waitingForClassification && !classificationFailed,
     pgn: meta?.pgn,
     onBeforeNavigate: () => exitExploreMode(),
     onStep: step => navigateVariation(step),
@@ -299,18 +303,26 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const playerData = useMemo(() => readAnalysisPlayers(meta || {}), [meta]);
   const knownOpening = playerData.opening.name || summary.opening_name;
   const bookOpening = useOpeningName(parsedGame?.ucis || [], !knownOpening && parsedGame?.fens[0] === DEFAULT_POSITION);
-  const opening = {
+  const gameOpening = {
     name: knownOpening || bookOpening?.name,
     eco: playerData.opening.eco || summary.opening_eco || bookOpening?.eco,
   };
+  const openingMoves = useMemo(() => [
+    ...(parsedGame?.ucis.slice(0, selectedMoveIndex + 1) || []),
+    ...(activeVariation ? variationLine.map(node => node.uci) : []),
+  ], [parsedGame, selectedMoveIndex, activeVariation, variationLine]);
+  const positionOpening = useOpeningName(openingMoves, parsedGame?.fens[0] === DEFAULT_POSITION);
+  const opening = analysisActive ? positionOpening || (!exploreMode ? gameOpening : undefined) : gameOpening;
   const clocks: { white?: string; black?: string } = exploreMode ? {} : playerData.clocks[selectedMoveIndex + 1] || {};
   const whitePlayer = { ...playerData.white, clock: clocks.white, avatar: meta?.white?.avatar };
   const blackPlayer = { ...playerData.black, clock: clocks.black, avatar: meta?.black?.avatar };
   const gameResult = computeGameResult(liveFen, exploreMode);
-  const scanning = waitingForClassification && !classificationFailed || status === "streaming" || scan !== null;
+  const chessComProgress = chessComAnalysis.progress;
+  const chessComRunning = Boolean(chessComGameUuid && !["idle", "complete", "failed"].includes(chessComProgress.stage));
+  const scanning = !classificationFailed && (waitingForClassification || chessComRunning || status === "streaming" || scan !== null);
 
   const { lines: liveLines, depth: liveDepth } = useLiveAnalysis(liveFen, {
-    enabled: analysisOn && !scanning,
+    enabled: analysisOn && analysisActive && !scanning && !classificationFailed,
     multipv,
     movetimeMs,
   });
@@ -329,33 +341,55 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const displayedAnalysis = exploreMode ? exploreResult : waitingForClassification ? null : currentAnalysis;
   const classificationPending = exploreMode ? exploreLoading !== null : waitingForClassification && !classificationFailed;
   const liveLine = liveLines[0];
-  const displayedEval = displayedAnalysis?.eval_after ?? (liveLine
+  const displayedEval = liveLine
     ? liveLine.mate ? Math.sign(liveLine.mate) * (999 - Math.abs(liveLine.mate)) : (liveLine.cp ?? 0) / 100
-    : undefined);
+    : displayedAnalysis?.eval_after;
 
-  const chessComProgress = chessComAnalysis.progress;
-  const chessComRunning = chessComGameUuid && !["idle", "complete", "failed"].includes(chessComProgress.stage);
-  const chessComPercentage = chessComProgress.percentage ?? (
+  const scanPercentage = scan
+    ? Math.round((scan.phase === 1 ? 10 : 70) + (scan.phase === 1 ? 60 : 25) * scan.done / Math.max(1, scan.total))
+    : undefined;
+  const chessComPercentage = scanPercentage ?? (
     chessComProgress.stage === "loading" ? 5 :
     chessComProgress.stage === "validating" ? 10 :
     chessComProgress.stage === "initializing" ? 15 :
     chessComProgress.stage === "coaching" ? 85 :
     chessComProgress.stage === "saving" ? 95 : 0
   );
+  const retryAnalysis = () => {
+    if (focused) toggleFocus();
+    setAnalysisStarted(false);
+    if (chessComGameUuid) void chessComAnalysis.run(true);
+    else setAnalysisRevision(revision => revision + 1);
+  };
+
+  if (scanning) {
+    return <AnalysisProgressModal
+      status={chessComGameUuid ? chessComProgress.status || "Preparing game analysis…" :
+        scan ? (scan.phase === 1 ? "Stockfish is evaluating positions…" : "Reviewing critical moves…") : "Preparing game analysis…"}
+      progress={chessComGameUuid ? chessComPercentage : scanPercentage}
+    />;
+  }
+
+  if (classificationFailed) {
+    return (
+      <div className="flex-1 p-4 max-w-lg w-full mx-auto space-y-4">
+        <AnalysisHeader title="Game review" showControls={false} />
+        <div className="rounded-xl border border-[#484541] bg-[#262522] p-5 text-center space-y-3" role="status">
+          <p className="text-sm text-[#e0deda]">{chessComAnalysis.error || "Game analysis failed. Please try again."}</p>
+          <button type="button" onClick={retryAnalysis} className="review-start-button">Retry analysis</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
-      {chessComRunning && (
-        <AnalysisProgressModal
-          status={chessComProgress.status}
-          progress={chessComPercentage}
-        />
-      )}
-      <AnalysisHeader onSettings={() => setShowSettings(true)} />
+      <AnalysisHeader showControls={analysisActive}
+        onSettings={() => setShowSettings(true)} onFlipBoard={toggleOrientation} />
 
       <AnalysisWorkspace
         opening={opening}
-        review
+        review={{ started: analysisStarted, onChange: setAnalysisStarted }}
         evalPlacement={evalPlacement}
         report={<GameReviewCard moves={moves} fens={mainFens} white={whitePlayer} black={blackPlayer}
           favourite={{
@@ -430,9 +464,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
                     ? exploreLastMove?.to
                     : (lastMoveSquares?.to || currentAnalysis?.position_delta?.to_square || (currentAnalysis?.move_uci && currentAnalysis.move_uci.length >= 4 ? currentAnalysis.move_uci.slice(2, 4) : undefined))
                 }
-                bestMoveArrow={analysisOn ? bestMoveArrow : null}
+                bestMoveArrow={analysisOn && analysisActive ? bestMoveArrow : null}
                 boardOrientation={boardOrientation}
-                mode="interactive"
+                mode={analysisActive ? "interactive" : "review"}
                 onPieceDrop={(from, to, promotion) => {
                   const next = moves[selectedMoveIndex + 1]?.move_uci;
                   if (!exploreMode && next && (next === from + to || next === from + to + promotion)) {
@@ -446,13 +480,13 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           </div>
 
           <AnalysisPlayerRow color={boardOrientation} player={boardOrientation === "white" ? whitePlayer : blackPlayer} />
-            <MoveNavigation
+          {analysisActive && <MoveNavigation
               onPrev={goToPrevMove}
               onNext={goToNextMove}
               canPrev={stripIndex >= 0}
               canNext={stripIndex < stripMoves.length - 1}
-            />
-          {exploreMode && (
+            />}
+          {analysisActive && exploreMode && (
             <button type="button" onClick={exitExploreMode}
               className="w-full max-w-[540px] rounded-lg border border-[#81b64c]/40 bg-[#81b64c]/15 px-3 py-2 text-xs font-bold text-[#a5ce76]">
               Return to game
@@ -460,7 +494,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           )}
         </>}
         tools={<>
-          <div className="order-2 w-full">
+          <div className="w-full">
             <AnalysisLines
               fen={liveFen}
               lines={liveLines}
@@ -471,12 +505,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />
           </div>
 
-          <div className="order-3 w-full flex flex-col gap-2">
-            {opening?.name && (
-              <div className="w-full rounded-lg border border-[#363430] bg-[#262522] px-3 py-2 text-sm font-medium text-[#e0deda]">
-                {opening.name}
-              </div>
-            )}
+          <div className="w-full">
             <MoveTree nodes={treeNodes} activeId={selectedTreeId} onSelect={selectTreeNode} />
           </div>
         </>}
@@ -488,10 +517,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         onFlipBoard={toggleOrientation}
         actions={[{
           label: "Re-analyze",
-          onClick: () => {
-            if (chessComGameUuid) void chessComAnalysis.run(true);
-            else setAnalysisRevision(revision => revision + 1);
-          },
+          onClick: retryAnalysis,
           disabled: Boolean(chessComRunning) || gameHook.status === "streaming",
         }]}
         useLlm={useLlm}

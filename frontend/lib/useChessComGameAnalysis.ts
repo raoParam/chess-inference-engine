@@ -146,7 +146,7 @@ export function useChessComGameAnalysis(
       latestEval = evals;
       if (controller.signal.aborted) return null;
 
-      setProgress({ stage: "coaching", status: "Generating coaching explanations…" });
+      setProgress({ stage: "coaching", status: "Classifying game moves…" });
       const result = await analyzeGameWithEvals(pgn, latestEval);
       if (controller.signal.aborted) return null;
 

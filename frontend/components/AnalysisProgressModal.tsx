@@ -79,7 +79,7 @@ export default function AnalysisProgressModal({
             <h2 id="analysis-progress-title" className="text-base font-bold text-white">
               Analyzing your game
             </h2>
-            <p className="mt-1 text-xs text-[#a8a6a2]">{status}</p>
+            <p className="mt-1 text-xs text-[#a8a6a2]" aria-live="polite">{status}</p>
           </div>
         </div>
 
@@ -96,7 +96,7 @@ export default function AnalysisProgressModal({
           aria-label="Game analysis progress"
         >
           <div
-            className="h-full rounded-full bg-[#81b64c] transition-[width] duration-300 ease-out"
+            className={`h-full rounded-full bg-[#81b64c] transition-[width] duration-300 ease-out ${progress === undefined ? "motion-safe:animate-pulse" : ""}`}
             style={{ width: typeof progress === "number" ? `${progress}%` : "35%" }}
           />
         </div>

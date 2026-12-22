@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { useAnalysisFocus } from "@/components/NavigationShell";
@@ -17,10 +17,12 @@ export function AnalysisHeader({
   onSettings,
   onFlipBoard,
   title = "Analysis",
+  showControls = true,
 }: {
   onSettings?: () => void;
   onFlipBoard?: () => void;
   title?: string;
+  showControls?: boolean;
 }) {
   const { focused, toggleFocus } = useAnalysisFocus();
   const controlClass = "size-11 grid place-items-center rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors";
@@ -32,7 +34,7 @@ export function AnalysisHeader({
         </svg>
       </Link>
       <h1 className="text-center text-base sm:text-lg font-bold text-white">{title}</h1>
-      <div className="flex items-center gap-0.5">
+      {showControls ? <div className="flex items-center gap-0.5">
         {onFlipBoard && (
           <button type="button" onClick={onFlipBoard} title="Flip board" aria-label="Flip board" className={controlClass}>
             <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -53,7 +55,7 @@ export function AnalysisHeader({
             </svg>
           </button>
         )}
-      </div>
+      </div> : <div />}
     </header>
   );
 }
@@ -104,23 +106,34 @@ export function MoveNavigation({ onPrev, onNext, canPrev, canNext }: {
   );
 }
 
-export function AnalysisWorkspace({ board, tools, coach, report, review = false, evalPlacement = "auto" }: {
+export function AnalysisWorkspace({ board, tools, coach, report, review, evalPlacement = "auto", opening }: {
   board: ReactNode;
   tools: ReactNode;
   coach?: ReactNode;
   report?: ReactNode;
-  review?: boolean;
+  review?: { started: boolean; onChange: (started: boolean) => void };
   evalPlacement?: "auto" | "top" | "side";
   opening?: { name?: string; eco?: string };
 }) {
   const { focused, toggleFocus } = useAnalysisFocus();
-  const [started, setStarted] = useState(false);
+  const toolsRef = useRef<HTMLElement>(null);
+  const started = review?.started;
+  const onReviewChange = review?.onChange;
+  const [hasStarted, setHasStarted] = useState(Boolean(started));
+  const overview = Boolean(review && !started && !focused);
+  useEffect(() => {
+    if (focused && started === false) onReviewChange?.(true);
+  }, [focused, started, onReviewChange]);
+
   const changeReview = (value: boolean) => {
-    setStarted(value);
+    setHasStarted(true);
+    if (!value && focused) toggleFocus();
+    onReviewChange?.(value);
+    toolsRef.current?.scrollTo({ top: 0 });
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   return (
-    <div className="analysis-workspace" data-review={review ? (started || focused ? "analysis" : "overview") : "free"} data-eval-placement={evalPlacement}>
+    <div className="analysis-workspace" data-review={review ? (overview ? "overview" : "analysis") : "free"} data-eval-placement={evalPlacement}>
       {focused && (
         <button type="button" onClick={toggleFocus} aria-label="Exit full screen" title="Exit full screen"
           className="analysis-focus-close size-11 grid place-items-center rounded-xl border border-[#393939] bg-[#1d1d1d] text-[#ddd] hover:text-white hover:bg-[#303030] shadow-lg">
@@ -130,16 +143,29 @@ export function AnalysisWorkspace({ board, tools, coach, report, review = false,
         </button>
       )}
       <section className="analysis-board-column">
+        {opening?.name && (
+          <div className="analysis-opening" title={opening.name} aria-label="Opening">
+            {opening.eco && <span className="analysis-opening-eco">{opening.eco}</span>}
+            <span className="min-w-0">{opening.name}</span>
+          </div>
+        )}
         {board}
       </section>
-      <section className="analysis-tools-column">
-        {review && !focused && <button type="button" className="review-overview-link" onClick={() => changeReview(false)}>← Game review</button>}
-        {coach && <div className="analysis-coach">{coach}</div>}
-        {report && <div className="analysis-report-section">
-          {report}
-          {review && !started && !focused && <button type="button" className="review-start-button" onClick={() => changeReview(true)}>Start analysis</button>}
-        </div>}
-        <div className="analysis-detail-tools">{tools}</div>
+      <section className="analysis-tools-column" ref={toolsRef}>
+        {overview ? (
+          <div className="analysis-report-section">
+            {report}
+            <button type="button" className="review-start-button" onClick={() => changeReview(true)}>
+              {hasStarted ? "Resume analysis" : "Start analysis"}
+            </button>
+          </div>
+        ) : (
+          <>
+            {review && <button type="button" className="review-overview-link" onClick={() => changeReview(false)}>← Game review</button>}
+            {coach && <div className="analysis-coach">{coach}</div>}
+            <div className="analysis-detail-tools">{tools}</div>
+          </>
+        )}
       </section>
     </div>
   );

@@ -13,7 +13,7 @@ import MoveTree from "@/components/MoveTree";
 import GameReviewCard from "@/components/GameReviewCard";
 import { favouritePgnId } from "@/lib/favouriteGames";
 import SettingsSheet from "@/components/SettingsSheet";
-import NavigationShell from "@/components/NavigationShell";
+import NavigationShell, { useAnalysisFocus } from "@/components/NavigationShell";
 import { useLiveAnalysis, type PositionAnalysisSnapshot } from "@/lib/useLiveAnalysis";
 import { MoveAnalysis, analyzeEvidenceMove, explainEvidenceMove, withMoveExplanation } from "@/lib/api";
 import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
@@ -142,6 +142,10 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
     return move ? [move] : [];
   }), [pathIds, treeById]);
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number>(-1);
+  const [analysisStarted, setAnalysisStarted] = useState(true);
+  const { focused } = useAnalysisFocus();
+  const canReview = !puzzleId && playedMoves.length > 0;
+  const analysisActive = !canReview || analysisStarted || focused;
   const openingMoves = useMemo(() => playedMoves.slice(0, selectedMoveIndex + 1).map(move => move.move_uci), [playedMoves, selectedMoveIndex]);
   const opening = useOpeningName(openingMoves, !initialFenParam || initialFenParam === START_FEN);
   const [positionRevision, setPositionRevision] = useState(0);
@@ -240,7 +244,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
 
   // Live Stockfish analysis hook runs on the active board position
   const { lines, depth, snapshot: analyzedSnapshot } = useLiveAnalysis(
-    analysisOn ? positionSnapshot : null
+    analysisOn && analysisActive ? positionSnapshot : null
   );
 
   const classifyManualMove = useCallback(async (move: PlayedMoveItem, moveIndex: number, requestId: number, historyUci: string[]) => {
@@ -482,6 +486,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
 
   // Keyboard navigation with ArrowLeft / ArrowRight / Home / End / f
   useEffect(() => {
+    if (!analysisActive) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "ArrowLeft") {
@@ -502,7 +507,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handlePrev, handleNext, handleFirst, handleLast]);
+  }, [analysisActive, handlePrev, handleNext, handleFirst, handleLast]);
 
   const toggleOrientation = () => {
     setBoardOrientation((prev) => (prev === "white" ? "black" : "white"));
@@ -623,7 +628,8 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
 
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
-      <AnalysisHeader title={puzzleId ? "Puzzle Analysis" : "Analysis"} onSettings={() => setShowSettings(true)} onFlipBoard={toggleOrientation} />
+      <AnalysisHeader title={puzzleId ? "Puzzle Analysis" : "Analysis"}
+        showControls={analysisActive} onSettings={() => setShowSettings(true)} onFlipBoard={toggleOrientation} />
       {puzzleId && <div className="flex items-center justify-between text-sm px-2"><span className="text-[#a5ce76]">Puzzle completed</span><Link href="/puzzles" className="text-[#d4b184] hover:underline">Return to puzzles</Link></div>}
 
       {showPgnImport && (
@@ -673,6 +679,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
 
       <AnalysisWorkspace
         opening={opening}
+        review={canReview ? { started: analysisStarted, onChange: setAnalysisStarted } : undefined}
         evalPlacement={evalPlacement}
         report={!puzzleId && playedMoves.length > 0 && <GameReviewCard moves={playedMoves} fens={reportFens} favourite={reportPgn ? {
           id: favouritePgnId(reportPgn), pgn: reportPgn, white: { username: "White" }, black: { username: "Black" }, savedAt: 0,
@@ -734,21 +741,21 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
                 loaderAnimation={loaderAnimation}
                 bestMoveArrow={bestMoveArrow}
                 bestMoveSan={lines[0]?.sans?.[0]}
-                mode="interactive"
+                mode={analysisActive ? "interactive" : "review"}
               />
             </div>
           </div>
 
           <AnalysisPlayerRow color={boardOrientation} />
-            <MoveNavigation
+          {analysisActive && <MoveNavigation
               onPrev={handlePrev}
               onNext={handleNext}
               canPrev={selectedMoveIndex >= 0}
               canNext={selectedMoveIndex < playedMoves.length - 1}
-            />
+            />}
         </>}
         tools={<>
-          <div className="order-2 w-full">
+          <div className="w-full">
             <AnalysisLines
               fen={activeFen}
               lines={lines}
@@ -759,12 +766,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
             />
           </div>
 
-          <div className="order-3 w-full flex flex-col gap-2">
-            {opening?.name && (
-              <div className="w-full rounded-lg border border-[#363430] bg-[#262522] px-3 py-2 text-sm font-medium text-[#e0deda]">
-                {opening.name}
-              </div>
-            )}
+          <div className="w-full">
             <MoveTree
               nodes={treeMoves.map(move => ({ id: move.moveId, parentId: move.parentId, san: move.move_san, beforeFen: move.beforeFen, classification: move.classification, status: move.classificationStatus }))}
               activeId={activeMove?.moveId || null}
