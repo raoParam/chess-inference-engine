@@ -50,20 +50,44 @@ interface AnalysisProgressModalProps {
   progress?: number;
 }
 
+function createShuffledIndices(length: number): number[] {
+  const arr = Array.from({ length }, (_, i) => i);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export default function AnalysisProgressModal({
   status,
   progress,
 }: AnalysisProgressModalProps): React.JSX.Element {
-  const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * CHESS_TIPS.length));
+  const [deck, setDeck] = useState<{ order: number[]; pos: number }>(() => ({
+    order: createShuffledIndices(CHESS_TIPS.length),
+    pos: 0,
+  }));
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setTipIndex((current) => (current + 1) % CHESS_TIPS.length);
+      setDeck((curr) => {
+        const nextPos = curr.pos + 1;
+        if (nextPos < curr.order.length) {
+          return { order: curr.order, pos: nextPos };
+        }
+        // Start a fresh shuffled cycle without repeating the last shown tip immediately
+        const fresh = createShuffledIndices(CHESS_TIPS.length);
+        const lastShown = curr.order[curr.order.length - 1];
+        if (fresh.length > 1 && fresh[0] === lastShown) {
+          [fresh[0], fresh[1]] = [fresh[1], fresh[0]];
+        }
+        return { order: fresh, pos: 0 };
+      });
     }, 6500);
     return () => window.clearInterval(timer);
   }, []);
 
-  const tip = CHESS_TIPS[tipIndex];
+  const tip = CHESS_TIPS[deck.order[deck.pos]];
   const clampedProgress =
     typeof progress === "number" ? Math.max(0, Math.min(100, Math.round(progress))) : undefined;
 

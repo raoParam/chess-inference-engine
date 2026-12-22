@@ -14,6 +14,8 @@ export interface OpeningAggregate {
   losses: number;
   draws: number;
   winRate: number;
+  drawRate: number;
+  lossRate: number;
   sampleGames: UnifiedGame[];
   identified: boolean;
 }
@@ -42,9 +44,22 @@ function extractOpeningFromPgn(pgn?: string | null): { name?: string; eco?: stri
   if (!pgn) return {};
   const openingMatch = pgn.match(/\[Opening\s+"([^"]+)"\]/);
   const ecoMatch = pgn.match(/\[ECO\s+"([^"]+)"\]/);
-  const name = openingMatch?.[1] && openingMatch[1] !== "?" ? openingMatch[1] : undefined;
+  const ecoUrlMatch = pgn.match(/\[ECOUrl\s+"([^"]+)"\]/);
   const eco = ecoMatch?.[1] && ecoMatch[1] !== "?" ? ecoMatch[1] : undefined;
-  if (name) return { name, eco };
+  const headerName = openingMatch?.[1] && openingMatch[1] !== "?" ? openingMatch[1] : undefined;
+  if (headerName) return { name: headerName, eco };
+
+  if (ecoUrlMatch?.[1]) {
+    const slug = ecoUrlMatch[1].split("/openings/")[1]?.split("?")[0];
+    if (slug) {
+      const cleaned = decodeURIComponent(slug)
+        .replace(/-\d+\.\.\..*$/, "")
+        .replace(/-\d+\..*$/, "")
+        .replace(/-/g, " ")
+        .trim();
+      if (cleaned) return { name: cleaned, eco };
+    }
+  }
 
   const book = getLoadedBookTrie();
   if (book) {
@@ -62,25 +77,93 @@ function extractOpeningFromPgn(pgn?: string | null): { name?: string; eco?: stri
   return { eco };
 }
 
+// Known opening family prefixes for slug-style names without ":" or "," separators
+// (e.g. "Queens Gambit Declined Exchange Variation" -> "Queen's Gambit Declined")
+const FAMILY_PREFIXES: Array<[RegExp, string]> = [
+  [/^queen'?s gambit declined\b/i, "Queen's Gambit Declined"],
+  [/^queen'?s gambit accepted\b/i, "Queen's Gambit Accepted"],
+  [/^queen'?s gambit\b/i, "Queen's Gambit"],
+  [/^queen'?s indian defense\b/i, "Queen's Indian Defense"],
+  [/^king'?s indian defense\b/i, "King's Indian Defense"],
+  [/^king'?s indian attack\b/i, "King's Indian Attack"],
+  [/^king'?s gambit\b/i, "King's Gambit"],
+  [/^nimzo[\s-]indian defense\b/i, "Nimzo-Indian Defense"],
+  [/^gr[uü]nfeld defense\b/i, "Grünfeld Defense"],
+  [/^slav defense\b/i, "Slav Defense"],
+  [/^semi[\s-]slav defense\b/i, "Semi-Slav Defense"],
+  [/^sicilian defense\b/i, "Sicilian Defense"],
+  [/^french defense\b/i, "French Defense"],
+  [/^caro[\s-]kann defense\b/i, "Caro-Kann Defense"],
+  [/^ruy l[oó]pez\b/i, "Ruy López"],
+  [/^italian game\b/i, "Italian Game"],
+  [/^scotch game\b/i, "Scotch Game"],
+  [/^london system\b/i, "London System"],
+  [/^scandinavian defense\b/i, "Scandinavian Defense"],
+  [/^petrov'?s? defense\b/i, "Petrov's Defense"],
+  [/^pirc defense\b/i, "Pirc Defense"],
+  [/^modern defense\b/i, "Modern Defense"],
+  [/^alekhine'?s? defense\b/i, "Alekhine's Defense"],
+  [/^philidor defense\b/i, "Philidor Defense"],
+  [/^vienna game\b/i, "Vienna Game"],
+  [/^four knights game\b/i, "Four Knights Game"],
+  [/^english opening\b/i, "English Opening"],
+  [/^reti opening\b/i, "Réti Opening"],
+  [/^r[eé]ti opening\b/i, "Réti Opening"],
+  [/^dutch defense\b/i, "Dutch Defense"],
+  [/^benoni defense\b/i, "Benoni Defense"],
+  [/^benko gambit\b/i, "Benko Gambit"],
+  [/^catalan opening\b/i, "Catalan Opening"],
+  [/^bird'?s? opening\b/i, "Bird's Opening"],
+  [/^nimzowitsch[\s-]larsen attack\b/i, "Nimzowitsch-Larsen Attack"],
+  [/^trompowsky attack\b/i, "Trompowsky Attack"],
+  [/^torre attack\b/i, "Torre Attack"],
+  [/^colle system\b/i, "Colle System"],
+  [/^bogo[\s-]indian defense\b/i, "Bogo-Indian Defense"],
+  [/^old indian defense\b/i, "Old Indian Defense"],
+  [/^tarrasch defense\b/i, "Tarrasch Defense"],
+  [/^chigorin defense\b/i, "Chigorin Defense"],
+  [/^albin counter[\s-]?gambit\b/i, "Albin Countergambit"],
+  [/^englund gambit\b/i, "Englund Gambit"],
+  [/^stafford gambit\b/i, "Stafford Gambit"],
+  [/^evans gambit\b/i, "Evans Gambit"],
+  [/^danish gambit\b/i, "Danish Gambit"],
+  [/^smith[\s-]morra gambit\b/i, "Smith-Morra Gambit"],
+  [/^owen'?s? defense\b/i, "Owen's Defense"],
+  [/^van'?t kruijs opening\b/i, "Van't Kruijs Opening"],
+  [/^grob'?s? attack\b/i, "Grob's Attack"],
+  [/^polish opening\b/i, "Polish Opening"],
+  [/^center game\b/i, "Center Game"],
+  [/^bishop'?s? opening\b/i, "Bishop's Opening"],
+  [/^king'?s pawn opening\b/i, "King's Pawn Opening"],
+  [/^queen'?s pawn opening\b/i, "Queen's Pawn Opening"],
+  [/^closed game\b/i, "Closed Game"],
+  [/^open game\b/i, "Open Game"],
+];
+
 export function generalizeOpeningName(raw: string): string {
-  let name = raw.replace(/\s+/g, " ").trim();
+  let name = raw
+    .replace(/\s+/g, " ")
+    .replace(/\.{2,}.*$/, "")
+    .trim();
   if (!name) return "";
 
-  // Drop comma-separated sub-variations (e.g., "Sicilian Defense: Rossolimo Attack, Tal Variation" -> "Sicilian Defense: Rossolimo Attack")
-  if (name.includes(",")) {
-    name = name.split(",")[0].trim();
+  // Drop anything after ":" or "," so deep variations collapse into the parent opening family.
+  // E.g. "Queen's Gambit Declined: Ragozin Defense, Vienna Variation" -> "Queen's Gambit Declined"
+  // while keeping "Slav Defense" distinct from "Queen's Gambit Declined".
+  if (name.includes(":")) name = name.split(":")[0].trim();
+  if (name.includes(",")) name = name.split(",")[0].trim();
+  if (name.includes(" - ")) name = name.split(" - ")[0].trim();
+
+  // Match canonical family prefixes (handles Chess.com slug titles without punctuation)
+  for (const [pattern, canonical] of FAMILY_PREFIXES) {
+    if (pattern.test(name)) return canonical;
   }
 
-  // Drop trailing generic "Normal Variation" / "Main Line" when preceded by a family name
-  name = name.replace(/\b(Normal Variation|Main Line)\b/i, "").replace(/[:\s]+$/, "").trim();
-
-  // For space-separated ECO slug names (no colon) with >= 5 words ending in "<Sub> Variation/Line", strip the deep sub-variation
-  if (!name.includes(":")) {
-    const words = name.split(" ");
-    if (words.length >= 5 && /^(Variation|Line|Gambit|Attack)$/i.test(words[words.length - 1])) {
-      name = words.slice(0, -2).join(" ");
-    }
-  }
+  // Fallback: drop trailing generic suffixes
+  name = name
+    .replace(/\b(Normal Variation|Main Line|Modern Line|Classical Variation|Exchange Variation|Advance Variation)\b.*$/i, "")
+    .replace(/[:\-\s]+$/, "")
+    .trim();
 
   return name || raw.trim();
 }
@@ -115,6 +198,8 @@ function aggregateColor(games: UnifiedGame[], color: "white" | "black"): ColorRe
         losses: 0,
         draws: 0,
         winRate: 0,
+        drawRate: 0,
+        lossRate: 0,
         sampleGames: [],
         identified: info.identified,
       };
@@ -125,7 +210,10 @@ function aggregateColor(games: UnifiedGame[], color: "white" | "black"): ColorRe
     if (game.result === "win") agg.wins++;
     else if (game.result === "loss") agg.losses++;
     else if (game.result === "draw") agg.draws++;
-    agg.sampleGames.push(game);
+    // Keep up to 25 most recent sample games per opening for fast browsing
+    if (agg.sampleGames.length < 25) {
+      agg.sampleGames.push(game);
+    }
   }
 
   const entries = Array.from(map.values()).map((entry) => {
@@ -133,6 +221,8 @@ function aggregateColor(games: UnifiedGame[], color: "white" | "black"): ColorRe
     return {
       ...entry,
       winRate: decided > 0 ? Math.round((entry.wins / decided) * 100) : 0,
+      drawRate: decided > 0 ? Math.round((entry.draws / decided) * 100) : 0,
+      lossRate: decided > 0 ? Math.round((entry.losses / decided) * 100) : 0,
       sampleGames: entry.sampleGames.sort((a, b) => b.playedAtMs - a.playedAtMs),
     };
   });

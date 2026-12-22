@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import AppearanceSettings from "@/components/AppearanceSettings";
+import AvatarPickerModal from "@/components/AvatarPickerModal";
 import ProfileStatistics from "@/components/ProfileStatistics";
 import LearningStreakCard from "@/components/LearningStreakCard";
 import { useChessCom } from "@/lib/ChessComContext";
-import { getFallbackAvatarUrl } from "@/lib/avatars";
+import { getFallbackAvatarUrl, useUserAvatar } from "@/lib/avatars";
 import { updateFavourite, useFavouriteGames } from "@/lib/favouriteGames";
 
 export default function ProfilePage(): React.JSX.Element {
@@ -19,7 +20,9 @@ export default function ProfilePage(): React.JSX.Element {
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [newAccountInput, setNewAccountInput] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [favouriteError, setFavouriteError] = useState("");
+  const activeAvatar = useUserAvatar(username || "guest");
   const [analysisMode, setAnalysisMode] = useState<"none" | "setup" | "import">("none");
   const [fenInput, setFenInput] = useState("");
   const [importInput, setImportInput] = useState("");
@@ -90,7 +93,33 @@ export default function ProfilePage(): React.JSX.Element {
 
         {settingsOpen ? (
           <>
-            <div className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
+            <div className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6 flex flex-col gap-5">
+              <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#363430]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setAvatarPickerOpen(true)}
+                    aria-label="Change avatar"
+                    className="relative size-14 rounded-2xl overflow-hidden bg-[#1b1a17] border border-[#484541] hover:border-[#81b64c] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+                  >
+                    {activeAvatar && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={activeAvatar} alt="Your avatar" className="size-full object-cover" />
+                    )}
+                  </button>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-white">Avatar</h2>
+                    <p className="text-xs text-[#a8a6a2]">Choose from 256 avatars or upload your own.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAvatarPickerOpen(true)}
+                  className="min-h-[40px] shrink-0 rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-3.5 py-2 text-xs font-extrabold text-[#1d2817] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+                >
+                  Change Avatar
+                </button>
+              </div>
               <AppearanceSettings />
             </div>
             <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
@@ -275,12 +304,23 @@ export default function ProfilePage(): React.JSX.Element {
         ) : profile && username ? (
           <div className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={getFallbackAvatarUrl(username)}
-                alt=""
-                className="w-20 h-20 rounded-2xl object-cover bg-[#1b1a17]"
-              />
+              <button
+                type="button"
+                onClick={() => setAvatarPickerOpen(true)}
+                aria-label="Change avatar"
+                title="Click to pick or upload an avatar"
+                className="group relative w-20 h-20 rounded-2xl overflow-hidden bg-[#1b1a17] border border-[#363430] hover:border-[#81b64c] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={activeAvatar || getFallbackAvatarUrl(username)}
+                  alt=""
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[10px] font-bold text-white py-0.5 text-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  Edit
+                </span>
+              </button>
               <div className="flex-1 min-w-0 text-center sm:text-left">
                 <p className="text-xl font-bold text-white break-words">{profileName || username}</p>
                 {profileName && profileName.toLowerCase() !== username.toLowerCase() && (
@@ -548,12 +588,17 @@ export default function ProfilePage(): React.JSX.Element {
         <LearningStreakCard username={username} variant="detailed" />
         </>}
 
-        <div className="flex justify-start">
+        <div className="hidden md:flex justify-start">
           <Link href="/analyse" className="text-sm font-bold text-[#81b64c] hover:text-[#9bd15d]">
             Open board analysis →
           </Link>
         </div>
       </div>
+      <AvatarPickerModal
+        open={avatarPickerOpen}
+        onClose={() => setAvatarPickerOpen(false)}
+        accountKey={username || "guest"}
+      />
     </NavigationShell>
   );
 }

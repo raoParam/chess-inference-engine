@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import NavigationShell from "@/components/NavigationShell";
 import BotAvatar from "@/components/BotAvatar";
-import LearningStreakCard from "@/components/LearningStreakCard";
 import { MiniBoard } from "@/components/MiniBoard";
 import { useChessCom } from "@/lib/ChessComContext";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
@@ -22,7 +21,7 @@ import {
   type ReconstructedPuzzle,
 } from "@/lib/puzzles/dailyPuzzle";
 import { getLearningStreakSummary, subscribeStreakUpdates } from "@/lib/streak/learningStreak";
-import { getFallbackAvatarUrl } from "@/lib/avatars";
+import { useUserAvatar } from "@/lib/avatars";
 import { getLatestAnalysis, subscribeAnalysisStatus, type StoredAnalysisStatus } from "@/lib/analysisStorage";
 import "./game-library.css";
 
@@ -194,6 +193,7 @@ export default function HomePage() {
   };
 
   const WhiteKing = SVG_PIECES.wk;
+  const userAvatar = useUserAvatar(username || "guest");
   const streakColors =
     currentStreak >= 14
       ? { text: "text-[#fca5a5]", flame: "#ef4444", inner: "#fde047" }
@@ -238,11 +238,11 @@ export default function HomePage() {
               title={username ? `Profile (${username})` : "Connect Chess.com profile"}
               className="shrink-0 min-h-[44px] min-w-[44px] grid place-items-center rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
             >
-              {username ? (
+              {userAvatar ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={getFallbackAvatarUrl(username)}
-                  alt={username}
+                  src={userAvatar}
+                  alt={username || "Profile"}
                   className="size-8 rounded-full object-cover"
                 />
               ) : (
@@ -347,10 +347,8 @@ export default function HomePage() {
           </span>
         </Link>
 
-        {/* Learning Progress: Streak + Opening Repertoire Preview */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 sm:gap-3" aria-label="Learning progress">
-          <LearningStreakCard username={username} variant="compact" />
-
+        {/* Opening Repertoire Preview */}
+        <section aria-label="Opening repertoire preview">
           <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3 sm:p-4 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9e9b94]">Opening Repertoire</p>
@@ -417,53 +415,67 @@ export default function HomePage() {
               No recent games yet. Play a bot match or connect your Chess.com profile!
             </div>
           ) : (
-            <div className="divide-y divide-[#363430]/70 rounded-xl bg-[#1b1a17] overflow-hidden">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {recentGames.map((game) => {
                 const status = analysisStatuses[game.sourceId];
-                const dateStr = game.playedAtMs
-                  ? new Date(game.playedAtMs).toLocaleDateString(undefined, { month: "short", day: "numeric" })
-                  : "—";
+                const whiteIsPlayer = game.playerColor === "white";
+                const whiteName = whiteIsPlayer ? game.playerName : game.opponentName;
+                const whiteRating = whiteIsPlayer ? game.playerRating : game.opponentRating;
+                const blackName = whiteIsPlayer ? game.opponentName : game.playerName;
+                const blackRating = whiteIsPlayer ? game.opponentRating : game.playerRating;
                 return (
                   <button
                     key={game.uid}
                     type="button"
                     onClick={() => void handleOpenGame(game)}
-                    className="w-full min-h-[48px] text-left px-3 py-2.5 hover:bg-[#262522] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c]"
+                    className="w-full text-left rounded-xl bg-[#1b1a17] hover:bg-[#2a2824] border border-[#363430]/80 hover:border-[#81b64c]/60 p-3 flex flex-col gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          aria-hidden="true"
-                          className={`size-2.5 rounded-sm border border-[#918a7e] shrink-0 ${game.playerColor === "white" ? "bg-[#f5f2eb]" : "bg-[#171614]"}`}
-                        />
-                        <span className="sr-only">{game.playerColor === "white" ? "White" : "Black"}</span>
-                        <span className="text-sm font-bold text-white truncate">
-                          vs {game.opponentName}
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span aria-hidden="true" className="size-2.5 rounded-sm bg-[#f5f2eb] border border-[#918a7e] shrink-0" />
+                          <span className="sr-only">White:</span>
+                          <span className="text-xs sm:text-sm font-bold text-white truncate">{whiteName}</span>
+                        </div>
+                        <span className="text-xs font-mono text-[#a8a6a2] tabular-nums shrink-0">
+                          {whiteRating ?? "—"}
                         </span>
-                        {game.opponentRating && (
-                          <span className="text-xs font-mono text-[#9e9b94] shrink-0">({game.opponentRating})</span>
-                        )}
                       </div>
-                      <p className="text-xs text-[#9e9b94] mt-0.5 truncate">
-                        {game.source === "bot" ? "Bot" : "Chess.com"} · {game.timeControlLabel} · {dateStr}
-                        {game.openingName ? ` · ${game.openingName}` : ""}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span aria-hidden="true" className="size-2.5 rounded-sm bg-[#171614] border border-[#918a7e] shrink-0" />
+                          <span className="sr-only">Black:</span>
+                          <span className="text-xs sm:text-sm font-bold text-white truncate">{blackName}</span>
+                        </div>
+                        <span className="text-xs font-mono text-[#a8a6a2] tabular-nums shrink-0">
+                          {blackRating ?? "—"}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-4.5 sm:pl-0">
-                      <span
-                        className={`text-xs font-bold capitalize px-2 py-0.5 rounded ${
-                          game.result === "win"
-                            ? "bg-[#81b64c]/20 text-[#a5ce76]"
-                            : game.result === "loss"
-                              ? "bg-[#e07871]/20 text-[#e07871]"
-                              : "bg-[#363430] text-[#d1cec7]"
-                        }`}
-                      >
-                        {game.result}
-                      </span>
-                      <span className="text-xs font-semibold text-[#a5ce76]">
-                        {status === "completed" ? "Reviewed" : "Review ↗"}
-                      </span>
+
+                    <div className="pt-2 border-t border-[#363430]/60 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-[#b9b6af] truncate">{game.timeControlLabel}</span>
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#262522] text-[#a8a6a2] shrink-0">
+                          {game.source === "bot" ? "Bot" : "Chess.com"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`text-xs font-bold capitalize px-2 py-0.5 rounded ${
+                            game.result === "win"
+                              ? "bg-[#81b64c]/20 text-[#a5ce76]"
+                              : game.result === "loss"
+                                ? "bg-[#e07871]/20 text-[#e07871]"
+                                : "bg-[#363430] text-[#d1cec7]"
+                          }`}
+                        >
+                          {game.result}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#a5ce76]">
+                          {status === "completed" ? "Reviewed" : "Review ↗"}
+                        </span>
+                      </div>
                     </div>
                   </button>
                 );

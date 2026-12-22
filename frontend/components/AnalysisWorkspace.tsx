@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { useAnalysisFocus } from "@/components/NavigationShell";
-import { getFallbackAvatarUrl, warmAvatarUrl } from "@/lib/avatars";
+import { useUserAvatar, warmAvatarUrl } from "@/lib/avatars";
 
 export interface AnalysisPlayer {
   name: string;
@@ -63,15 +63,18 @@ export function AnalysisHeader({
 export function PlayerAvatar({ color, player }: { color: "white" | "black"; player?: AnalysisPlayer }) {
   const King = SVG_PIECES[color === "white" ? "wk" : "bk"];
   const [failedUrl, setFailedUrl] = useState<string>();
-  const fallbackSrc = getFallbackAvatarUrl(player?.name || color);
-  const localAvatar = player?.avatar && /^\/(avatars|bots)\//.test(player.avatar) ? player.avatar : undefined;
-  const src = localAvatar && failedUrl !== localAvatar ? localAvatar : fallbackSrc;
+  const userAvatar = useUserAvatar(player?.name || color);
+  const localAvatar =
+    player?.avatar && (/^\/(avatars|bots)\//.test(player.avatar) || player.avatar.startsWith("data:image/"))
+      ? player.avatar
+      : undefined;
+  const src = localAvatar && failedUrl !== localAvatar ? localAvatar : (userAvatar || "");
 
   useEffect(() => {
-    warmAvatarUrl(src);
+    if (src) warmAvatarUrl(src);
   }, [src]);
 
-  if (failedUrl === src) {
+  if (!src || failedUrl === src) {
     return <King size={32} />;
   }
   return (

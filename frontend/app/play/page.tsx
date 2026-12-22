@@ -513,7 +513,7 @@ function PlayBotsContent(): React.JSX.Element {
                     <p className="text-sm font-bold text-white truncate">
                       {selectedBot.name} <span className="font-mono text-xs text-[#a5ce76]">{selectedBot.rating}</span>
                     </p>
-                    <p className="text-[11px] text-[#a8a6a2] line-clamp-2 leading-snug">{selectedBot.tagline}</p>
+                    <p className="text-[11px] text-[#a8a6a2] leading-snug break-words">{selectedBot.tagline}</p>
                     <p className="text-[11px] text-[#9e9b94] capitalize mt-0.5">
                       {timeFormat.label} · {sideChoice}
                     </p>
