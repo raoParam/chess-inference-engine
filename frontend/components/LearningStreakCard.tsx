@@ -40,18 +40,16 @@ export default function LearningStreakCard({
 
   if (variant === "compact") {
     return (
-      <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 flex flex-col justify-between gap-3">
+      <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3 sm:p-4 flex flex-col justify-between gap-2">
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#9e9b94]">Learning Streak</p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-extrabold text-white tabular-nums">
-                {summary.currentStreak}
-              </span>
-              <span className="text-xs text-[#a8a6a2]">
-                {summary.currentStreak === 1 ? "day" : "days"} · Best {summary.longestStreak}
-              </span>
-            </div>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9e9b94]">Streak</p>
+            <span className="text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {summary.currentStreak}
+            </span>
+            <span className="text-[11px] text-[#a8a6a2]">
+              {summary.currentStreak === 1 ? "day" : "days"} · Best {summary.longestStreak}
+            </span>
           </div>
           <Link
             href="/profile#streak"
@@ -63,14 +61,14 @@ export default function LearningStreakCard({
 
         <div className="grid grid-cols-7 gap-1.5" aria-label="Last 7 days learning activity">
           {summary.last7Days.map((day) => (
-            <div key={day.dateKey} className="flex flex-col items-center gap-1">
+            <div key={day.dateKey} className="flex flex-col items-center gap-0.5">
               <div
                 title={`${day.dateKey}: ${day.count} ${day.count === 1 ? "activity" : "activities"}`}
-                className={`w-full h-2.5 rounded-full transition-colors ${
+                className={`w-full h-2 rounded-full transition-colors ${
                   day.active ? "bg-[#81b64c]" : "bg-[#363430]"
                 }`}
               />
-              <span className="text-[10px] text-[#9e9b94] font-medium">{day.label}</span>
+              <span className="text-[9px] sm:text-[10px] text-[#9e9b94] font-medium">{day.label}</span>
             </div>
           ))}
         </div>

@@ -120,15 +120,32 @@ export function mergeUnifiedGames(
   botGames: BotGameRecord[],
   username?: string | null
 ): UnifiedGame[] {
+  const activeKey = username?.trim().toLowerCase() || null;
   const map = new Map<string, UnifiedGame>();
+
   for (const g of chessComGames) {
+    // Strictly isolate Chess.com games to the currently active account
+    if (activeKey) {
+      const w = g.white?.username?.toLowerCase();
+      const b = g.black?.username?.toLowerCase();
+      if (w !== activeKey && b !== activeKey) continue;
+    }
     const normalized = normalizeChessComGame(g, username);
     if (!map.has(normalized.uid)) map.set(normalized.uid, normalized);
   }
+
   for (const b of botGames) {
+    // Keep bot games scoped to the active account (or guest games when logged out)
+    const botOwner = b.playerUsername?.trim().toLowerCase() || null;
+    if (activeKey) {
+      if (botOwner !== activeKey) continue;
+    } else if (botOwner) {
+      continue;
+    }
     const normalized = normalizeBotGame(b);
     if (!map.has(normalized.uid)) map.set(normalized.uid, normalized);
   }
+
   return Array.from(map.values()).sort((a, b) => b.playedAtMs - a.playedAtMs);
 }
 

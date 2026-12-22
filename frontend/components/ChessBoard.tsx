@@ -99,6 +99,7 @@ export default function ChessBoard({
   const {
     selectedSquare,
     queuedPremoves,
+    wasPremoveExecuted,
     displayPosition,
     cancelPremove,
     legalMoves,
@@ -225,7 +226,7 @@ export default function ChessBoard({
           customSquareStyles={customSquareStyles}
           customDarkSquareStyle={{ backgroundColor: customDarkSquareColor ?? theme.dark }}
           customLightSquareStyle={{ backgroundColor: customLightSquareColor ?? theme.light }}
-          animationDuration={reducedMotion || promotionTransition || queuedPremoves.length ? 0 : 180}
+          animationDuration={reducedMotion || promotionTransition || queuedPremoves.length || wasPremoveExecuted ? 0 : 180}
           customArrows={(combinedArrows as any) ?? []}
           snapToCursor={false}
           allowDragOutsideBoard={true}

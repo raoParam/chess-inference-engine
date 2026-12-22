@@ -63,6 +63,7 @@ export function useBoardInteractions({
   const [promotionFromSquare, setPromotionFromSquare] = useState<Square | null>(null);
   const [queuedPremoves, setQueuedPremoves] = useState<Premove[]>([]);
   const pendingRef = useRef<Premove[]>([]);
+  const justExecutedPremoveRef = useRef(false);
   const dropRef = useRef(onPieceDrop);
   dropRef.current = onPieceDrop;
   const controlledColor = premoveColor ? (premoveColor === "white" ? "w" : "b") : chess.turn();
@@ -70,6 +71,7 @@ export function useBoardInteractions({
 
   const cancelPremove = useCallback(() => {
     pendingRef.current = [];
+    justExecutedPremoveRef.current = false;
     setQueuedPremoves([]);
   }, []);
 
@@ -81,11 +83,14 @@ export function useBoardInteractions({
     setPromotionFromSquare(null);
   }, [premoveColor, premoveResetKey, mode, cancelPremove]);
 
-  // Preview queued moves so subsequent premoves can use the same piece.
+  // Preview queued moves continuously so subsequent premoves never snap back
+  // when the opponent replies and the next premove in the chain is dispatched.
   const inputChess = useMemo(() => {
-    if (!waiting || !queuedPremoves.length) return chess;
+    if (!queuedPremoves.length) return chess;
     const preview = new Chess(chess.fen());
-    for (const move of queuedPremoves) {
+    const startIndex = waiting ? 0 : 1;
+    for (let i = startIndex; i < queuedPremoves.length; i++) {
+      const move = queuedPremoves[i];
       const piece = preview.get(move.from);
       if (!piece || piece.color !== controlledColor) break;
       if (piece.type === "k" && Math.abs(move.from.charCodeAt(0) - move.to.charCodeAt(0)) === 2) {
@@ -107,27 +112,43 @@ export function useBoardInteractions({
     return Object.fromEntries(inputChess.board().flat().flatMap(piece => piece ? [[piece.square, `${piece.color}${piece.type.toUpperCase()}`]] : []));
   }, [inputChess, chess, position]);
 
+  // Execute the head of the FIFO premove queue immediately when it becomes our turn
+  // (decoupled from piece-sliding animations, matching Chess.com behavior).
   useEffect(() => {
-    if (!pendingRef.current.length) return;
+    if (!pendingRef.current.length) {
+      justExecutedPremoveRef.current = false;
+      return;
+    }
     if (!premoveColor || mode !== "interactive" || chess.isGameOver()) {
       cancelPremove();
       return;
     }
     if (waiting) return;
-    const timer = window.setTimeout(() => {
-      const pending = pendingRef.current[0];
-      if (!pending) return;
-      const legal = chess.moves({ square: pending.from, verbose: true }).some(
-        move => move.to === pending.to && move.promotion === pending.promotion
-      );
-      if (!legal || !dropRef.current?.(pending.from, pending.to, pending.promotion, true)) {
-        cancelPremove();
-        return;
-      }
-      pendingRef.current = pendingRef.current.slice(1);
-      setQueuedPremoves(pendingRef.current);
-    }, 0);
-    return () => window.clearTimeout(timer);
+
+    const pending = pendingRef.current[0];
+    if (!pending) return;
+
+    const legal = chess.moves({ square: pending.from, verbose: true }).some(
+      (move) => move.to === pending.to && move.promotion === pending.promotion
+    );
+
+    if (!legal) {
+      // Any illegal premove flushes the rest of the queue immediately (Chess.com rule).
+      cancelPremove();
+      return;
+    }
+
+    // Pop BEFORE invoking onPieceDrop so remaining premoves stay intact through the
+    // synchronous state update and are ready for the next opponent reply.
+    const remaining = pendingRef.current.slice(1);
+    pendingRef.current = remaining;
+    justExecutedPremoveRef.current = true;
+    setQueuedPremoves(remaining);
+
+    const accepted = dropRef.current?.(pending.from, pending.to, pending.promotion, true);
+    if (!accepted) {
+      cancelPremove();
+    }
   }, [chess, waiting, premoveColor, mode, cancelPremove]);
 
   useEffect(() => {
@@ -378,6 +399,7 @@ export function useBoardInteractions({
   return {
     selectedSquare,
     queuedPremoves,
+    wasPremoveExecuted: justExecutedPremoveRef.current,
     displayPosition,
     cancelPremove,
     setSelectedSquare,

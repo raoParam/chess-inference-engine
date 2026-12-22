@@ -94,8 +94,12 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
   const requestId = useRef(0);
 
   const applyArchive = useCallback((result: Awaited<ReturnType<typeof syncChessComGames>>) => {
+    const ownerKey = result.profile.username.toLowerCase();
     const next = Array.from(new Map(
-      result.games.filter(isCanonicalGame).map((game) => [game.uuid, game])
+      result.games
+        .filter(isCanonicalGame)
+        .filter((game) => game.white.username.toLowerCase() === ownerKey || game.black.username.toLowerCase() === ownerKey)
+        .map((game) => [game.uuid, game])
     ).values()).sort((a, b) => (b.end_time || 0) - (a.end_time || 0));
     setProfile(result.profile);
     setGames(next);

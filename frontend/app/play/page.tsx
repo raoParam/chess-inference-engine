@@ -473,10 +473,29 @@ function PlayBotsContent(): React.JSX.Element {
                 </div>
               )}
             {!gameStarted ? (
-              <>
+              <div className="flex flex-col gap-3">
+                {/* Mobile-first compact Play button + selected summary */}
+                <div className="flex items-center justify-between gap-2 lg:hidden pb-2 border-b border-[#363430]">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white truncate">
+                      {selectedBot.name} <span className="font-mono text-xs text-[#a5ce76]">{selectedBot.rating}</span>
+                    </p>
+                    <p className="text-[11px] text-[#9e9b94] capitalize">
+                      {timeFormat.label} · {sideChoice}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startGame()}
+                    className="shrink-0 px-5 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-white font-extrabold text-xs shadow-lg transition active:scale-[0.98]"
+                  >
+                    Play Now
+                  </button>
+                </div>
+
                 <div>
-                  <h2 className="text-sm font-bold text-white mb-2.5">Choose your opponent</h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                  <h2 className="text-xs sm:text-sm font-bold text-white mb-2">Choose your opponent</h2>
+                  <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
                     {BOTS.map((bot) => {
                       const active = selectedBot.id === bot.id;
                       return (
@@ -484,27 +503,27 @@ function PlayBotsContent(): React.JSX.Element {
                           key={bot.id}
                           type="button"
                           onClick={() => setSelectedBot(bot)}
-                          className={`text-left rounded-xl border p-3 flex items-start gap-3 transition-colors ${
+                          className={`text-left rounded-xl border p-2.5 lg:p-3 flex items-center lg:items-start gap-2.5 lg:gap-3 transition-colors ${
                             active
                               ? "border-[#81b64c] bg-[#2c3b23]"
                               : "border-[#363430] bg-[#1b1a17] hover:border-[#5a564f]"
                           }`}
                         >
-                          <BotAvatar bot={bot} className="size-12" />
+                          <BotAvatar bot={bot} className="size-10 lg:size-12 shrink-0" />
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-sm text-white truncate">{bot.name}</span>
-                              <span className="text-xs font-mono font-bold text-[#a5ce76] shrink-0">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-bold text-xs lg:text-sm text-white truncate">{bot.name}</span>
+                              <span className="text-[11px] lg:text-xs font-mono font-bold text-[#a5ce76] shrink-0">
                                 {bot.rating}
                               </span>
                             </div>
                             <span
-                              className="inline-block text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mt-0.5"
+                              className="inline-block text-[9px] lg:text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mt-0.5"
                               style={{ backgroundColor: `${bot.accent}22`, color: bot.accent }}
                             >
                               {bot.tier}
                             </span>
-                            <p className="text-xs text-[#a8a6a2] mt-1 leading-snug">{bot.tagline}</p>
+                            <p className="hidden lg:block text-xs text-[#a8a6a2] mt-1 leading-snug">{bot.tagline}</p>
                           </div>
                         </button>
                       );
@@ -513,14 +532,14 @@ function PlayBotsContent(): React.JSX.Element {
                 </div>
 
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#9e9b94] mb-2">Play as</h3>
-                  <div className="grid grid-cols-3 gap-2">
+                  <h3 className="text-[11px] lg:text-xs font-bold uppercase tracking-wider text-[#9e9b94] mb-1.5">Play as</h3>
+                  <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
                     {(["white", "random", "black"] as const).map((side) => (
                       <button
                         key={side}
                         type="button"
                         onClick={() => setSideChoice(side)}
-                        className={`py-2 rounded-xl border text-xs font-bold capitalize transition-colors ${
+                        className={`py-1.5 lg:py-2 rounded-xl border text-xs font-bold capitalize transition-colors ${
                           sideChoice === side
                             ? "border-[#81b64c] bg-[#81b64c]/20 text-white"
                             : "border-[#363430] bg-[#1b1a17] text-[#b9b6af] hover:text-white"
@@ -533,21 +552,21 @@ function PlayBotsContent(): React.JSX.Element {
                 </div>
 
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#9e9b94] mb-2">Time control</h3>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-1.5">
+                  <h3 className="text-[11px] lg:text-xs font-bold uppercase tracking-wider text-[#9e9b94] mb-1.5">Time control</h3>
+                  <div className="grid grid-cols-4 sm:grid-cols-4 lg:grid-cols-3 gap-1.5">
                     {TIME_FORMATS.map((tf) => (
                       <button
                         key={tf.id}
                         type="button"
                         onClick={() => setSelectedTimeId(tf.id)}
-                        className={`py-2 px-2 rounded-xl border text-center transition-colors ${
+                        className={`py-1.5 lg:py-2 px-1.5 lg:px-2 rounded-xl border text-center transition-colors ${
                           selectedTimeId === tf.id
                             ? "border-[#81b64c] bg-[#81b64c]/20 text-white"
                             : "border-[#363430] bg-[#1b1a17] text-[#b9b6af] hover:text-white"
                         }`}
                       >
-                        <div className="text-xs font-bold">{tf.label}</div>
-                        <div className="text-[10px] text-[#8e8b84]">{tf.category}</div>
+                        <div className="text-[11px] lg:text-xs font-bold">{tf.label}</div>
+                        <div className="text-[9px] lg:text-[10px] text-[#8e8b84] truncate">{tf.category}</div>
                       </button>
                     ))}
                   </div>
@@ -556,11 +575,11 @@ function PlayBotsContent(): React.JSX.Element {
                 <button
                   type="button"
                   onClick={() => startGame()}
-                  className="w-full py-3 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-white font-extrabold text-sm shadow-lg transition active:scale-[0.99]"
+                  className="hidden lg:block w-full py-3 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-white font-extrabold text-sm shadow-lg transition active:scale-[0.99]"
                 >
                   Play vs {selectedBot.name} ({selectedBot.rating})
                 </button>
-              </>
+              </div>
             ) : (
               <>
                 <div className="flex items-center gap-3 pb-3 border-b border-[#363430]">

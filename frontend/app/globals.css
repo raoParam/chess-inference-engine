@@ -231,22 +231,37 @@ body {
   }
 }
 @media (max-width: 1023px) {
-  .analysis-workspace { display: flex; flex-direction: column; max-width: 640px; margin-inline: auto; gap: 12px; }
+  .analysis-workspace {
+    display: flex;
+    flex-direction: column;
+    max-width: 640px;
+    margin-inline: auto;
+    gap: 10px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
   .analysis-tools-column { display: contents; }
-  .analysis-coach { order: 1; height: 132px; }
-  .analysis-board-column { order: 2; }
-  .analysis-report-section { order: 3; width: 100%; }
-  .analysis-detail-tools { order: 4; width: 100%; }
+  .analysis-coach { order: 2; height: 118px; min-height: 0; margin-top: 2px; }
+  .analysis-board-column { order: 1; gap: 6px; width: 100%; }
+  .analysis-report-section { order: 3; width: 100%; padding-bottom: 12px; }
+  .analysis-detail-tools { order: 4; width: 100%; gap: 10px; }
   .review-overview-link { order: 0; }
   .analysis-workspace[data-review="overview"] .analysis-board-column,
   .analysis-workspace[data-review="overview"] .analysis-coach,
   .analysis-workspace[data-review="overview"] .analysis-detail-tools { display: none; }
   .analysis-eval-side { display: none; }
-  .analysis-eval-top { display: block; }
-  .analysis-move-navigation button { min-height: 42px; }
-  .review-start-button { bottom: calc(76px + env(safe-area-inset-bottom)); }
-  .analysis-focus .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 640px; padding: calc(58px + env(safe-area-inset-top)) 8px 16px; }
-  .analysis-focus .analysis-coach { height: 132px; min-height: 0; }
+  .analysis-eval-top { display: block; margin-bottom: 2px; }
+  .analysis-player { min-height: 30px; padding: 0 2px; }
+  .analysis-move-navigation { margin-top: 2px; gap: 8px; }
+  .analysis-move-navigation button { min-height: 38px; border-radius: 10px; }
+  .review-start-button { bottom: calc(82px + env(safe-area-inset-bottom)); }
+  .analysis-focus .analysis-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+    gap: 10px;
+    padding: calc(58px + env(safe-area-inset-top)) 8px calc(20px + env(safe-area-inset-bottom));
+  }
+  .analysis-focus .analysis-coach { order: 2; height: 122px; min-height: 0; }
+  .analysis-focus .analysis-board-column { order: 1; }
   .analysis-focus .analysis-board-column > div { max-width: 100%; }
 }
 @media (min-width: 420px) and (max-width: 1023px) {

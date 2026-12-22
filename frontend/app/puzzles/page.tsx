@@ -41,9 +41,51 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     puzzle: puzzle.id,
   })}` : null;
 
-  useEffect(() => {
-    if (completed && analysisUrl) router.push(analysisUrl);
-  }, [completed, analysisUrl, router]);
+  const postSolveSummary = useMemo(() => {
+    if (!puzzle || !completed) return null;
+    const sans: string[] = [];
+    let isMate = false;
+    let totalCaptures = 0;
+    let hasCheck = false;
+    let hasPromotion = false;
+    try {
+      const board = new Chess(puzzle.initialFen);
+      for (const uci of puzzle.solution) {
+        const mv = board.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          promotion: uci.length > 4 ? (uci[4] as "q" | "r" | "b" | "n") : undefined,
+        });
+        if (!mv) break;
+        sans.push(mv.san);
+        if (mv.captured) totalCaptures++;
+        if (mv.promotion) hasPromotion = true;
+        if (mv.san.includes("+")) hasCheck = true;
+        if (mv.san.includes("#")) isMate = true;
+      }
+    } catch {}
+
+    const themes = puzzle.themes.slice(0, 4).map(formatPuzzleTheme);
+    const primaryTheme = themes[0] || "tactical motif";
+    const whyParts: string[] = [];
+    if (isMate) {
+      whyParts.push(`The sequence forces checkmate using ${primaryTheme.toLowerCase()}.`);
+    } else if (hasPromotion) {
+      whyParts.push(`The forcing line clears the path to promote a pawn with decisive advantage.`);
+    } else if (totalCaptures > 0 && hasCheck) {
+      whyParts.push(`Checks keep the opponent on the defensive while exploiting the ${primaryTheme.toLowerCase()} to win material.`);
+    } else if (totalCaptures > 0) {
+      whyParts.push(`The line exploits a ${primaryTheme.toLowerCase()} to win key material safely.`);
+    } else {
+      whyParts.push(`Each move forces the opponent's reply, securing a decisive position via ${primaryTheme.toLowerCase()}.`);
+    }
+
+    return {
+      themes,
+      sans,
+      explanation: whyParts.join(" "),
+    };
+  }, [puzzle, completed]);
 
   const opponentTimerRef = useRef<number | null>(null);
 
@@ -380,8 +422,57 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     </button>
                   </div>
 
+                  {completed && postSolveSummary && (
+                    <div className="rounded-xl border border-[#81b64c]/35 bg-[#1b1a17] p-3.5 flex flex-col gap-3">
+                      {postSolveSummary.themes.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1.5">
+                            Tactical Idea
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {postSolveSummary.themes.map((theme) => (
+                              <span
+                                key={theme}
+                                className="rounded-md bg-[#81b64c]/15 border border-[#81b64c]/30 px-2 py-0.5 text-[11px] font-bold text-[#a5ce76]"
+                              >
+                                {theme}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {postSolveSummary.sans.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1">
+                            Winning Move Sequence
+                          </p>
+                          <p className="text-xs font-mono font-bold text-white leading-relaxed">
+                            {postSolveSummary.sans.map((san, idx) => (
+                              <span key={`${san}-${idx}`}>
+                                {idx > 0 && <span className="text-[#6f6c66] mx-1">→</span>}
+                                <span className={idx % 2 === 0 ? "text-[#a5ce76]" : "text-[#e0deda]"}>
+                                  {san}
+                                </span>
+                              </span>
+                            ))}
+                          </p>
+                        </div>
+                      )}
+
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1">
+                          Why It Works
+                        </p>
+                        <p className="text-xs text-[#d1cec7] leading-relaxed">
+                          {postSolveSummary.explanation}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {(completed || progress?.status === "solved" || progress?.revealedSolution) && analysisUrl && (
-                    <button type="button" onClick={() => router.push(analysisUrl)} className="w-full py-2.5 rounded-xl bg-[#81b64c] text-xs font-extrabold text-white">
+                    <button type="button" onClick={() => router.push(analysisUrl)} className="w-full py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-xs font-extrabold text-white transition-colors">
                       Analyze with Stockfish
                     </button>
                   )}
