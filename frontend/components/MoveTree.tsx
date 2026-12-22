@@ -36,7 +36,8 @@ export default function MoveTree({ nodes, activeId, onSelect }: {
     const rect = active.getBoundingClientRect();
     const bounds = box.getBoundingClientRect();
     if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
-      box.scrollBy({ top: rect.top - bounds.top - box.clientHeight / 2, behavior: "smooth" });
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      box.scrollBy({ top: rect.top - bounds.top - box.clientHeight / 2, behavior: reduced ? "auto" : "smooth" });
     }
   }, [activeId]);
 
@@ -49,15 +50,15 @@ export default function MoveTree({ nodes, activeId, onSelect }: {
       const selected = activeId === node.id;
       const badge = CLASSIFICATION_CONFIG[node.classification?.toUpperCase() || ""];
       return (
-        <div key={node.id} className={index > 0 ? "move-tree-branch" : ""}>
+        <div key={node.id} className={`min-w-0 ${index > 0 ? "move-tree-branch" : ""}`}>
           <button type="button" ref={selected ? activeRef : undefined} aria-current={selected ? "step" : undefined}
-            onClick={() => onSelect(node.id)} className={`move-tree-node ${selected ? "selected" : ""}`}>
-            <span className="text-[11px] tabular-nums text-[#a7a59e] w-8 shrink-0 text-left">{number}{black ? "..." : "."}</span>
-            <span className="font-semibold text-sm flex-1 text-left">{node.san}</span>
+            onClick={() => onSelect(node.id)} className={`move-tree-node min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c] ${selected ? "selected" : ""}`}>
+            <span className="text-[11px] tabular-nums text-[#a7a59e] min-w-[2.5rem] shrink-0 text-left">{number}{black ? "..." : "."}</span>
+            <span className="font-semibold text-sm flex-1 min-w-0 truncate text-left">{node.san}</span>
             {node.status === "pending" || node.status === "analyzing" ?
-              <span className="size-3 rounded-full border-2 border-[#a6c650] border-t-transparent animate-spin" aria-label="Analyzing" /> :
-              node.status === "failed" ? <span className="text-xs text-[#f3a59a]">Failed</span> :
-              badge && <span className={`size-5 rounded-full grid place-items-center text-xs ${badge.bg}`} title={badge.text}>{badge.icon}</span>}
+              <span role="status" className="size-3 shrink-0 rounded-full border-2 border-[#a6c650] border-t-transparent animate-spin" aria-label="Analyzing" /> :
+              node.status === "failed" ? <span className="text-xs shrink-0 text-[#f3a59a]">Failed</span> :
+              badge && <span className={`size-5 shrink-0 rounded-full grid place-items-center text-xs leading-none ${badge.bg}`} title={badge.text} aria-label={badge.text}>{badge.icon}</span>}
           </button>
           {index > 0 && renderChildren(node.id, ply + 1)}
         </div>
@@ -75,7 +76,34 @@ export default function MoveTree({ nodes, activeId, onSelect }: {
         <button type="button" aria-current={activeId === null ? "step" : undefined} className={`move-tree-node ${activeId === null ? "selected" : ""}`} onClick={() => onSelect(null)}>
           <span className="text-xs font-semibold">Starting position</span>
         </button>
-        {nodes.length === 0 ? <p className="px-3 py-3 text-xs text-[#a8a6a2]">Play a move, then return to an earlier position to explore alternatives.</p> : renderChildren(null)}
+        {nodes.length === 0 ? (
+          <div className="px-3 py-4 mt-1 rounded-lg bg-[#1b1a17]/60 border border-dashed border-[#383630] flex flex-col items-center text-center gap-2">
+            <svg className="size-5 text-[#9e9b94]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="6" cy="6" r="2.5" />
+              <circle cx="18" cy="6" r="2.5" />
+              <circle cx="6" cy="18" r="2.5" />
+              <path d="M6 8.5V15.5" />
+              <path d="M18 8.5C18 12.5 6 11.5 6 15.5" />
+            </svg>
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-[#dedbd3]">No moves recorded yet</p>
+              <p className="text-[11px] text-[#a8a6a2] leading-snug">
+                Play a move on the board to build your line or return to any position to branch variations.
+              </p>
+            </div>
+            <div className="hidden lg:flex items-center gap-3 pt-1 text-[11px] text-[#9e9b94]">
+              <span className="inline-flex items-center gap-1">
+                <kbd className="px-1.5 py-0.5 rounded bg-[#262522] border border-[#383630] font-mono text-[10px] text-[#dedbd3]">←</kbd>
+                <kbd className="px-1.5 py-0.5 rounded bg-[#262522] border border-[#383630] font-mono text-[10px] text-[#dedbd3]">→</kbd>
+                Step
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className="px-1.5 py-0.5 rounded bg-[#262522] border border-[#383630] font-mono text-[10px] text-[#dedbd3]">F</kbd>
+                Flip board
+              </span>
+            </div>
+          </div>
+        ) : renderChildren(null)}
       </div>
     </section>
   );

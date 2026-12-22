@@ -25,7 +25,7 @@ export default function GameReviewCard({ moves, fens, white, black, favourite }:
   const [saveError, setSaveError] = useState("");
   const assessed = report.white.assessed + report.black.assessed;
   const players = [{ color: "white" as const, player: white, stats: report.white }, { color: "black" as const, player: black, stats: report.black }];
-  const x = (index: number) => ((index + 1) / Math.max(1, moves.length)) * 360;
+  const x = (index: number) => 4 + ((index + 1) / Math.max(1, moves.length)) * 352;
   const y = (chance: number) => 80 - chance * 0.8;
   const points = report.evaluations.map(point => `${x(point.index)},${y(point.chance)}`);
   const initialY = report.evaluations[0]?.index === 0 ? y(whiteWinChance(moves[0].eval_before)) : 40;

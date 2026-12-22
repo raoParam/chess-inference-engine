@@ -77,14 +77,14 @@ export default function ProfilePage(): React.JSX.Element {
 
   return (
     <NavigationShell>
-      <div className="flex-1 w-full max-w-4xl mx-auto p-4 sm:p-8 flex flex-col gap-6">
+      <div className="flex-1 w-full max-w-4xl mx-auto p-3 sm:p-5 lg:p-6 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">{settingsOpen ? "Settings" : "Profile"}</h1>
-            {!settingsOpen && <p className="text-sm text-[#9e9b94] mt-1">Track your performance and customize your board.</p>}
+            {!settingsOpen && <p className="text-xs sm:text-sm text-[#9e9b94] mt-0.5">Track your performance and customize your board.</p>}
           </div>
-          <button type="button" onClick={() => setSettingsOpen(open => !open)} aria-expanded={settingsOpen} className="flex shrink-0 items-center gap-2 rounded-xl border border-[#484541] bg-[#262522] px-4 py-2.5 font-semibold text-sm text-[#e4ded2] hover:bg-[#363430]">
-            {settingsOpen ? "← Profile" : "⚙ Settings"}
+          <button type="button" onClick={() => setSettingsOpen(open => !open)} aria-expanded={settingsOpen} className="min-h-[44px] flex shrink-0 items-center gap-2 rounded-xl border border-[#484541] bg-[#262522] px-4 py-2 font-semibold text-sm text-[#e4ded2] hover:bg-[#363430] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]">
+            {settingsOpen ? "← Profile" : <><span aria-hidden="true">⚙</span><span>Settings</span></>}
           </button>
         </div>
 
@@ -103,7 +103,7 @@ export default function ProfilePage(): React.JSX.Element {
                         <span className="block truncate font-semibold text-sm">{game.white.username} vs {game.black.username}</span>
                         <span className="text-xs text-[#aaa69d]">{new Date(game.savedAt).toLocaleDateString()} · Open review</span>
                       </Link>
-                      <button type="button" className="shrink-0 rounded-lg border border-[#484541] px-3 py-2 text-xs font-semibold text-[#d1cec7]" onClick={() => {
+                      <button type="button" className="shrink-0 min-h-[38px] rounded-lg border border-[#484541] hover:bg-[#363430] px-3 py-2 text-xs font-semibold text-[#d1cec7] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]" onClick={() => {
                         try { updateFavourite(game, false); setFavouriteError(""); }
                         catch { setFavouriteError("Could not remove favourite."); }
                       }}>Remove</button>
@@ -148,7 +148,7 @@ export default function ProfilePage(): React.JSX.Element {
                             onClick={() => removeAccount(acc.username)}
                             aria-label={`Remove ${acc.username}`}
                             title={`Remove ${acc.username}`}
-                            className="ml-0.5 text-[#9e9b94] hover:text-red-300"
+                            className="ml-0.5 size-7 flex items-center justify-center rounded-md text-[#9e9b94] hover:text-red-300 hover:bg-[#2a2824]"
                           >
                             ×
                           </button>
@@ -165,7 +165,7 @@ export default function ProfilePage(): React.JSX.Element {
                     type="button"
                     onClick={() => { void sync(); }}
                     disabled={isSyncing}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-white text-sm font-bold"
+                    className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-[#1d2817] text-sm font-bold"
                   >
                     {syncIcon}
                     {isSyncing ? "Syncing…" : "Sync games"}
@@ -174,7 +174,7 @@ export default function ProfilePage(): React.JSX.Element {
                 <button
                   type="button"
                   onClick={() => setAddAccountOpen((open) => !open)}
-                  className="px-4 py-2.5 rounded-xl border border-[#484541] text-[#e4ded2] hover:bg-[#363430] text-sm font-bold"
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#484541] text-[#e4ded2] hover:bg-[#363430] text-sm font-bold"
                 >
                   {addAccountOpen ? "Cancel" : "Login"}
                 </button>
@@ -186,8 +186,9 @@ export default function ProfilePage(): React.JSX.Element {
                     value={newAccountInput}
                     onChange={(event) => setNewAccountInput(event.target.value)}
                     placeholder="Chess.com username"
+                    aria-label="Chess.com username"
                     autoComplete="off"
-                    className="flex-1 min-w-0 rounded-xl border border-[#484541] bg-[#1b1a17] px-4 py-2.5 text-sm text-white outline-none focus:border-[#81b64c]"
+                    className="flex-1 min-w-0 min-h-[44px] rounded-xl border border-[#484541] bg-[#1b1a17] px-4 py-2.5 text-sm text-white placeholder:text-[#9e9b94] outline-none focus:border-[#81b64c]"
                   />
                   <button
                     type="submit"
@@ -253,7 +254,7 @@ export default function ProfilePage(): React.JSX.Element {
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-white text-sm font-bold"
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-[#1d2817] text-sm font-bold"
                   >
                     Send Feedback
                   </button>
@@ -263,7 +264,14 @@ export default function ProfilePage(): React.JSX.Element {
           </>
         ) : <>
         {isRestoring ? (
-          <div className="h-44 rounded-2xl border border-[#363430] bg-[#262522] animate-pulse" />
+          <div role="status" aria-label="Loading profile" className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5 motion-safe:animate-pulse">
+            <div className="w-20 h-20 rounded-2xl bg-[#1b1a17] shrink-0" />
+            <div className="flex-1 w-full space-y-2.5">
+              <div className="h-6 w-40 rounded bg-[#1b1a17] mx-auto sm:mx-0" />
+              <div className="h-4 w-28 rounded bg-[#1b1a17] mx-auto sm:mx-0" />
+              <div className="h-8 w-52 rounded-xl bg-[#1b1a17] mx-auto sm:mx-0" />
+            </div>
+          </div>
         ) : profile && username ? (
           <div className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
@@ -307,7 +315,7 @@ export default function ProfilePage(): React.JSX.Element {
                             onClick={() => removeAccount(acc.username)}
                             aria-label={`Remove ${acc.username}`}
                             title={`Remove ${acc.username}`}
-                            className="text-[#9e9b94] hover:text-red-300"
+                            className="size-7 flex items-center justify-center rounded-md text-[#9e9b94] hover:text-red-300 hover:bg-[#2a2824]"
                           >
                             ×
                           </button>
@@ -318,7 +326,7 @@ export default function ProfilePage(): React.JSX.Element {
                   <button
                     type="button"
                     onClick={() => setAddAccountOpen((open) => !open)}
-                    className="rounded-xl border border-[#484541] bg-[#1b1a17] hover:border-[#81b64c] px-3 py-1.5 text-xs font-bold text-[#e4ded2] transition-colors"
+                    className="min-h-[38px] rounded-xl border border-[#484541] bg-[#1b1a17] hover:border-[#81b64c] px-3 py-1.5 text-xs font-bold text-[#e4ded2] transition-colors"
                   >
                     {addAccountOpen ? "Cancel" : "+ Login"}
                   </button>
@@ -330,13 +338,14 @@ export default function ProfilePage(): React.JSX.Element {
                       value={newAccountInput}
                       onChange={(event) => setNewAccountInput(event.target.value)}
                       placeholder="Add Chess.com username"
+                      aria-label="Add Chess.com username"
                       autoComplete="off"
-                      className="flex-1 min-w-0 rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2 text-xs text-white outline-none focus:border-[#81b64c]"
+                      className="flex-1 min-w-0 min-h-[40px] rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2 text-xs text-white placeholder:text-[#9e9b94] outline-none focus:border-[#81b64c]"
                     />
                     <button
                       type="submit"
                       disabled={isSyncing || !newAccountInput.trim()}
-                      className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-4 py-2 text-xs font-bold text-white"
+                      className="min-h-[40px] rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-4 py-2 text-xs font-bold text-[#1d2817]"
                     >
                       {isSyncing ? "Logging in…" : "Login"}
                     </button>

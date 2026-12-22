@@ -47,10 +47,13 @@ function OutcomeBar({ record }: { record: RecordStats }) {
       </div>
       <div className="grid grid-cols-3 gap-2 text-xs text-[#b9b6af]">
         {outcomes.map(({ label, count }, index) => (
-          <div key={label}>
+          <div key={label} className="min-w-0">
             <span className="inline-block size-2 rounded-full mr-1.5" style={{ backgroundColor: COLORS[index] }} />
             {label}
-            <div className="mt-1 text-sm font-bold text-white tabular-nums">{count.toLocaleString()} <span className="text-xs font-normal text-[#aaa]">({total ? Math.round(count / total * 100) : 0}%)</span></div>
+            <div className="mt-1 text-sm font-bold text-white tabular-nums truncate">
+              {count.toLocaleString()}{" "}
+              <span className="text-[11px] sm:text-xs font-normal text-[#aaa]">({total ? Math.round(count / total * 100) : 0}%)</span>
+            </div>
           </div>
         ))}
       </div>
@@ -75,7 +78,7 @@ function RatingChart({ points, periodLabel = "month" }: { points: RatingPoint[];
     ? points
     : points.filter((_, index) => index === 0 || index === points.length - 1 || index % step === 0);
   return (
-    <svg viewBox="0 0 552 184" className="w-full overflow-visible" role="img" aria-label={`Rating history from ${points[0].rating} to ${last.rating}, ${points.length} rated games`}>
+    <svg viewBox="0 0 564 188" className="w-full overflow-hidden" role="img" aria-label={`Rating history from ${points[0].rating} to ${last.rating}, ${points.length} rated games`}>
       {[maximum, Math.round((minimum + maximum) / 2), minimum].map(rating => (
         <g key={rating}>
           <line x1="48" x2="540" y1={y(rating)} y2={y(rating)} stroke="#484541" strokeDasharray="4 5" />
@@ -207,8 +210,15 @@ export default function ProfileStatistics({ username }: { username: string }) {
           <OutcomeBar record={totalRecord} />
         </div>
       )}
-      {!stats && !error && <p role="status" className="text-sm text-[#aaa]">Loading lifetime statistics…</p>}
-      {error && <div role="status" className="text-sm text-[#e0b9a5]">Lifetime statistics unavailable. <button type="button" className="underline font-semibold" onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
+      {!stats && !error && (
+        <div role="status" aria-label="Loading lifetime statistics" className={`${PANEL} h-36 motion-safe:animate-pulse`} />
+      )}
+      {error && (
+        <div role="alert" className={`${PANEL} text-sm text-[#e0b9a5] flex items-center justify-between gap-3`}>
+          <span>Lifetime statistics unavailable.</span>
+          <button type="button" className="min-h-[36px] px-3 py-1 rounded-lg border border-[#e0b9a5]/40 font-semibold hover:bg-[#e0b9a5]/10" onClick={() => setAttempt(value => value + 1)}>Retry</button>
+        </div>
+      )}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {MODES.map(key => (
           <button type="button" key={key} aria-pressed={mode === key} onClick={() => setMode(key)}
@@ -237,7 +247,7 @@ export default function ProfileStatistics({ username }: { username: string }) {
                   type="button"
                   aria-pressed={timeframe === option}
                   onClick={() => setTimeframe(option)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-colors ${
+                  className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                     timeframe === option
                       ? "bg-[#34492a] text-[#a5ce76]"
                       : "text-[#b9b6af] hover:text-white"
@@ -304,10 +314,10 @@ export default function ProfileStatistics({ username }: { username: string }) {
           <OutcomeBar record={periodRecord} />
         </div>
       </div>
-      <div className={`${PANEL} grid grid-cols-3 gap-3`} aria-label={`${timeframe === "monthly" ? "Monthly" : "Yearly"} statistics by color and opponent rating`}>
-        <div><p className="text-xs text-[#aaa]">White win rate</p><p className="text-xl font-bold text-white mt-1">{winRate(countResults(selectedGames.filter(game => game.player_color === "white")))}</p></div>
-        <div><p className="text-xs text-[#aaa]">Black win rate</p><p className="text-xl font-bold text-white mt-1">{winRate(countResults(selectedGames.filter(game => game.player_color === "black")))}</p></div>
-        <div><p className="text-xs text-[#aaa]">Avg. opponent rating</p><p className="text-xl font-bold text-white mt-1">{opponents.length ? Math.round(opponents.reduce((sum, rating) => sum + rating, 0) / opponents.length) : "—"}</p></div>
+      <div className={`${PANEL} grid grid-cols-1 sm:grid-cols-3 gap-3`} aria-label={`${timeframe === "monthly" ? "Monthly" : "Yearly"} statistics by color and opponent rating`}>
+        <div><p className="text-xs text-[#aaa]">White win rate</p><p className="text-xl font-bold text-white mt-1 tabular-nums">{winRate(countResults(selectedGames.filter(game => game.player_color === "white")))}</p></div>
+        <div><p className="text-xs text-[#aaa]">Black win rate</p><p className="text-xl font-bold text-white mt-1 tabular-nums">{winRate(countResults(selectedGames.filter(game => game.player_color === "black")))}</p></div>
+        <div><p className="text-xs text-[#aaa]">Avg. opponent rating</p><p className="text-xl font-bold text-white mt-1 tabular-nums">{opponents.length ? Math.round(opponents.reduce((sum, rating) => sum + rating, 0) / opponents.length) : "—"}</p></div>
       </div>
     </section>
   );

@@ -12,14 +12,20 @@ export default function BotAvatar({
   bot: BotProfile;
   className?: string;
 }) {
-  const [attempt, setAttempt] = useState(0);
+  const [failedSrc, setFailedSrc] = useState<{ name: string; attempt: number }>({
+    name: bot.name,
+    attempt: 0,
+  });
+
+  const attempt = failedSrc.name === bot.name ? failedSrc.attempt : 0;
 
   if (attempt >= EXTENSIONS.length) {
     return (
       <div
-        className={`${className} rounded-xl flex items-center justify-center font-black text-white shrink-0 select-none`}
+        className={`${className} rounded-xl flex items-center justify-center font-black shrink-0 select-none`}
         style={{ backgroundColor: `${bot.accent}24`, color: bot.accent }}
-        aria-hidden="true"
+        role="img"
+        aria-label={bot.name}
       >
         {bot.name.charAt(0)}
       </div>
@@ -31,7 +37,15 @@ export default function BotAvatar({
     <img
       src={`/bots/${bot.name}.${EXTENSIONS[attempt]}`}
       alt={bot.name}
-      onError={() => setAttempt((prev) => prev + 1)}
+      width={48}
+      height={48}
+      decoding="async"
+      onError={() =>
+        setFailedSrc((prev) => ({
+          name: bot.name,
+          attempt: (prev.name === bot.name ? prev.attempt : 0) + 1,
+        }))
+      }
       className={`${className} rounded-xl object-cover shrink-0`}
     />
   );

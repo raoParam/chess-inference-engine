@@ -322,16 +322,24 @@ export default function DailyPuzzlePage(): React.JSX.Element {
         />
 
         {loading ? (
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-8 text-center text-sm text-[#a8a6a2]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-2xl border border-[#363430] bg-[#262522] py-5 px-4 flex items-center justify-center gap-2.5 text-sm text-[#c3c0b9]"
+          >
+            <span className="size-4 rounded-full border-2 border-[#81b64c]/30 border-t-[#81b64c] animate-spin shrink-0" aria-hidden="true" />
             Loading today&apos;s puzzle from Lichess…
           </div>
         ) : error || !puzzle ? (
-          <div className="rounded-2xl border border-red-500/30 bg-red-950/25 p-6 text-center flex flex-col items-center gap-3">
+          <div
+            role="alert"
+            className="rounded-2xl border border-red-500/30 bg-red-950/25 p-5 text-center flex flex-col items-center gap-3"
+          >
             <p className="text-sm text-red-200">{error || "Today's puzzle is unavailable."}</p>
             <button
               type="button"
               onClick={() => void loadPuzzle(true)}
-              className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-bold text-white"
+              className="min-h-[44px] rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-5 py-2 text-xs font-bold text-[#1d2817] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
             >
               Retry
             </button>
@@ -351,16 +359,16 @@ export default function DailyPuzzlePage(): React.JSX.Element {
             />}
             tools={
               <div className="flex flex-col gap-3 w-full">
-                <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5 flex flex-col gap-4 w-full">
+                <div className="rounded-2xl border border-[#363430] bg-[#262522] p-3.5 sm:p-5 flex flex-col gap-3.5 w-full">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h2 className="text-base font-bold text-white">Lichess Daily Puzzle</h2>
                         <span className="rounded-md bg-[#1b1a17] border border-[#363430] px-2 py-0.5 text-xs font-mono font-bold text-[#a5ce76]">
                           {puzzle.rating}
                         </span>
                       </div>
-                      <p className="text-xs text-[#9e9b94] mt-1">
+                      <p className="text-xs text-[#a8a6a2] mt-1">
                         {completed || progress?.status === "solved" || progress?.status === "assisted"
                           ? puzzle.themes.slice(0, 4).map(formatPuzzleTheme).join(" · ") || "Tactical puzzle"
                           : `${puzzle.playerColor === "white" ? "White" : "Black"} to move`}
@@ -368,7 +376,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     </div>
                     {progress && progress.status !== "unattempted" && (
                       <span
-                        className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded-md ${
+                        className={`shrink-0 text-[11px] font-bold uppercase px-2 py-0.5 rounded-md ${
                           progress.status === "solved"
                             ? "bg-[#81b64c]/20 text-[#a5ce76]"
                             : progress.status === "assisted"
@@ -384,7 +392,8 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                   {feedback && (
                     <div
                       role="status"
-                      className={`rounded-xl border px-3.5 py-3 text-xs font-semibold ${
+                      aria-atomic="true"
+                      className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-[13px] leading-snug font-semibold ${
                         feedback.kind === "success"
                           ? "border-[#81b64c]/40 bg-[#81b64c]/15 text-[#c8eba9]"
                           : feedback.kind === "error"
@@ -401,7 +410,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                       type="button"
                       onClick={handleHint}
                       disabled={completed}
-                      className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#e0deda]"
+                      className="min-h-[44px] px-2 py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#e0deda] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                     >
                       {hintLevel === 0 ? "Hint" : "Show Move"}
                     </button>
@@ -409,14 +418,14 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                       type="button"
                       onClick={handleRevealSolution}
                       disabled={completed}
-                      className="py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#d4b184]"
+                      className="min-h-[44px] px-2 py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] disabled:opacity-45 text-xs font-bold text-[#d4b184] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                     >
                       Solution
                     </button>
                     <button
                       type="button"
                       onClick={handleRetry}
-                      className="py-2.5 rounded-xl border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 text-xs font-bold text-[#a5ce76]"
+                      className="min-h-[44px] px-2 py-2.5 rounded-xl border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 text-xs font-bold text-[#a5ce76] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                     >
                       Retry
                     </button>
@@ -426,7 +435,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                     <div className="rounded-xl border border-[#81b64c]/35 bg-[#1b1a17] p-3.5 flex flex-col gap-3">
                       {postSolveSummary.themes.length > 0 && (
                         <div>
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1.5">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[#a8a6a2] mb-1.5">
                             Tactical Idea
                           </p>
                           <div className="flex flex-wrap gap-1.5">
@@ -444,13 +453,13 @@ export default function DailyPuzzlePage(): React.JSX.Element {
 
                       {postSolveSummary.sans.length > 0 && (
                         <div>
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[#a8a6a2] mb-1">
                             Winning Move Sequence
                           </p>
                           <p className="text-xs font-mono font-bold text-white leading-relaxed">
                             {postSolveSummary.sans.map((san, idx) => (
                               <span key={`${san}-${idx}`}>
-                                {idx > 0 && <span className="text-[#6f6c66] mx-1">→</span>}
+                                {idx > 0 && <span className="text-[#9e9b94] mx-1">→</span>}
                                 <span className={idx % 2 === 0 ? "text-[#a5ce76]" : "text-[#e0deda]"}>
                                   {san}
                                 </span>
@@ -461,7 +470,7 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                       )}
 
                       <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#a8a6a2] mb-1">
                           Why It Works
                         </p>
                         <p className="text-xs text-[#d1cec7] leading-relaxed">
@@ -472,18 +481,23 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                   )}
 
                   {(completed || progress?.status === "solved" || progress?.revealedSolution) && analysisUrl && (
-                    <button type="button" onClick={() => router.push(analysisUrl)} className="w-full py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-xs font-extrabold text-white transition-colors">
+                    <button
+                      type="button"
+                      onClick={() => router.push(analysisUrl)}
+                      className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-xs font-extrabold text-[#1d2817] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+                    >
                       Analyze with Stockfish
                     </button>
                   )}
 
-                  <div className="pt-3 border-t border-[#363430] flex items-center justify-between text-xs text-[#9e9b94]">
+                  <div className="pt-3 border-t border-[#363430] flex flex-wrap items-center justify-between gap-2 text-xs text-[#9e9b94]">
                     <span>Puzzle #{puzzle.id}</span>
                     <a
                       href={puzzle.trainingUrl}
                       target="_blank"
-                      rel="noreferrer"
-                      className="text-[#a5ce76] hover:underline font-semibold"
+                      rel="noopener noreferrer"
+                      aria-label="Powered by Lichess (opens in new tab)"
+                      className="py-1 text-[#a5ce76] hover:underline font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] rounded"
                     >
                       Powered by Lichess ↗
                     </a>

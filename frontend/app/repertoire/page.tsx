@@ -76,7 +76,7 @@ export default function RepertoirePage(): React.JSX.Element {
 
   return (
     <NavigationShell>
-      <div className="flex-1 w-full max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-5">
+      <div className="flex-1 w-full max-w-6xl mx-auto p-3 sm:p-5 lg:p-6 flex flex-col gap-4">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Opening Repertoire</h1>
@@ -95,7 +95,7 @@ export default function RepertoirePage(): React.JSX.Element {
                 setSourceFilter(e.target.value as "all" | "chesscom" | "bot");
                 setSelectedOpening(null);
               }}
-              className="rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs font-semibold text-white"
+              className="min-h-[40px] rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs font-semibold text-white [color-scheme:dark] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
             >
               <option value="all">All Sources</option>
               <option value="chesscom">Chess.com</option>
@@ -108,7 +108,7 @@ export default function RepertoirePage(): React.JSX.Element {
                 setFormatFilter(e.target.value);
                 setSelectedOpening(null);
               }}
-              className="rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs font-semibold text-white capitalize"
+              className="min-h-[40px] rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs font-semibold text-white capitalize [color-scheme:dark] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
             >
               <option value="all">All Formats</option>
               {timeFormats.map((fmt) => (
@@ -122,7 +122,7 @@ export default function RepertoirePage(): React.JSX.Element {
                 setPeriodFilter(e.target.value as "all" | "30d" | "7d");
                 setSelectedOpening(null);
               }}
-              className="rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs font-semibold text-white"
+              className="min-h-[40px] rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs font-semibold text-white [color-scheme:dark] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
             >
               <option value="all">All Loaded Games</option>
               <option value="30d">Last 30 Days</option>
@@ -148,8 +148,8 @@ export default function RepertoirePage(): React.JSX.Element {
                 setColorTab(color);
                 setSelectedOpening(null);
               }}
-              className={`px-4 py-2 rounded-lg text-xs font-bold capitalize transition-colors ${
-                colorTab === color ? "bg-[#81b64c] text-white" : "text-[#b9b6af] hover:text-white"
+              className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
+                colorTab === color ? "bg-[#81b64c] text-[#1d2817]" : "text-[#b9b6af] hover:text-white"
               }`}
             >
               As {color} ({color === "white" ? summary.white.totalGames : summary.black.totalGames})
@@ -158,13 +158,13 @@ export default function RepertoirePage(): React.JSX.Element {
         </div>
 
         {/* Highlights row */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
           {[
             { label: "Most Played", item: activeRepertoire.mostFrequent, tone: "text-white" },
             { label: `Best (≥${MIN_OPENING_SAMPLE} games)`, item: activeRepertoire.bestPerforming, tone: "text-[#a5ce76]" },
             { label: `Needs Work (≥${MIN_OPENING_SAMPLE} games)`, item: activeRepertoire.weakestPerforming, tone: "text-[#e07871]" },
           ].map(({ label, item, tone }) => (
-            <div key={label} className="rounded-2xl border border-[#363430] bg-[#262522] p-4">
+            <div key={label} className="rounded-2xl border border-[#363430] bg-[#262522] p-3.5">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9e9b94]">{label}</p>
               {item ? (
                 <>
@@ -176,13 +176,13 @@ export default function RepertoirePage(): React.JSX.Element {
                   </p>
                 </>
               ) : (
-                <p className="text-xs text-[#7d7a73] mt-2">Not enough games yet</p>
+                <p className="text-xs text-[#9e9b94] mt-2">Not enough games yet</p>
               )}
             </div>
           ))}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,1fr)] gap-4 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,1fr)] gap-3 sm:gap-4 items-start">
           {/* Opening List */}
           <div className="rounded-2xl border border-[#363430] bg-[#262522] overflow-hidden">
             {activeRepertoire.entries.length === 0 ? (
@@ -197,8 +197,9 @@ export default function RepertoirePage(): React.JSX.Element {
                     <button
                       key={entry.key}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => setSelectedOpening(entry)}
-                      className={`w-full text-left p-3.5 sm:p-4 flex items-center justify-between gap-3 transition-colors ${
+                      className={`w-full text-left p-3.5 sm:p-4 flex items-center justify-between gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c] ${
                         selected ? "bg-[#313a29]" : "hover:bg-[#2c2a26]"
                       }`}
                     >
@@ -222,7 +223,7 @@ export default function RepertoirePage(): React.JSX.Element {
                       </div>
                       <div className="text-right shrink-0">
                         <span className="text-base font-extrabold text-white tabular-nums">{entry.winRate}%</span>
-                        <span className="block text-[10px] text-[#9e9b94]">Win rate</span>
+                        <span className="block text-[11px] text-[#9e9b94]">Win rate</span>
                       </div>
                     </button>
                   );
@@ -232,7 +233,7 @@ export default function RepertoirePage(): React.JSX.Element {
           </div>
 
           {/* Opening Detail View */}
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4 sm:p-5">
+          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4">
             {selectedOpening ? (
               <div className="flex flex-col gap-3">
                 <div>
@@ -243,13 +244,13 @@ export default function RepertoirePage(): React.JSX.Element {
                     {selectedOpening.games} {selectedOpening.games === 1 ? "game" : "games"} as {selectedOpening.color}
                   </p>
                 </div>
-                <div className="flex flex-col gap-2 max-h-[420px] overflow-y-auto pr-1">
+                <div className="divide-y divide-[#363430]/70 rounded-xl bg-[#1b1a17] overflow-hidden max-h-[420px] overflow-y-auto">
                   {selectedOpening.sampleGames.map((g) => (
                     <button
                       key={g.uid}
                       type="button"
                       onClick={() => void handleOpenGame(g)}
-                      className="text-left rounded-xl border border-[#363430] bg-[#1b1a17] hover:border-[#81b64c] p-3 flex items-center justify-between gap-2 transition-colors"
+                      className="w-full text-left hover:bg-[#2a2824] p-3 flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c]"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate">

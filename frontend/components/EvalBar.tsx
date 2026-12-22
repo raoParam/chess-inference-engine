@@ -60,7 +60,7 @@ export default function EvalBar({
   return (
     <div
       className={`relative overflow-hidden rounded-md border bg-[#1b1a17] shadow-lg transition-colors duration-300 flex ${
-        horizontal ? "w-full h-5 flex-row" : "w-7 self-stretch flex-col"
+        horizontal ? "w-full h-5 flex-row" : "w-8 shrink-0 self-stretch flex-col"
       } border-[#363430] ${pending ? "opacity-70" : ""}`}
       role="meter" aria-label={`Evaluation ${label}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(whitePct)}
     >
@@ -74,7 +74,7 @@ export default function EvalBar({
 
       {/* Numeric score label */}
       <span
-        className={`absolute ${horizontal ? "top-1/2 -translate-y-1/2" : "left-1/2 -translate-x-1/2"} text-[10px] font-mono font-black tracking-tight select-none z-10 transition-all duration-200 ${labelPositionClass}`}
+        className={`absolute ${horizontal ? "top-1/2 -translate-y-1/2" : "left-1/2 -translate-x-1/2"} text-[10px] font-mono font-black tracking-tighter tabular-nums select-none whitespace-nowrap z-10 transition-all duration-200 ${labelPositionClass}`}
       >
         {label}
       </span>

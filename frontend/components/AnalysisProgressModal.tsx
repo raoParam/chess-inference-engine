@@ -64,6 +64,8 @@ export default function AnalysisProgressModal({
   }, []);
 
   const tip = CHESS_TIPS[tipIndex];
+  const clampedProgress =
+    typeof progress === "number" ? Math.max(0, Math.min(100, Math.round(progress))) : undefined;
 
   return (
     <div
@@ -71,39 +73,40 @@ export default function AnalysisProgressModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="analysis-progress-title"
+      aria-describedby="analysis-progress-status"
     >
-      <div className="w-full max-w-sm max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto rounded-2xl border border-[#363430] bg-[#262522] p-5 shadow-2xl [padding-bottom:calc(1.25rem+env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-sm max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto rounded-2xl border border-[#363430] bg-[#262522] p-5 shadow-2xl">
         <div className="flex items-center gap-3">
-          <img src="/icon.png" alt="" className="h-9 w-9 rounded-xl object-contain" />
+          <img src="/icon.png" alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-xl object-contain" />
           <div className="min-w-0">
             <h2 id="analysis-progress-title" className="text-base font-bold text-white">
               Analyzing your game
             </h2>
-            <p className="mt-1 text-xs text-[#a8a6a2]" aria-live="polite">{status}</p>
+            <p id="analysis-progress-status" className="mt-1 text-xs text-[#a8a6a2] break-words" aria-live="polite">{status}</p>
           </div>
         </div>
 
         <div className="mt-5 flex items-center justify-between text-xs">
           <span className="font-semibold text-[#c3c0b9]">Analysis progress</span>
-          <span className="font-bold text-[#81b64c]">{typeof progress === "number" ? `${progress}%` : "Working"}</span>
+          <span className="font-bold text-[#81b64c]">{clampedProgress !== undefined ? `${clampedProgress}%` : "Working"}</span>
         </div>
         <div
           className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#1b1a17]"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={typeof progress === "number" ? progress : undefined}
+          aria-valuenow={clampedProgress}
           aria-label="Game analysis progress"
         >
           <div
-            className={`h-full rounded-full bg-[#81b64c] transition-[width] duration-300 ease-out ${progress === undefined ? "motion-safe:animate-pulse" : ""}`}
-            style={{ width: typeof progress === "number" ? `${progress}%` : "35%" }}
+            className={`h-full rounded-full bg-[#81b64c] transition-[width] duration-300 ease-out ${clampedProgress === undefined ? "motion-safe:animate-pulse" : ""}`}
+            style={{ width: clampedProgress !== undefined ? `${clampedProgress}%` : "35%" }}
           />
         </div>
 
         <div className="mt-5 rounded-xl border border-[#363430] bg-[#1b1a17] p-3">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#81b64c]">{tip.category}</p>
-          <p className="mt-1 text-xs leading-relaxed text-[#c3c0b9]">{tip.text}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#81b64c]">{tip.category}</p>
+          <p className="mt-1 min-h-[3.5rem] text-xs leading-relaxed text-[#c3c0b9]">{tip.text}</p>
         </div>
       </div>
     </div>

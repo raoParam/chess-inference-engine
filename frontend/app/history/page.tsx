@@ -305,7 +305,7 @@ export default function HistoryPage(): React.JSX.Element {
                   type="button"
                   aria-pressed={sourceFilter === item.id}
                   onClick={() => { setSourceFilter(item.id); setVisibleCount(12); }}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${sourceFilter === item.id ? "bg-[#81b64c] text-white" : "text-[#a8a6a2] hover:text-white"}`}
+                  className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${sourceFilter === item.id ? "bg-[#81b64c] text-[#1d2817]" : "text-[#a8a6a2] hover:text-white"}`}
                 >
                   {item.label}
                 </button>
@@ -318,13 +318,13 @@ export default function HistoryPage(): React.JSX.Element {
                 onChange={(e) => { setSearch(e.target.value); setVisibleCount(12); }}
                 placeholder="Search opponent"
                 aria-label="Search opponent"
-                className="flex-1 min-w-0 rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs text-white placeholder:text-[#7d7a73] outline-none focus:border-[#81b64c]"
+                className="flex-1 min-w-0 min-h-[40px] rounded-xl border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs text-white placeholder:text-[#9e9b94] outline-none focus:border-[#81b64c]"
               />
               <button
                 type="button"
                 aria-expanded={filtersOpen}
                 onClick={() => setFiltersOpen((o) => !o)}
-                className={`sm:hidden shrink-0 inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                className={`sm:hidden shrink-0 min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
                   filtersOpen || activeAdvancedFilterCount > 0
                     ? "border-[#81b64c] bg-[#263321] text-[#a5ce76]"
                     : "border-[#363430] bg-[#262522] text-[#d1cec7]"
@@ -341,12 +341,12 @@ export default function HistoryPage(): React.JSX.Element {
           </div>
 
           {/* Advanced Filters (collapsible on mobile, inline on sm+) */}
-          <div className={`${filtersOpen ? "flex" : "hidden"} sm:flex flex-wrap gap-2 items-center p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-[#262522] sm:bg-transparent border border-[#363430] sm:border-0`}>
+          <div className={`${filtersOpen ? "flex" : "hidden"} sm:flex flex-wrap gap-2 items-center p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-[#262522] sm:bg-transparent`}>
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#1b1a17] sm:bg-[#262522] border border-[#363430] w-fit" role="group" aria-label="Filter result">
               {["all", "win", "loss", "draw"].map((value, i) => (
                 <button key={value} type="button" aria-pressed={resultFilter === value}
                   onClick={() => { setResultFilter(value); setVisibleCount(12); }}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${resultFilter === value ? "bg-[#81b64c] text-white" : "text-[#a8a6a2] hover:text-white"}`}>
+                  className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${resultFilter === value ? "bg-[#81b64c] text-[#1d2817]" : "text-[#a8a6a2] hover:text-white"}`}>
                   {["All", "Wins", "Losses", "Draws"][i]}
                 </button>
               ))}
@@ -357,7 +357,7 @@ export default function HistoryPage(): React.JSX.Element {
                 value={formatFilter}
                 onChange={(e) => { setFormatFilter(e.target.value); setVisibleCount(12); }}
                 aria-label="Filter format"
-                className="rounded-xl border border-[#363430] bg-[#1b1a17] sm:bg-[#262522] px-3 py-2 text-xs font-semibold text-[#e0deda] capitalize outline-none focus:border-[#81b64c]"
+                className="min-h-[40px] rounded-xl border border-[#363430] bg-[#1b1a17] sm:bg-[#262522] px-3 py-2 text-xs font-semibold text-[#e0deda] capitalize outline-none focus:border-[#81b64c] [color-scheme:dark]"
               >
                 <option value="all">All formats</option>
                 {timeClasses.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -369,7 +369,7 @@ export default function HistoryPage(): React.JSX.Element {
                 value={botFilter}
                 onChange={(e) => { setBotFilter(e.target.value); setVisibleCount(12); }}
                 aria-label="Filter bot"
-                className="rounded-xl border border-[#363430] bg-[#1b1a17] sm:bg-[#262522] px-3 py-2 text-xs font-semibold text-[#e0deda] outline-none focus:border-[#81b64c]"
+                className="min-h-[40px] rounded-xl border border-[#363430] bg-[#1b1a17] sm:bg-[#262522] px-3 py-2 text-xs font-semibold text-[#e0deda] outline-none focus:border-[#81b64c] [color-scheme:dark]"
               >
                 <option value="all">All bots</option>
                 {BOTS.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.rating})</option>)}
@@ -385,7 +385,7 @@ export default function HistoryPage(): React.JSX.Element {
                   setBotFilter("all");
                   setVisibleCount(12);
                 }}
-                className="text-xs font-semibold text-[#a8a6a2] hover:text-white px-2 py-1"
+                className="min-h-[36px] text-xs font-semibold text-[#a8a6a2] hover:text-white px-2.5 py-1.5 rounded-lg"
               >
                 Reset
               </button>
@@ -401,13 +401,26 @@ export default function HistoryPage(): React.JSX.Element {
         </div>
 
         {filteredGames.length === 0 ? (
-          <div className="library-empty">
-            {isRestoring || isSyncing
-              ? "Loading your games…"
-              : unifiedGames.length === 0
+          isRestoring || isSyncing ? (
+            <div role="status" aria-live="polite" aria-label="Loading games" className="library-grid">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="library-card motion-safe:animate-pulse pointer-events-none">
+                  <div className="aspect-square rounded-md bg-[#262522]" />
+                  <div className="flex flex-col gap-2.5">
+                    <div className="h-4 w-16 rounded bg-[#262522]" />
+                    <div className="h-4 w-3/4 rounded bg-[#262522]" />
+                    <div className="h-3 w-1/2 rounded bg-[#262522]" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="library-empty">
+              {unifiedGames.length === 0
                 ? "No games yet. Connect your Chess.com profile or play against a bot!"
                 : "No games match these filters."}
-          </div>
+            </div>
+          )
         ) : (
           <>
             <div className="library-grid">

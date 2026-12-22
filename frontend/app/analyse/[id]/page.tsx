@@ -110,9 +110,9 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
   return (
     <NavigationShell>
       {loaded ? <GameReview key={id} initial={loaded.initial} meta={loaded.meta} /> : loadError ?
-        <div className="mx-auto max-w-lg p-8 text-center text-sm text-[#bcbcbc]" role="status">
+        <div className="mx-auto max-w-lg p-8 text-center text-sm text-[#bcbcbc]" role="alert">
           {loadError}
-          <Link href="/" className="block mt-4 font-semibold text-[#a5ce76]">Back to game library</Link>
+          <Link href="/" className="inline-flex min-h-[44px] items-center justify-center mt-4 px-4 font-semibold text-[#a5ce76] hover:underline">Back to game library</Link>
         </div> : <AnalysisProgressModal status="Loading game…" />}
     </NavigationShell>
   );
@@ -374,9 +374,9 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     return (
       <div className="flex-1 p-4 max-w-lg w-full mx-auto space-y-4">
         <AnalysisHeader title="Game review" showControls={false} />
-        <div className="rounded-xl border border-[#484541] bg-[#262522] p-5 text-center space-y-3" role="status">
+        <div className="rounded-xl border border-[#484541] bg-[#262522] p-5 text-center space-y-3" role="alert">
           <p className="text-sm text-[#e0deda]">{chessComAnalysis.error || "Game analysis failed. Please try again."}</p>
-          <button type="button" onClick={retryAnalysis} className="review-start-button">Retry analysis</button>
+          <button type="button" onClick={retryAnalysis} className="w-full min-h-[44px] rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-[#1d2817] font-extrabold text-sm px-4 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]">Retry analysis</button>
         </div>
       </div>
     );
@@ -488,7 +488,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
             />}
           {analysisActive && exploreMode && (
             <button type="button" onClick={exitExploreMode}
-              className="w-full max-w-[540px] rounded-lg border border-[#81b64c]/40 bg-[#81b64c]/15 px-3 py-2 text-xs font-bold text-[#a5ce76]">
+              className="w-full min-h-[44px] rounded-lg border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 px-3 py-2 text-xs font-bold text-[#a5ce76] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]">
               Return to game
             </button>
           )}

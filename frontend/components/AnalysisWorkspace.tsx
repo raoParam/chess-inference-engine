@@ -33,7 +33,7 @@ export function AnalysisHeader({
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
         </svg>
       </Link>
-      <h1 className="text-center text-base sm:text-lg font-bold text-white">{title}</h1>
+      <h1 className="text-center text-base sm:text-lg font-bold text-white truncate">{title}</h1>
       {showControls ? <div className="flex items-center gap-0.5">
         {onFlipBoard && (
           <button type="button" onClick={onFlipBoard} title="Flip board" aria-label="Flip board" className={controlClass}>
@@ -100,8 +100,16 @@ export function MoveNavigation({ onPrev, onNext, canPrev, canNext }: {
 }) {
   return (
     <div className="analysis-move-navigation" aria-label="Move navigation">
-      <button type="button" disabled={!canPrev} onClick={onPrev} aria-label="Previous move">‹</button>
-      <button type="button" disabled={!canNext} onClick={onNext} aria-label="Next move">›</button>
+      <button type="button" disabled={!canPrev} onClick={onPrev} aria-label="Previous move" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M15 18l-6-6 6-6" />
+        </svg>
+      </button>
+      <button type="button" disabled={!canNext} onClick={onNext} aria-label="Next move" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9 18l6-6-6-6" />
+        </svg>
+      </button>
     </div>
   );
 }

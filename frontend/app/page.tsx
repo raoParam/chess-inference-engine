@@ -64,14 +64,18 @@ function QuickStatPanel({ title, subtitle, stats }: { title: string; subtitle: s
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-xs sm:text-sm font-bold text-white truncate">{title}</h3>
-          <p className="text-[10px] sm:text-[11px] text-[#9e9b94]">{subtitle}</p>
+          <p className="text-[11px] text-[#9e9b94]">{subtitle}</p>
         </div>
         <span className="text-base sm:text-lg font-extrabold text-[#a5ce76] tabular-nums shrink-0">
           {stats.winRate !== null ? `${stats.winRate}%` : "—"}
         </span>
       </div>
 
-      <div className="flex h-2 overflow-hidden rounded-full bg-[#1b1a17]" aria-label={`${title} outcome distribution`}>
+      <div
+        role="img"
+        aria-label={`${title} outcomes: ${stats.wins} wins, ${stats.draws} draws, ${stats.losses} losses`}
+        className="flex h-2 overflow-hidden rounded-full bg-[#1b1a17]"
+      >
         {total > 0 && (
           <>
             <div style={{ width: `${winPct}%` }} className="bg-[#81b64c]" title={`Wins: ${stats.wins}`} />
@@ -209,12 +213,12 @@ export default function HomePage() {
             <img src="/icon.png" alt="Chesslysis" className="size-8 rounded-lg object-contain shrink-0" />
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
           </div>
-          <div className="flex items-center gap-3.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <Link
               href="/profile#streak"
               title={`Learning streak: ${currentStreak} ${currentStreak === 1 ? "day" : "days"}`}
               aria-label={`Learning streak ${currentStreak} days`}
-              className={`flex items-center gap-1 text-sm font-extrabold tabular-nums transition-opacity hover:opacity-85 ${streakColors.text}`}
+              className={`min-h-[44px] min-w-[44px] px-2 flex items-center justify-center gap-1 rounded-xl text-sm font-extrabold tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${streakColors.text}`}
             >
               <svg className="size-5 shrink-0 animate-flame" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
@@ -232,7 +236,7 @@ export default function HomePage() {
               href="/profile"
               aria-label={username ? `Profile (${username})` : "Connect Chess.com profile"}
               title={username ? `Profile (${username})` : "Connect Chess.com profile"}
-              className="shrink-0 rounded-full transition-opacity hover:opacity-85"
+              className="shrink-0 min-h-[44px] min-w-[44px] grid place-items-center rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
             >
               {username ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -251,29 +255,29 @@ export default function HomePage() {
         </header>
 
         {/* Primary Actions: Play vs Bots + Daily Puzzle */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-3" aria-label="Primary actions">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 sm:gap-3" aria-label="Primary actions">
           {/* Play vs Bots */}
-          <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3">
+          <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3.5 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-base font-bold text-white">Play vs Bots</h2>
               <Link
                 href="/play"
-                className="shrink-0 rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-3.5 py-1.5 text-xs font-extrabold text-white transition-colors"
+                className="shrink-0 min-h-[38px] inline-flex items-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-1.5 text-xs font-extrabold text-[#1d2817] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
               >
                 Play
               </Link>
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {BOTS.map((bot) => (
                 <Link
                   key={bot.id}
                   href={`/play?bot=${bot.id}&autostart=1`}
-                  className="rounded-xl bg-[#1b1a17] sm:border sm:border-[#363430] hover:bg-[#2f2d28] sm:hover:border-[#81b64c] p-2 flex flex-col items-center text-center gap-1 transition-colors group"
+                  className="rounded-xl bg-[#1b1a17] hover:bg-[#2f2d28] p-2 flex sm:flex-col items-center sm:text-center gap-2 sm:gap-1 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                 >
-                  <BotAvatar bot={bot} className="size-11 sm:size-12" />
-                  <div className="min-w-0 w-full">
+                  <BotAvatar bot={bot} className="size-10 sm:size-12" />
+                  <div className="min-w-0 flex-1 sm:w-full">
                     <div className="text-xs font-bold text-white group-hover:text-[#a5ce76] truncate">{bot.name}</div>
-                    <div className="text-[10px] font-mono text-[#9e9b94]">{bot.rating}</div>
+                    <div className="text-[11px] font-mono text-[#9e9b94]">{bot.rating}</div>
                   </div>
                 </Link>
               ))}
@@ -281,10 +285,10 @@ export default function HomePage() {
           </div>
 
           {/* Daily Puzzle */}
-          <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3.5 sm:p-4 flex items-center gap-3.5">
+          <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3.5 flex items-center gap-3.5">
             <div className="w-[88px] sm:w-28 shrink-0 rounded-xl overflow-hidden bg-[#1b1a17]">
               {puzzleLoading ? (
-                <div className="aspect-square animate-pulse bg-[#1b1a17]" />
+                <div className="aspect-square motion-safe:animate-pulse bg-[#1b1a17]" />
               ) : dailyPuzzle ? (
                 <MiniBoard fen={dailyPuzzle.initialFen} flipped={dailyPuzzle.playerColor === "black"} />
               ) : (
@@ -313,7 +317,7 @@ export default function HomePage() {
                       : "Loading…"}
                 </p>
                 {puzzleProgress && puzzleProgress.status !== "unattempted" && (
-                  <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#81b64c]/15 text-[#a5ce76]">
+                  <span className="inline-block mt-1 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#81b64c]/15 text-[#a5ce76]">
                     {puzzleProgress.status}
                   </span>
                 )}
@@ -321,7 +325,7 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href="/puzzles"
-                  className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-3.5 py-1.5 text-xs font-extrabold text-white transition-colors"
+                  className="min-h-[38px] inline-flex items-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-1.5 text-xs font-extrabold text-[#1d2817] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
                 >
                   {puzzleProgress?.status === "solved" ? "Review Puzzle" : "Solve Puzzle"}
                 </Link>
@@ -333,7 +337,7 @@ export default function HomePage() {
         {/* Compact Horizontal Free Board Analysis Action */}
         <Link
           href="/analyse"
-          className="rounded-xl bg-[#262522] sm:border sm:border-[#363430] hover:bg-[#2f2d28] sm:hover:border-[#81b64c] px-4 py-2.5 flex items-center justify-between gap-3 transition-colors group"
+          className="rounded-xl bg-[#262522] sm:border sm:border-[#363430] hover:bg-[#2f2d28] sm:hover:border-[#81b64c] px-4 min-h-[44px] py-2.5 flex items-center justify-between gap-3 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
         >
           <span className="text-xs sm:text-sm font-bold text-white group-hover:text-[#a5ce76]">
             Free Board Analysis
@@ -350,7 +354,7 @@ export default function HomePage() {
           <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3 sm:p-4 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9e9b94]">Opening Repertoire</p>
-              <Link href="/repertoire" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76] shrink-0">
+              <Link href="/repertoire" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76] shrink-0 py-1 px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]">
                 Explore →
               </Link>
             </div>
@@ -360,18 +364,18 @@ export default function HomePage() {
                 { label: "Black", item: repertoireSummary.black.mostFrequent },
               ].map(({ label, item }) => (
                 <div key={label} className="rounded-xl bg-[#1b1a17] px-2.5 py-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#9e9b94]">{label}</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9e9b94]">{label}</span>
                   {item ? (
                     <>
                       <p className="text-xs font-bold text-white truncate mt-0.5" title={item.name}>
                         {item.eco ? `${item.eco} · ` : ""}{item.name}
                       </p>
-                      <p className="text-[10px] text-[#a5ce76] mt-0.5 tabular-nums">
+                      <p className="text-[11px] text-[#a5ce76] mt-0.5 tabular-nums">
                         {item.winRate}% · {item.games}G
                       </p>
                     </>
                   ) : (
-                    <p className="text-[11px] text-[#7d7a73] mt-0.5">No data yet</p>
+                    <p className="text-[11px] text-[#9e9b94] mt-0.5">No data yet</p>
                   )}
                 </div>
               ))}
@@ -397,7 +401,7 @@ export default function HomePage() {
         <section className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3.5 sm:p-4 flex flex-col gap-2" aria-label="Recent games">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm sm:text-base font-bold text-white">Recent Games</h2>
-            <Link href="/history" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76]">
+            <Link href="/history" className="text-xs font-bold text-[#81b64c] hover:text-[#a5ce76] py-1 px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]">
               View All →
             </Link>
           </div>
@@ -424,27 +428,28 @@ export default function HomePage() {
                     key={game.uid}
                     type="button"
                     onClick={() => void handleOpenGame(game)}
-                    className="w-full text-left px-3.5 py-3 hover:bg-[#262522] flex items-center justify-between gap-3 transition-colors"
+                    className="w-full min-h-[48px] text-left px-3 py-2.5 hover:bg-[#262522] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c]"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className={`size-2.5 rounded-sm border border-[#918a7e] shrink-0 ${game.playerColor === "white" ? "bg-[#f5f2eb]" : "bg-[#171614]"}`} />
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className={`size-2.5 rounded-sm border border-[#918a7e] shrink-0 ${game.playerColor === "white" ? "bg-[#f5f2eb]" : "bg-[#171614]"}`}
+                        />
+                        <span className="sr-only">{game.playerColor === "white" ? "White" : "Black"}</span>
                         <span className="text-sm font-bold text-white truncate">
                           vs {game.opponentName}
                         </span>
                         {game.opponentRating && (
                           <span className="text-xs font-mono text-[#9e9b94] shrink-0">({game.opponentRating})</span>
                         )}
-                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#262522] text-[#b9b6af] border border-[#363430] shrink-0">
-                          {game.source === "bot" ? "Bot" : "Chess.com"}
-                        </span>
                       </div>
                       <p className="text-xs text-[#9e9b94] mt-0.5 truncate">
-                        {game.timeControlLabel} · {dateStr}
+                        {game.source === "bot" ? "Bot" : "Chess.com"} · {game.timeControlLabel} · {dateStr}
                         {game.openingName ? ` · ${game.openingName}` : ""}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-4.5 sm:pl-0">
                       <span
                         className={`text-xs font-bold capitalize px-2 py-0.5 rounded ${
                           game.result === "win"

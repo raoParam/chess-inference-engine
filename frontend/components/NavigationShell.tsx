@@ -226,7 +226,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
               </Link>
               <button
                 onClick={toggleSidebar}
-                className="p-1.5 rounded-lg text-[#9e9b94] hover:text-white hover:bg-[#262522] transition-colors shrink-0"
+                className="p-1.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#9e9b94] hover:text-white hover:bg-[#262522] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                 title="Collapse sidebar"
                 aria-label="Collapse sidebar"
               >
@@ -239,7 +239,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
             <div className="w-full flex items-center justify-center">
               <button
                 onClick={toggleSidebar}
-                className="p-2 rounded-lg text-[#9e9b94] hover:text-white hover:bg-[#262522] transition-colors flex items-center justify-center"
+                className="p-2 min-w-[44px] min-h-[44px] rounded-lg text-[#9e9b94] hover:text-white hover:bg-[#262522] transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                 title="Expand sidebar"
                 aria-label="Expand sidebar"
               >
@@ -262,7 +262,8 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all ${activeClass} ${
+                aria-current={item.isActive ? "page" : undefined}
+                className={`flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${activeClass} ${
                   isCollapsed ? "justify-center" : ""
                 }`}
                 title={item.label}
@@ -283,7 +284,7 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
       <main
         className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${
           isCollapsed ? "md:pl-20" : "md:pl-64"
-        } pb-24 md:pb-0`}
+        } pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0`}
       >
         {children}
       </main>
@@ -296,7 +297,8 @@ export default function NavigationShell({ children }: NavigationShellProps): Rea
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-1 py-1.5 px-2.5 rounded-xl transition-all ${
+              aria-current={active ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-1 min-w-[48px] min-h-[44px] py-1.5 px-2.5 rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                 active ? "text-[#81b64c]" : "text-[#9e9b94] hover:text-[#e0deda]"
               }`}
             >

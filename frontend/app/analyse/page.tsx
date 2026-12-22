@@ -633,23 +633,32 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
       {puzzleId && <div className="flex items-center justify-between text-sm px-2"><span className="text-[#a5ce76]">Puzzle completed</span><Link href="/puzzles" className="text-[#d4b184] hover:underline">Return to puzzles</Link></div>}
 
       {showPgnImport && (
-        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-xl rounded-2xl border border-[#363430] bg-[#262522] p-5 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pgn-import-title"
+          onClick={() => setShowPgnImport(false)}
+          onKeyDown={(e) => { if (e.key === "Escape") setShowPgnImport(false); }}
+        >
+          <div className="w-full max-w-xl rounded-2xl border border-[#363430] bg-[#262522] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-bold text-white">Import PGN</h2>
-              <button type="button" onClick={() => setShowPgnImport(false)} className="w-8 h-8 rounded-lg text-[#aaa79f] hover:text-white hover:bg-[#363430]" aria-label="Close">
+              <h2 id="pgn-import-title" className="text-lg font-bold text-white">Import PGN</h2>
+              <button type="button" onClick={() => setShowPgnImport(false)} className="size-11 -mr-2 flex items-center justify-center rounded-xl text-[#aaa79f] hover:text-white hover:bg-[#363430] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]" aria-label="Close">
                 ×
               </button>
             </div>
+            <label htmlFor="pgn-import-input" className="sr-only">PGN text</label>
             <textarea
+              id="pgn-import-input"
               value={pgnImport}
               onChange={(event) => setPgnImport(event.target.value)}
               rows={10}
               placeholder="[Event ...]&#10;[White ...]&#10;&#10;1. e4 e5 2. Nf3 Nc6"
-              className="mt-4 w-full rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-3 text-xs font-mono text-white outline-none focus:border-[#81b64c]"
+              className="mt-4 w-full rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-3 text-xs font-mono text-white placeholder:text-[#9e9b94] outline-none focus:border-[#81b64c]"
             />
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowPgnImport(false)} className="px-4 py-2.5 rounded-xl border border-[#484541] text-sm font-bold text-[#d1cec7]">
+              <button type="button" onClick={() => setShowPgnImport(false)} className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#484541] text-sm font-bold text-[#d1cec7] hover:bg-[#302e2a]">
                 Cancel
               </button>
               <button
@@ -668,7 +677,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
                   setShowPgnImport(false);
                   router.push(`/analyse/${id}`);
                 }}
-                className="px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-sm font-bold text-white"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-sm font-bold text-[#1d2817]"
               >
                 Open Game
               </button>

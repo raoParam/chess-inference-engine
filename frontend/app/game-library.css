@@ -13,7 +13,7 @@
 }
 
 .library-control, .library-sync {
-  min-height: 43px;
+  min-height: 44px;
   border: 1px solid #3b3e34;
   background: #1c1c1c;
   color: #eceee4;
@@ -42,8 +42,8 @@
   position: absolute;
   z-index: 30;
   top: calc(100% + 8px);
-  left: 0;
-  width: 250px;
+  right: 0;
+  width: min(250px, calc(100vw - 24px));
   padding: 12px;
   border-radius: 12px;
   background: #292d24;
@@ -56,7 +56,7 @@
   color: #e0e3d6;
   font-size: 13px;
 }
-.library-calendar-arrow { width: 32px; font-size: 22px; line-height: 1; }
+.library-calendar-arrow { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1; }
 .library-calendar-arrow:hover, .library-month:hover { background: #3b4332; }
 .library-month.selected { background: #b1dc8a; color: #1d2817; font-weight: 700; }
 
@@ -148,9 +148,6 @@
   .library-card-board { max-width: 100%; }
   .library-card-content { gap: 9px; }
   .library-stat { padding: 10px 13px; min-height: 85px; }
-}
-@media (max-width: 480px) {
-  .library-page { gap: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .library-card { transition: none; }

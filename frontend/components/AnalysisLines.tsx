@@ -38,17 +38,19 @@ export default function AnalysisLines(p: Props): React.JSX.Element {
       {terminalStatus ? (
         <p className="m-auto text-xs text-[#e0deda]">{terminalStatus}</p>
       ) : !p.enabled ? (
-        <p className="m-auto text-[11px] text-[#797774]">Live analysis is off (see Settings)</p>
+        <p className="m-auto text-[11px] text-[#a8a6a2]">Live analysis is off (see Settings)</p>
       ) : p.waiting ? (
         <p className="m-auto text-[11px] text-[#a8a6a2]">Analysis starts after the game scan</p>
       ) : rows.length === 0 ? (
-        Array.from({ length: p.multipv }).map((_, i) => <div key={i} className="h-[clamp(22px,3.2dvh,30px)] shrink-0 rounded bg-[#1b1a17] animate-pulse" />)
+        <div role="status" aria-label="Loading engine lines" className="flex flex-col gap-1">
+          {Array.from({ length: p.multipv }).map((_, i) => <div key={i} className="h-[clamp(22px,3.2dvh,30px)] shrink-0 rounded bg-[#1b1a17] motion-safe:animate-pulse" />)}
+        </div>
       ) : (
         rows.map((r, i) => (
           <div key={r.key} className="flex items-center gap-2 h-[clamp(22px,3.2dvh,30px)] shrink-0">
-            <span className="w-11 shrink-0 text-center font-mono text-[length:clamp(11px,1.5dvh,13px)] font-bold text-white bg-[#1b1a17] rounded px-1">{r.ev}</span>
-            <span className={`flex-1 min-w-0 font-mono text-[length:clamp(11px,1.5dvh,14px)] text-[#e0deda] whitespace-nowrap overflow-x-auto ${HIDE_SCROLL}`}>{r.san}</span>
-            {i === 0 && p.depth > 0 && <span className="shrink-0 text-[9px] text-[#797774] font-mono">d{p.depth}</span>}
+            <span className="min-w-12 shrink-0 text-center font-mono text-[length:clamp(11px,1.5dvh,13px)] font-bold tabular-nums text-white bg-[#1b1a17] rounded px-1.5">{r.ev}</span>
+            <span className={`flex-1 min-w-0 font-mono text-[length:clamp(11px,1.5dvh,14px)] text-[#e0deda] whitespace-nowrap overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)] pr-3 ${HIDE_SCROLL}`}>{r.san}</span>
+            {i === 0 && p.depth > 0 && <span className="shrink-0 text-[10px] text-[#a8a6a2] font-mono tabular-nums">d{p.depth}</span>}
           </div>
         ))
       )}

@@ -22,8 +22,9 @@ export default function MoveList({
   // Auto-scroll active move into view smoothly
   useEffect(() => {
     if (activeMoveRef.current) {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       activeMoveRef.current.scrollIntoView({
-        behavior: "smooth",
+        behavior: reduced ? "auto" : "smooth",
         block: "nearest",
       });
     }
@@ -57,14 +58,14 @@ export default function MoveList({
             Moves &amp; Quality
           </h3>
         </div>
-        <span className="text-[11px] text-[#797774] font-mono font-semibold">
+        <span className="text-[11px] text-[#a8a6a2] font-mono font-semibold tabular-nums">
           {moves.length} {moves.length === 1 ? "half-move" : "half-moves"}
         </span>
       </div>
 
       <div className="flex-1 overflow-y-auto space-y-0.5 pr-1 font-mono text-xs [scrollbar-width:thin] scrollbar-thumb-[#363430]">
         {rows.length === 0 ? (
-          <div className="text-[#797774] text-center py-8 text-xs italic">
+          <div className="text-[#a8a6a2] text-center py-8 text-xs italic">
             No moves loaded.
           </div>
         ) : (
@@ -95,35 +96,37 @@ export default function MoveList({
                 className="grid grid-cols-12 items-center px-1 py-0.5 rounded hover:bg-[#1b1a17]/40 transition text-[#e0deda]"
               >
                 {/* Move Number */}
-                <span className="col-span-2 text-[#797774] font-bold text-[11px] pl-1">
+                <span className="col-span-2 text-[#a8a6a2] font-bold text-[11px] pl-1 tabular-nums">
                   {row.moveNumber}.
                 </span>
 
                 {/* White Move */}
-                <div className="col-span-5 pr-1">
+                <div className="col-span-5 pr-1 min-w-0">
                   {row.whiteMove && row.whiteIndex !== undefined && (
                     <button
+                      type="button"
                       ref={isWhiteSelected ? activeMoveRef : null}
                       onClick={() => onSelectMove(row.whiteIndex!)}
                       aria-current={isWhiteSelected ? "step" : undefined}
-                      className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition cursor-pointer ${
+                      className={`w-full min-h-[34px] flex items-center justify-between gap-1 px-2 py-1 rounded text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                         isWhiteSelected
                           ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm ring-1 ring-white/10"
                           : "hover:bg-[#312f2b] text-[#c3c1be] hover:text-white"
                       }`}
                     >
-                      <span className="font-semibold">{row.whiteMove.move_san || row.whiteMove.move_uci}</span>
+                      <span className="font-semibold truncate min-w-0">{row.whiteMove.move_san || row.whiteMove.move_uci}</span>
                       {row.whiteMove?.classificationStatus === "analyzing" || row.whiteMove?.classificationStatus === "pending" ? (
-                        <span className="flex items-center gap-1 text-[9px] text-[#a8a6a2]">
-                          <span className="h-2.5 w-2.5 rounded-full border border-[#81b64c] border-t-transparent animate-spin" />
-                          Analyzing...
+                        <span role="status" className="flex items-center gap-1 shrink-0 whitespace-nowrap text-[10px] text-[#a8a6a2]">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#81b64c] border-t-transparent animate-spin" aria-hidden="true" />
+                          <span className="hidden sm:inline">Analyzing…</span>
                         </span>
                       ) : row.whiteMove?.classificationStatus === "error" || row.whiteMove?.classificationStatus === "failed" ? (
-                        <span className="text-[9px] text-[#fa412d]">Retry analysis</span>
+                        <span className="text-[10px] shrink-0 whitespace-nowrap text-[#fa412d]">Retry</span>
                       ) : whiteBadge ? (
                         <span
-                          className={`size-5 rounded-full flex items-center justify-center text-xs shrink-0 ${whiteBadge.bg}`}
+                          className={`size-5 rounded-full flex items-center justify-center text-xs leading-none shrink-0 ${whiteBadge.bg}`}
                           title={row.whiteMove.classification}
+                          aria-label={row.whiteMove.classification}
                         >
                           {whiteBadge.icon}
                         </span>
@@ -133,30 +136,32 @@ export default function MoveList({
                 </div>
 
                 {/* Black Move */}
-                <div className="col-span-5 pl-1">
+                <div className="col-span-5 pl-1 min-w-0">
                   {row.blackMove && row.blackIndex !== undefined && (
                     <button
+                      type="button"
                       ref={isBlackSelected ? activeMoveRef : null}
                       onClick={() => onSelectMove(row.blackIndex!)}
                       aria-current={isBlackSelected ? "step" : undefined}
-                      className={`w-full flex items-center justify-between px-2 py-1 rounded text-left transition cursor-pointer ${
+                      className={`w-full min-h-[34px] flex items-center justify-between gap-1 px-2 py-1 rounded text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                         isBlackSelected
                           ? "bg-[#3b3834] text-white font-bold border-l-2 border-[#81b64c] shadow-sm ring-1 ring-white/10"
                           : "hover:bg-[#312f2b] text-[#c3c1be] hover:text-white"
                       }`}
                     >
-                      <span className="font-semibold">{row.blackMove.move_san || row.blackMove.move_uci}</span>
+                      <span className="font-semibold truncate min-w-0">{row.blackMove.move_san || row.blackMove.move_uci}</span>
                       {row.blackMove?.classificationStatus === "analyzing" || row.blackMove?.classificationStatus === "pending" ? (
-                        <span className="flex items-center gap-1 text-[9px] text-[#a8a6a2]">
-                          <span className="h-2.5 w-2.5 rounded-full border border-[#81b64c] border-t-transparent animate-spin" />
-                          Analyzing...
+                        <span role="status" className="flex items-center gap-1 shrink-0 whitespace-nowrap text-[10px] text-[#a8a6a2]">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#81b64c] border-t-transparent animate-spin" aria-hidden="true" />
+                          <span className="hidden sm:inline">Analyzing…</span>
                         </span>
                       ) : row.blackMove?.classificationStatus === "error" || row.blackMove?.classificationStatus === "failed" ? (
-                        <span className="text-[9px] text-[#fa412d]">Retry analysis</span>
+                        <span className="text-[10px] shrink-0 whitespace-nowrap text-[#fa412d]">Retry</span>
                       ) : blackBadge ? (
                         <span
-                          className={`size-5 rounded-full flex items-center justify-center text-xs shrink-0 ${blackBadge.bg}`}
+                          className={`size-5 rounded-full flex items-center justify-center text-xs leading-none shrink-0 ${blackBadge.bg}`}
                           title={row.blackMove.classification}
+                          aria-label={row.blackMove.classification}
                         >
                           {blackBadge.icon}
                         </span>
