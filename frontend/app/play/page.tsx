@@ -67,6 +67,7 @@ function PlayBotsContent(): React.JSX.Element {
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
 
   const [gameStarted, setGameStarted] = useState(false);
+  const [gameSessionId, setGameSessionId] = useState(0);
   const [fen, setFen] = useState("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
   const [moves, setMoves] = useState<PlayedMove[]>([]);
   const [outcome, setOutcome] = useState<GameOutcome | null>(null);
@@ -205,6 +206,7 @@ function PlayBotsContent(): React.JSX.Element {
       turnStartedAtRef.current = performance.now();
       setWhiteTime(timeFormat.initialSeconds);
       setBlackTime(timeFormat.initialSeconds);
+      setGameSessionId(activeId);
       setGameStarted(true);
 
       if (resolvedColor === "black") {
@@ -435,14 +437,15 @@ function PlayBotsContent(): React.JSX.Element {
             />
             <div className="w-full">
               <ChessBoard
-                id="play-bot-board"
+                key={`play-bot-board-${gameStarted ? "live" : "setup"}-${gameSessionId}`}
+                id={`play-bot-board-${gameStarted ? "live" : "setup"}-${gameSessionId}`}
                 position={fen}
                 lastMove={lastMove}
                 boardOrientation={boardOrientation}
                 onPieceDrop={handlePlayerDrop}
                 mode={gameStarted && !outcome ? "interactive" : "review"}
                 premoveColor={gameStarted && !outcome ? playerColor : undefined}
-                premoveResetKey={gameIdRef.current}
+                premoveResetKey={gameSessionId}
                 gameResult={outcome?.result}
               />
             </div>

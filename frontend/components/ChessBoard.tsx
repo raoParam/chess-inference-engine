@@ -242,11 +242,6 @@ export default function ChessBoard({
           customDndBackendOptions={TOUCH_BACKEND_OPTIONS}
         />
 
-        {queuedPremoves.length > 0 && (
-          <button type="button" onClick={cancelPremove} className="absolute bottom-1 right-1 z-30 rounded bg-[#161512]/90 px-2 py-1 text-xs text-white" title="Cancel premoves (Escape or right-click)">
-            {queuedPremoves.length}/5 premoves ×
-          </button>
-        )}
         {bestMoveOverlay}
 
         {isAnalyzing ? (

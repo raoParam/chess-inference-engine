@@ -126,7 +126,7 @@ export function useBoardInteractions({
       }
       pendingRef.current = pendingRef.current.slice(1);
       setQueuedPremoves(pendingRef.current);
-    }, 10);
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [chess, waiting, premoveColor, mode, cancelPremove]);
 
@@ -143,8 +143,9 @@ export function useBoardInteractions({
     if (mode === "review") return false;
     if (waiting) {
       if (pendingRef.current.length >= 5) return false;
-      pendingRef.current = [...pendingRef.current, { from, to, promotion }];
-      setQueuedPremoves(pendingRef.current);
+      const next = [...pendingRef.current, { from, to, promotion }];
+      pendingRef.current = next;
+      setQueuedPremoves(next);
       return true;
     }
     cancelPremove();

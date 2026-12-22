@@ -246,25 +246,25 @@ export default function HistoryPage(): React.JSX.Element {
               {username ? `${username} · Unified History` : "Local Bot History"}
             </p>
             <h1 className="mt-1.5 text-3xl sm:text-4xl font-bold tracking-tight text-[#f5f5ee]">Game History</h1>
-            {lastSyncedAt && (
+            {isSyncing && (
+              <p className="inline-flex items-center gap-1.5 text-xs text-[#a5d477] mt-1">
+                <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                  <path d="M21 3v5h-5" />
+                </svg>
+                Syncing latest games…
+              </p>
+            )}
+            {!isSyncing && lastSyncedAt && (
               <p className="text-xs text-[#9e9b94] mt-1">
                 Last synced: {new Date(lastSyncedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
               </p>
             )}
           </div>
           <div className="flex items-center flex-wrap gap-2">
-            <Link href="/play" className="library-control flex items-center gap-2 font-semibold">
-              Play vs Bots
-            </Link>
             {profile && username ? (
-              <>
-                <MonthPicker year={year} month={month} joined={profile.joined} disabled={isSyncing}
-                  onSelect={(y, m) => { setVisibleCount(12); setFormatFilter("all"); void sync(y, m); }} />
-                <button type="button" onClick={() => void sync(year, month)} disabled={isSyncing} className="library-sync flex items-center gap-2">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3"/></svg>
-                  {isSyncing ? "Syncing…" : "Sync games"}
-                </button>
-              </>
+              <MonthPicker year={year} month={month} joined={profile.joined} disabled={isSyncing}
+                onSelect={(y, m) => { setVisibleCount(12); setFormatFilter("all"); void sync(y, m); }} />
             ) : (
               <Link href="/profile" className="library-sync inline-flex">Connect Chess.com</Link>
             )}

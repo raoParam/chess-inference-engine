@@ -318,6 +318,20 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
     }
   }, [movetimeMs, multipv]);
 
+  // Automatically classify unanalyzed puzzle solution moves when viewed so Coach Explain works
+  useEffect(() => {
+    if (!activeMove || activeMove.classificationStatus || activeMove.finalEvidence) return;
+    const moveIndex = selectedMoveIndex;
+    const requestId = classificationRequestRef.current;
+    const historyUci = playedMoves.slice(0, moveIndex).map((m) => m.move_uci);
+    setTreeMoves((prev) => prev.map((item) =>
+      item.moveId === activeMove.moveId ? { ...item, classificationStatus: "pending" } : item
+    ));
+    classificationQueueRef.current = classificationQueueRef.current.then(() =>
+      classifyManualMove(activeMove, moveIndex, requestId, historyUci)
+    );
+  }, [activeMove, selectedMoveIndex, playedMoves, classifyManualMove]);
+
   // Handle piece drop on board with interactive branching and sound feedback
   const handlePieceDrop = useCallback(
     (sourceSquare: string, targetSquare: string, promotion: "q" | "r" | "b" | "n" = "q"): boolean => {

@@ -16,7 +16,10 @@ interface GameReviewCardProps {
 }
 
 export default function GameReviewCard({ moves, fens, white, black, favourite }: GameReviewCardProps) {
-  const report = useMemo(() => calculateGameReport(moves, fens), [moves, fens]);
+  const report = useMemo(
+    () => calculateGameReport(moves, fens, { white: white?.rating, black: black?.rating }),
+    [moves, fens, white?.rating, black?.rating]
+  );
   const favourites = useFavouriteGames();
   const saved = favourites.some(game => game.id === favourite?.id);
   const [saveError, setSaveError] = useState("");

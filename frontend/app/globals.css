@@ -245,7 +245,7 @@ body {
   .analysis-eval-top { display: block; }
   .analysis-move-navigation button { min-height: 42px; }
   .review-start-button { bottom: calc(76px + env(safe-area-inset-bottom)); }
-  .analysis-focus .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 640px; padding: calc(44px + env(safe-area-inset-top)) 8px 16px; }
+  .analysis-focus .analysis-workspace { grid-template-columns: minmax(0, 1fr); max-width: 640px; padding: calc(58px + env(safe-area-inset-top)) 8px 16px; }
   .analysis-focus .analysis-coach { height: 132px; min-height: 0; }
   .analysis-focus .analysis-board-column > div { max-width: 100%; }
 }

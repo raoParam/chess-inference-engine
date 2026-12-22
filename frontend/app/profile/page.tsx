@@ -14,16 +14,61 @@ import { updateFavourite, useFavouriteGames } from "@/lib/favouriteGames";
 
 export default function ProfilePage(): React.JSX.Element {
   const router = useRouter();
-  const { profile, username, isRestoring, isSyncing, error, connect, sync, disconnect } = useChessCom();
+  const { profile, username, savedAccounts, isRestoring, isSyncing, error, connect, switchAccount, removeAccount, sync } = useChessCom();
   const [input, setInput] = useState("");
+  const [addAccountOpen, setAddAccountOpen] = useState(false);
+  const [newAccountInput, setNewAccountInput] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [favouriteError, setFavouriteError] = useState("");
   const [analysisMode, setAnalysisMode] = useState<"none" | "setup" | "import">("none");
   const [fenInput, setFenInput] = useState("");
   const [importInput, setImportInput] = useState("");
   const [analysisInputError, setAnalysisInputError] = useState<string | null>(null);
+  const [feedbackType, setFeedbackType] = useState<"Bug report" | "Feature request" | "General feedback">("General feedback");
+  const [feedbackEmail, setFeedbackEmail] = useState("");
+  const [feedbackMessage, setFeedbackMessage] = useState("");
+  const [feedbackStatus, setFeedbackStatus] = useState<"idle" | "error" | "sent">("idle");
   const favourites = useFavouriteGames();
   const profileName = profile?.name?.trim();
+
+  const handleFeedbackSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = feedbackMessage.trim();
+    if (!trimmed) {
+      setFeedbackStatus("error");
+      return;
+    }
+    const subject = encodeURIComponent(`[Chesslysis] ${feedbackType}`);
+    const metaLines = [
+      trimmed,
+      "",
+      "---",
+      `Category: ${feedbackType}`,
+      username ? `Chess.com ID: ${username}` : null,
+      feedbackEmail.trim() ? `Reply-To: ${feedbackEmail.trim()}` : null,
+    ].filter((line): line is string => line !== null);
+    const body = encodeURIComponent(metaLines.join("\n"));
+    window.location.href = `mailto:paramrao07@gmail.com?subject=${subject}&body=${body}`;
+    setFeedbackStatus("sent");
+  };
+
+  const handleAddAccount = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = newAccountInput.trim();
+    if (!trimmed) return;
+    try {
+      await connect(trimmed);
+      setNewAccountInput("");
+      setAddAccountOpen(false);
+    } catch {}
+  };
+
+  const syncIcon = (
+    <svg className={`w-4 h-4 shrink-0 ${isSyncing ? "animate-spin" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+    </svg>
+  );
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setInput(username || ""));
@@ -67,15 +112,154 @@ export default function ProfilePage(): React.JSX.Element {
                 </ul>}
               {favouriteError && <p role="alert" className="text-sm text-red-300">{favouriteError}</p>}
             </section>
-            {profile && username && <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
-              <h2 className="text-base font-bold text-white">Connected profile</h2>
-              <p className="mt-1 text-sm text-[#b9b6af]">{username}</p>
+            <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
+              <h2 className="text-base font-bold text-white">Accounts &amp; sync</h2>
+              <p className="mt-1 text-sm text-[#b9b6af]">
+                {username ? `Active account: ${username}` : "Log in with one or more Chess.com IDs to switch between profiles."}
+              </p>
+
+              {savedAccounts.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Saved accounts">
+                  {savedAccounts.map((acc) => {
+                    const isActive = username?.toLowerCase() === acc.username.toLowerCase();
+                    return (
+                      <div
+                        key={acc.username}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isActive
+                            ? "border-[#81b64c] bg-[#263321] text-white"
+                            : "border-[#484541] bg-[#1b1a17] text-[#d1cec7] hover:border-[#81b64c]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={isSyncing || isActive}
+                          onClick={() => { void switchAccount(acc.username).catch(() => {}); }}
+                          className="inline-flex items-center gap-2 disabled:cursor-default"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={getFallbackAvatarUrl(acc.username)} alt="" className="w-5 h-5 rounded-md object-cover" />
+                          <span>{acc.username}</span>
+                          {isActive && <span className="h-1.5 w-1.5 rounded-full bg-[#81b64c]" aria-label="Active" />}
+                        </button>
+                        {savedAccounts.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeAccount(acc.username)}
+                            aria-label={`Remove ${acc.username}`}
+                            title={`Remove ${acc.username}`}
+                            className="ml-0.5 text-[#9e9b94] hover:text-red-300"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" onClick={() => { void sync(); }} disabled={isSyncing} className="px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-white text-sm font-bold">{isSyncing ? "Syncing…" : "Sync games"}</button>
-                <button type="button" onClick={() => { disconnect(); setInput(""); setSettingsOpen(false); }} className="px-4 py-2.5 rounded-xl border border-[#484541] text-[#d1cec7] hover:bg-[#363430] text-sm font-bold">Disconnect</button>
+                {profile && username && (
+                  <button
+                    type="button"
+                    onClick={() => { void sync(); }}
+                    disabled={isSyncing}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-white text-sm font-bold"
+                  >
+                    {syncIcon}
+                    {isSyncing ? "Syncing…" : "Sync games"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAddAccountOpen((open) => !open)}
+                  className="px-4 py-2.5 rounded-xl border border-[#484541] text-[#e4ded2] hover:bg-[#363430] text-sm font-bold"
+                >
+                  {addAccountOpen ? "Cancel" : "Login"}
+                </button>
               </div>
+
+              {addAccountOpen && (
+                <form className="mt-3 flex flex-col sm:flex-row gap-2" onSubmit={handleAddAccount}>
+                  <input
+                    value={newAccountInput}
+                    onChange={(event) => setNewAccountInput(event.target.value)}
+                    placeholder="Chess.com username"
+                    autoComplete="off"
+                    className="flex-1 min-w-0 rounded-xl border border-[#484541] bg-[#1b1a17] px-4 py-2.5 text-sm text-white outline-none focus:border-[#81b64c]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSyncing || !newAccountInput.trim()}
+                    className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-5 py-2.5 text-sm font-bold text-white"
+                  >
+                    {isSyncing ? "Logging in…" : "Add & Switch"}
+                  </button>
+                </form>
+              )}
+
               {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
-            </section>}
+            </section>
+
+            <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
+              <h2 className="text-base font-bold text-white">Send Feedback</h2>
+              <p className="mt-1 text-sm text-[#b9b6af]">
+                Found a bug or have an idea? Send it straight to{" "}
+                <a href="mailto:paramrao07@gmail.com" className="text-[#a5ce76] hover:underline font-medium">
+                  paramrao07@gmail.com
+                </a>.
+              </p>
+              <form className="mt-4 flex flex-col gap-3" onSubmit={handleFeedbackSubmit}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    value={feedbackType}
+                    onChange={(e) => setFeedbackType(e.target.value as typeof feedbackType)}
+                    aria-label="Feedback category"
+                    className="rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#81b64c]"
+                  >
+                    <option value="General feedback">General feedback</option>
+                    <option value="Bug report">Bug report</option>
+                    <option value="Feature request">Feature request</option>
+                  </select>
+                  <input
+                    type="email"
+                    value={feedbackEmail}
+                    onChange={(e) => setFeedbackEmail(e.target.value)}
+                    placeholder="Your email (optional)"
+                    aria-label="Your email"
+                    className="rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#81b64c]"
+                  />
+                </div>
+                <textarea
+                  value={feedbackMessage}
+                  onChange={(e) => {
+                    setFeedbackMessage(e.target.value);
+                    if (feedbackStatus !== "idle") setFeedbackStatus("idle");
+                  }}
+                  rows={4}
+                  placeholder="Describe your feedback, bug, or feature request…"
+                  aria-label="Feedback message"
+                  className="w-full rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#81b64c]"
+                />
+                {feedbackStatus === "error" && (
+                  <p role="alert" className="text-xs text-red-300 font-semibold">Please enter a message before sending.</p>
+                )}
+                {feedbackStatus === "sent" && (
+                  <p role="status" className="text-xs text-[#a5ce76] font-semibold">
+                    Opening your email client addressed to paramrao07@gmail.com.
+                  </p>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-white text-sm font-bold"
+                  >
+                    Send Feedback
+                  </button>
+                </div>
+              </form>
+            </section>
           </>
         ) : <>
         {isRestoring ? (
@@ -87,12 +271,76 @@ export default function ProfilePage(): React.JSX.Element {
               <img
                 src={getFallbackAvatarUrl(username)}
                 alt=""
-                className="w-20 h-20 rounded-2xl object-cover border border-[#484541] bg-[#1b1a17]"
+                className="w-20 h-20 rounded-2xl object-cover bg-[#1b1a17]"
               />
               <div className="flex-1 min-w-0 text-center sm:text-left">
                 <p className="text-xl font-bold text-white break-words">{profileName || username}</p>
                 {profileName && profileName.toLowerCase() !== username.toLowerCase() && (
                   <p className="mt-1 text-sm text-[#b9b6af] break-words">{username}</p>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  {savedAccounts.map((acc) => {
+                    const isActive = acc.username.toLowerCase() === username.toLowerCase();
+                    return (
+                      <div
+                        key={acc.username}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                          isActive
+                            ? "border-[#81b64c] bg-[#263321] text-white"
+                            : "border-[#484541] bg-[#1b1a17] text-[#d1cec7] hover:border-[#81b64c]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={isSyncing || isActive}
+                          onClick={() => { void switchAccount(acc.username).catch(() => {}); }}
+                          className="inline-flex items-center gap-1.5 disabled:cursor-default"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={getFallbackAvatarUrl(acc.username)} alt="" className="w-4 h-4 rounded object-cover" />
+                          <span>{acc.username}</span>
+                        </button>
+                        {savedAccounts.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeAccount(acc.username)}
+                            aria-label={`Remove ${acc.username}`}
+                            title={`Remove ${acc.username}`}
+                            className="text-[#9e9b94] hover:text-red-300"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setAddAccountOpen((open) => !open)}
+                    className="rounded-xl border border-[#484541] bg-[#1b1a17] hover:border-[#81b64c] px-3 py-1.5 text-xs font-bold text-[#e4ded2] transition-colors"
+                  >
+                    {addAccountOpen ? "Cancel" : "+ Login"}
+                  </button>
+                </div>
+
+                {addAccountOpen && (
+                  <form className="mt-3 flex flex-col sm:flex-row gap-2 max-w-md mx-auto sm:mx-0" onSubmit={handleAddAccount}>
+                    <input
+                      value={newAccountInput}
+                      onChange={(event) => setNewAccountInput(event.target.value)}
+                      placeholder="Add Chess.com username"
+                      autoComplete="off"
+                      className="flex-1 min-w-0 rounded-xl border border-[#484541] bg-[#1b1a17] px-3.5 py-2 text-xs text-white outline-none focus:border-[#81b64c]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSyncing || !newAccountInput.trim()}
+                      className="rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-4 py-2 text-xs font-bold text-white"
+                    >
+                      {isSyncing ? "Logging in…" : "Login"}
+                    </button>
+                  </form>
                 )}
               </div>
             </div>

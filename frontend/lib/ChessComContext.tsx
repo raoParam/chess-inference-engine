@@ -12,6 +12,37 @@ const USERNAME_KEY = "chesslysis_chesscom_username";
 const PROFILE_KEY = "chesslysis_chesscom_profile";
 const GAMES_KEY = "chesslysis_chesscom_games";
 const ARCHIVE_KEY = "chesslysis_chesscom_archive";
+const ACCOUNTS_KEY = "chesslysis_chesscom_accounts";
+
+export interface SavedChessComAccount {
+  username: string;
+  name?: string | null;
+  avatar?: string | null;
+  profile?: ChessComProfile | null;
+  lastSyncedAt?: number | null;
+}
+
+function readSavedAccounts(): SavedChessComAccount[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is SavedChessComAccount => Boolean(item && typeof item.username === "string" && item.username.trim()));
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedAccounts(accounts: SavedChessComAccount[]) {
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {}
+}
+
+function upsertAccount(accounts: SavedChessComAccount[], entry: SavedChessComAccount): SavedChessComAccount[] {
+  const key = entry.username.toLowerCase();
+  const filtered = accounts.filter((a) => a.username.toLowerCase() !== key);
+  return [entry, ...filtered];
+}
 
 function isCanonicalGame(game: unknown): game is ChessComGame {
   if (!game || typeof game !== "object") return false;
@@ -30,6 +61,7 @@ interface ChessComState {
   profile: ChessComProfile | null;
   username: string | null;
   games: ChessComGame[];
+  savedAccounts: SavedChessComAccount[];
   isRestoring: boolean;
   isSyncing: boolean;
   error: string | null;
@@ -38,6 +70,8 @@ interface ChessComState {
   lastSyncedAt: number | null;
   statistics: { wins: number; losses: number; draws: number; winRate: number | null };
   connect: (username: string) => Promise<void>;
+  switchAccount: (username: string) => Promise<void>;
+  removeAccount: (username: string) => void;
   sync: (year?: number, month?: number) => Promise<void>;
   disconnect: () => void;
 }
@@ -48,6 +82,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<ChessComProfile | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [games, setGames] = useState<ChessComGame[]>([]);
+  const [savedAccounts, setSavedAccounts] = useState<SavedChessComAccount[]>([]);
   const [isRestoring, setIsRestoring] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +109,17 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
       draws: result.stats.draws,
       winRate: result.stats.win_rate ?? null,
     });
+    setSavedAccounts((prev) => {
+      const nextAccounts = upsertAccount(prev, {
+        username: result.profile.username,
+        name: result.profile.name ?? null,
+        avatar: result.profile.avatar ?? null,
+        profile: result.profile,
+        lastSyncedAt: syncedNow,
+      });
+      writeSavedAccounts(nextAccounts);
+      return nextAccounts;
+    });
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify(result.profile));
       localStorage.setItem(GAMES_KEY, JSON.stringify(next.map((game) => ({ ...game, pgn: undefined }))));
@@ -87,13 +133,25 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     const id = ++requestId.current;
     async function restore() {
       try {
+        let accounts = readSavedAccounts();
         const savedUsername = localStorage.getItem(USERNAME_KEY);
+        const savedProfileRaw = localStorage.getItem(PROFILE_KEY);
+        const savedProfile = savedProfileRaw ? (JSON.parse(savedProfileRaw) as ChessComProfile) : null;
+        if (savedUsername && !accounts.some((a) => a.username.toLowerCase() === savedUsername.toLowerCase())) {
+          accounts = upsertAccount(accounts, {
+            username: savedUsername,
+            name: savedProfile?.name ?? null,
+            avatar: savedProfile?.avatar ?? null,
+            profile: savedProfile,
+          });
+          writeSavedAccounts(accounts);
+        }
+        setSavedAccounts(accounts);
         if (!savedUsername) return;
-        const savedProfile = localStorage.getItem(PROFILE_KEY);
         const savedGames = localStorage.getItem(GAMES_KEY);
         const archive = JSON.parse(localStorage.getItem(ARCHIVE_KEY) || "{}");
         setUsername(savedUsername);
-        if (savedProfile) setProfile(JSON.parse(savedProfile));
+        if (savedProfile) setProfile(savedProfile);
         if (savedGames && archive.year && archive.month) {
           const cached = JSON.parse(savedGames);
           if (Array.isArray(cached)) setGames(cached.filter(isCanonicalGame));
@@ -153,6 +211,70 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     }
   }, [applyArchive]);
 
+  const switchAccount = useCallback(async (targetUsername: string) => {
+    const clean = targetUsername.trim();
+    if (!clean) return;
+    const existing = savedAccounts.find((a) => a.username.toLowerCase() === clean.toLowerCase());
+    const id = ++requestId.current;
+    setIsSyncing(true);
+    setError(null);
+    setUsername(existing?.username ?? clean);
+    setProfile(existing?.profile ?? null);
+    setGames([]);
+    setSelectedYear(null);
+    setSelectedMonth(null);
+    setLastSyncedAt(existing?.lastSyncedAt ?? null);
+    try {
+      localStorage.setItem(USERNAME_KEY, existing?.username ?? clean);
+    } catch {}
+    try {
+      const result = await syncChessComGames(existing?.username ?? clean);
+      if (id !== requestId.current) return;
+      setUsername(result.profile.username);
+      try {
+        localStorage.setItem(USERNAME_KEY, result.profile.username);
+      } catch {}
+      applyArchive(result);
+    } catch (err) {
+      if (id === requestId.current) setError(err instanceof Error ? err.message : "Could not switch Chess.com account.");
+      throw err;
+    } finally {
+      if (id === requestId.current) setIsSyncing(false);
+    }
+  }, [savedAccounts, applyArchive]);
+
+  const removeAccount = useCallback((targetUsername: string) => {
+    const key = targetUsername.trim().toLowerCase();
+    setSavedAccounts((prev) => {
+      const next = prev.filter((a) => a.username.toLowerCase() !== key);
+      writeSavedAccounts(next);
+      return next;
+    });
+    if (username && username.toLowerCase() === key) {
+      const fallback = savedAccounts.find((a) => a.username.toLowerCase() !== key);
+      if (fallback) {
+        void switchAccount(fallback.username).catch(() => {});
+      } else {
+        requestId.current++;
+        setIsSyncing(false);
+        setProfile(null);
+        setUsername(null);
+        setGames([]);
+        setError(null);
+        setSelectedYear(null);
+        setSelectedMonth(null);
+        setLastSyncedAt(null);
+        setStatistics({ wins: 0, losses: 0, draws: 0, winRate: null });
+        try {
+          localStorage.removeItem(USERNAME_KEY);
+          localStorage.removeItem(PROFILE_KEY);
+          localStorage.removeItem(GAMES_KEY);
+          localStorage.removeItem(ARCHIVE_KEY);
+        } catch {}
+      }
+    }
+  }, [username, savedAccounts, switchAccount]);
+
   const disconnect = useCallback(() => {
     requestId.current++;
     setIsSyncing(false);
@@ -176,6 +298,7 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     profile,
     username,
     games,
+    savedAccounts,
     isRestoring,
     isSyncing,
     error,
@@ -184,9 +307,11 @@ export function ChessComProvider({ children }: { children: React.ReactNode }) {
     lastSyncedAt,
     statistics,
     connect,
+    switchAccount,
+    removeAccount,
     sync,
     disconnect,
-  }), [profile, username, games, isRestoring, isSyncing, error, selectedYear, selectedMonth, statistics, connect, sync, disconnect]);
+  }), [profile, username, games, savedAccounts, isRestoring, isSyncing, error, selectedYear, selectedMonth, lastSyncedAt, statistics, connect, switchAccount, removeAccount, sync, disconnect]);
 
   return <ChessComContext.Provider value={value}>{children}</ChessComContext.Provider>;
 }
