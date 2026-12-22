@@ -29,6 +29,15 @@ interface PlayedMove {
   from: string;
   to: string;
   fenAfter: string;
+  clockAfter: number | null;
+}
+
+function formatPgnClock(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 interface GameOutcome {
@@ -51,7 +60,7 @@ function resolveOutcome(chess: Chess): GameOutcome | null {
 function PlayBotsContent(): React.JSX.Element {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { username, profile } = useChessCom();
+  const { username, profile, games: chessComGames } = useChessCom();
   const playerAvatar = getFallbackAvatarUrl(username || profile?.name || "You");
 
   const initialBot = useMemo(() => {
@@ -90,22 +99,40 @@ function PlayBotsContent(): React.JSX.Element {
     return remaining === null ? null : Math.max(0, remaining - (performance.now() - turnStartedAtRef.current) / 1000);
   }, []);
 
-  const finishTurn = useCallback((turn: "w" | "b", increment: number, isPremove = false) => {
+  const finishTurn = useCallback((turn: "w" | "b", increment: number, isPremove = false): number | null => {
     const remaining = clocksRef.current[turn];
+    let updated: number | null = null;
     if (remaining !== null) {
       const elapsed = isPremove ? 0.01 : (performance.now() - turnStartedAtRef.current) / 1000;
-      const updated = Math.max(0, remaining - elapsed) + increment;
+      updated = Math.max(0, remaining - elapsed) + increment;
       clocksRef.current[turn] = updated;
       if (turn === "w") setWhiteTime(updated);
       else setBlackTime(updated);
     }
     turnStartedAtRef.current = performance.now();
+    return updated;
   }, []);
 
   const timeFormat = useMemo(
     () => TIME_FORMATS.find((t) => t.id === selectedTimeId) ?? TIME_FORMATS[0],
     [selectedTimeId]
   );
+
+  // Pull player's latest rating from their synced Chess.com games (prefer matching time category)
+  const playerRating = useMemo<number | undefined>(() => {
+    if (!username || chessComGames.length === 0) return undefined;
+    const key = username.toLowerCase();
+    const targetCategory = timeFormat.category.toLowerCase();
+    const pickRating = (g: (typeof chessComGames)[number]) => {
+      if (g.white?.username?.toLowerCase() === key && typeof g.white.rating === "number") return g.white.rating;
+      if (g.black?.username?.toLowerCase() === key && typeof g.black.rating === "number") return g.black.rating;
+      return undefined;
+    };
+    const sameCategory = chessComGames.find((g) => (g.time_class || "").toLowerCase() === targetCategory && pickRating(g) !== undefined);
+    if (sameCategory) return pickRating(sameCategory);
+    const anyGame = chessComGames.find((g) => pickRating(g) !== undefined);
+    return anyGame ? pickRating(anyGame) : undefined;
+  }, [username, chessComGames, timeFormat.category]);
 
   useEffect(() => {
     // Pre-warm Stockfish WASM worker so 1+0 bullet clocks don't lose time on first move
@@ -166,13 +193,12 @@ function PlayBotsContent(): React.JSX.Element {
         if (!mv) return;
 
         const nextFen = board.fen();
+        const clockAfter = finishTurn(movingTurn, format.incrementSeconds);
         setFen(nextFen);
         setMoves((prev) => [
           ...prev,
-          { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen },
+          { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen, clockAfter },
         ]);
-
-        finishTurn(movingTurn, format.incrementSeconds);
 
         const resolved = resolveOutcome(board);
         if (resolved) setOutcome(resolved);
@@ -272,13 +298,12 @@ function PlayBotsContent(): React.JSX.Element {
         if (!mv) return false;
 
         const nextFen = board.fen();
+        const clockAfter = finishTurn(expectedTurn, timeFormat.incrementSeconds, isPremove);
         setFen(nextFen);
         setMoves((prev) => [
           ...prev,
-          { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen },
+          { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen, clockAfter },
         ]);
-
-        finishTurn(expectedTurn, timeFormat.incrementSeconds, isPremove);
 
         const resolved = resolveOutcome(board);
         if (resolved) {
@@ -310,14 +335,17 @@ function PlayBotsContent(): React.JSX.Element {
     const playerName = profile?.name || username || "You";
     const whiteName = playerColor === "white" ? playerName : `${selectedBot.name} (Bot)`;
     const blackName = playerColor === "black" ? playerName : `${selectedBot.name} (Bot)`;
-    const whiteElo = playerColor === "white" ? "?" : String(selectedBot.rating);
-    const blackElo = playerColor === "black" ? "?" : String(selectedBot.rating);
+    const whiteElo = playerColor === "white" ? (playerRating ? String(playerRating) : "?") : String(selectedBot.rating);
+    const blackElo = playerColor === "black" ? (playerRating ? String(playerRating) : "?") : String(selectedBot.rating);
     const resultTag = outcome?.result || "*";
 
     const moveTokens: string[] = [];
     for (let i = 0; i < moves.length; i++) {
       if (i % 2 === 0) moveTokens.push(`${Math.floor(i / 2) + 1}.`);
       moveTokens.push(moves[i].san);
+      if (moves[i].clockAfter !== null) {
+        moveTokens.push(`{[%clk ${formatPgnClock(moves[i].clockAfter!)}]}`);
+      }
     }
     if (resultTag !== "*") moveTokens.push(resultTag);
 
@@ -335,7 +363,7 @@ function PlayBotsContent(): React.JSX.Element {
     ].join("\n");
 
     return { playerName, whiteName, blackName, pgn };
-  }, [moves, outcome, playerColor, profile?.name, selectedBot, timeFormat.pgnTimeControl, username]);
+  }, [moves, outcome, playerColor, playerRating, profile?.name, selectedBot, timeFormat.pgnTimeControl, username]);
 
   // Persist completed bot game to localStorage once
   useEffect(() => {
@@ -358,6 +386,7 @@ function PlayBotsContent(): React.JSX.Element {
       botTier: selectedBot.tier,
       playerName,
       playerUsername: username ?? undefined,
+      playerRating: playerRating ?? null,
       playerColor,
       playerResult,
       result: outcome.result,
@@ -387,12 +416,12 @@ function PlayBotsContent(): React.JSX.Element {
         isFast: true,
         white: {
           username: whiteName,
-          rating: playerColor === "black" ? selectedBot.rating : undefined,
+          rating: playerColor === "white" ? playerRating : selectedBot.rating,
           avatar: playerColor === "white" ? playerAvatar : `/bots/${selectedBot.name}.png`,
         },
         black: {
           username: blackName,
-          rating: playerColor === "white" ? selectedBot.rating : undefined,
+          rating: playerColor === "black" ? playerRating : selectedBot.rating,
           avatar: playerColor === "black" ? playerAvatar : `/bots/${selectedBot.name}.png`,
         },
       })
@@ -405,13 +434,13 @@ function PlayBotsContent(): React.JSX.Element {
   const playerDisplayName = profile?.name || username || "You";
   const whiteRow = {
     name: playerColor === "white" ? playerDisplayName : `${selectedBot.name} (${selectedBot.tier})`,
-    rating: playerColor === "white" ? undefined : selectedBot.rating,
+    rating: playerColor === "white" ? playerRating : selectedBot.rating,
     clock: formatClockSeconds(whiteTime),
     avatar: playerColor === "white" ? playerAvatar : `/bots/${selectedBot.name}.png`,
   };
   const blackRow = {
     name: playerColor === "black" ? playerDisplayName : `${selectedBot.name} (${selectedBot.tier})`,
-    rating: playerColor === "black" ? undefined : selectedBot.rating,
+    rating: playerColor === "black" ? playerRating : selectedBot.rating,
     clock: formatClockSeconds(blackTime),
     avatar: playerColor === "black" ? playerAvatar : `/bots/${selectedBot.name}.png`,
   };

@@ -96,7 +96,7 @@ function normalizeBotGame(record: BotGameRecord): UnifiedGame {
     playedAtMs: record.playedAt || 0,
     playerName: record.playerName,
     playerColor: record.playerColor,
-    playerRating: null,
+    playerRating: record.playerRating ?? null,
     opponentName: record.botName,
     opponentRating: record.botRating,
     opponentAvatar: `/bots/${record.botName}.png`,
@@ -169,12 +169,12 @@ export async function openUnifiedGame(
         isFast: true,
         white: {
           username: whiteIsPlayer ? record.playerName : `${record.botName} (Bot)`,
-          rating: whiteIsPlayer ? undefined : record.botRating,
+          rating: whiteIsPlayer ? (record.playerRating ?? undefined) : record.botRating,
           avatar: whiteIsPlayer ? playerAvatar : `/bots/${record.botName}.png`,
         },
         black: {
           username: whiteIsPlayer ? `${record.botName} (Bot)` : record.playerName,
-          rating: whiteIsPlayer ? record.botRating : undefined,
+          rating: whiteIsPlayer ? record.botRating : (record.playerRating ?? undefined),
           avatar: whiteIsPlayer ? `/bots/${record.botName}.png` : playerAvatar,
         },
       })

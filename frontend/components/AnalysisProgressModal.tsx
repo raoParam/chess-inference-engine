@@ -2,12 +2,47 @@
 
 import React, { useEffect, useState } from "react";
 
-const CHESS_TIPS = [
-  "Control the center with your pawns and pieces.",
-  "Develop your minor pieces before launching an attack.",
-  "Look for undefended pieces before making a move.",
-  "Always check your opponent's threats.",
-  "Improve your king safety before opening the position.",
+interface ChessTip {
+  category: "Static Concept" | "Dynamic Concept" | "Chess Term";
+  text: string;
+}
+
+const CHESS_TIPS: ChessTip[] = [
+  // Static concepts
+  { category: "Static Concept", text: "Develop your minor pieces (knights and bishops) toward the center before launching an attack." },
+  { category: "Static Concept", text: "Move each piece to its optimal square — avoid moving the same piece twice in the opening without a clear threat." },
+  { category: "Static Concept", text: "Control the central squares (e4, d4, e5, d5) with pawns and pieces to maximize mobility." },
+  { category: "Static Concept", text: "Castle early to tuck your king to safety and connect your rooks on the back rank." },
+  { category: "Static Concept", text: "Place your rooks on open or half-open files where they exert maximum pressure." },
+  { category: "Static Concept", text: "A rook on the 7th rank cuts off the enemy king and attacks unmoved pawns from behind." },
+  { category: "Static Concept", text: "Keep the bishop pair in open positions — two bishops working together dominate knights across long diagonals." },
+  { category: "Static Concept", text: "Avoid pushing pawns in front of your castled king unnecessarily; every pawn move leaves permanent weak squares behind." },
+
+  // Dynamic concepts
+  { category: "Dynamic Concept", text: "Always look for undefended pieces and check your opponent's most forcing threats before committing to a move." },
+  { category: "Dynamic Concept", text: "Calculate forcing moves first: Checks, Captures, and Threats (CCT)." },
+  { category: "Dynamic Concept", text: "Understand weaknesses: target squares, pawns, or pieces that can only be defended awkwardly." },
+  { category: "Dynamic Concept", text: "Target backward pawns on half-open files — fix them with a blockade so they cannot advance safely." },
+  { category: "Dynamic Concept", text: "Develop with tempo: whenever possible, improve a piece while creating a direct threat." },
+  { category: "Dynamic Concept", text: "Trade off your opponent's best defender before starting a kingside attack." },
+  { category: "Dynamic Concept", text: "Activate your king in the endgame — once queens are off, the king becomes a powerful fighting piece." },
+
+  // Essential chess vocabulary / terms
+  { category: "Chess Term", text: "Zwischenzug (in-between move): inserting a forcing check or threat before playing an expected recapture." },
+  { category: "Chess Term", text: "Zugzwang: a position where any legal move you make worsens your situation — deadly in pawn and rook endgames." },
+  { category: "Chess Term", text: "Desperado sacrifice: a doomed piece that captures as much material as possible (or forces stalemate) before being taken." },
+  { category: "Chess Term", text: "Outpost: a protected square on the 4th–6th rank where your knight or bishop cannot be attacked by enemy pawns." },
+  { category: "Chess Term", text: "Isolated Queen's Pawn (IQP): a lone d-pawn with no neighboring c- or e-pawns — grants active piece play, but the square in front is a weakness." },
+  { category: "Chess Term", text: "Stonewall Structure: a solid pawn chain (d4–e3–f4) that clamps e5 for a kingside attack, though the e4 square can become weak." },
+  { category: "Chess Term", text: "Backward Pawn: a pawn left behind its neighbors that cannot advance safely, making it a chronic target on a half-open file." },
+  { category: "Chess Term", text: "Passed Pawn: a pawn with no enemy pawns ahead on its own or adjacent files — push it or use it to tie down enemy pieces." },
+  { category: "Chess Term", text: "Prophylaxis: anticipating your opponent's plan and neutralizing it before it even begins." },
+  { category: "Chess Term", text: "Skewer: attacking a valuable piece so that when it moves, a less valuable piece behind it is won." },
+  { category: "Chess Term", text: "Deflection: forcing or luring a key defending piece away from the square or piece it protects." },
+  { category: "Chess Term", text: "Battery: aligning two long-range pieces (e.g. queen + bishop or queen + rook) on the same diagonal, file, or rank." },
+  { category: "Chess Term", text: "Exchange Sacrifice: giving up a rook for a minor piece to win a dominant outpost, safer king, or lasting attack." },
+  { category: "Chess Term", text: "Fianchetto: developing a bishop to b2/g2 (or b7/g7) to slice across the long central diagonal." },
+  { category: "Chess Term", text: "Opposition: placing kings directly facing each other with one square between — the key to winning pawn endgames." },
 ];
 
 interface AnalysisProgressModalProps {
@@ -19,14 +54,16 @@ export default function AnalysisProgressModal({
   status,
   progress,
 }: AnalysisProgressModalProps): React.JSX.Element {
-  const [tipIndex, setTipIndex] = useState(0);
+  const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * CHESS_TIPS.length));
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       setTipIndex((current) => (current + 1) % CHESS_TIPS.length);
-    }, 7000);
+    }, 6500);
     return () => window.clearInterval(timer);
   }, []);
+
+  const tip = CHESS_TIPS[tipIndex];
 
   return (
     <div
@@ -65,8 +102,8 @@ export default function AnalysisProgressModal({
         </div>
 
         <div className="mt-5 rounded-xl border border-[#363430] bg-[#1b1a17] p-3">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#81b64c]">Chess tip</p>
-          <p className="mt-1 text-xs leading-relaxed text-[#c3c0b9]">{CHESS_TIPS[tipIndex]}</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#81b64c]">{tip.category}</p>
+          <p className="mt-1 text-xs leading-relaxed text-[#c3c0b9]">{tip.text}</p>
         </div>
       </div>
     </div>

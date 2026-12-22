@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { Chess, Square, Move, SQUARES } from "chess.js";
 
 export type BoardInteractionMode = "review" | "interactive";
@@ -62,16 +62,38 @@ export function useBoardInteractions({
   const [promotionToSquare, setPromotionToSquare] = useState<Square | null>(null);
   const [promotionFromSquare, setPromotionFromSquare] = useState<Square | null>(null);
   const [queuedPremoves, setQueuedPremoves] = useState<Premove[]>([]);
+  const [suppressPremoveAnim, setSuppressPremoveAnim] = useState(false);
   const pendingRef = useRef<Premove[]>([]);
-  const justExecutedPremoveRef = useRef(false);
+  const animTimerRef = useRef<number | null>(null);
   const dropRef = useRef(onPieceDrop);
   dropRef.current = onPieceDrop;
   const controlledColor = premoveColor ? (premoveColor === "white" ? "w" : "b") : chess.turn();
   const waiting = Boolean(premoveColor && controlledColor !== chess.turn());
 
+  const holdAnimationOff = useCallback((ms = 400) => {
+    setSuppressPremoveAnim(true);
+    if (animTimerRef.current !== null) {
+      window.clearTimeout(animTimerRef.current);
+    }
+    animTimerRef.current = window.setTimeout(() => {
+      animTimerRef.current = null;
+      if (pendingRef.current.length === 0) {
+        setSuppressPremoveAnim(false);
+      }
+    }, ms);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (animTimerRef.current !== null) {
+        window.clearTimeout(animTimerRef.current);
+        animTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const cancelPremove = useCallback(() => {
     pendingRef.current = [];
-    justExecutedPremoveRef.current = false;
     setQueuedPremoves([]);
   }, []);
 
@@ -83,13 +105,13 @@ export function useBoardInteractions({
     setPromotionFromSquare(null);
   }, [premoveColor, premoveResetKey, mode, cancelPremove]);
 
-  // Preview queued moves continuously so subsequent premoves never snap back
-  // when the opponent replies and the next premove in the chain is dispatched.
+  // Preview ALL queued premoves starting from index 0, even on the single transition
+  // render when waiting flips to false right before the head premove is dispatched.
+  // This prevents queued pieces from EVER snapping backwards for even one frame.
   const inputChess = useMemo(() => {
     if (!queuedPremoves.length) return chess;
     const preview = new Chess(chess.fen());
-    const startIndex = waiting ? 0 : 1;
-    for (let i = startIndex; i < queuedPremoves.length; i++) {
+    for (let i = 0; i < queuedPremoves.length; i++) {
       const move = queuedPremoves[i];
       const piece = preview.get(move.from);
       if (!piece || piece.color !== controlledColor) break;
@@ -105,20 +127,17 @@ export function useBoardInteractions({
       preview.put({ color: piece.color, type: move.promotion ?? piece.type }, move.to);
     }
     return preview;
-  }, [chess, waiting, queuedPremoves, controlledColor]);
+  }, [chess, queuedPremoves, controlledColor]);
 
   const displayPosition = useMemo(() => {
     if (inputChess === chess) return position;
     return Object.fromEntries(inputChess.board().flat().flatMap(piece => piece ? [[piece.square, `${piece.color}${piece.type.toUpperCase()}`]] : []));
   }, [inputChess, chess, position]);
 
-  // Execute the head of the FIFO premove queue immediately when it becomes our turn
-  // (decoupled from piece-sliding animations, matching Chess.com behavior).
-  useEffect(() => {
-    if (!pendingRef.current.length) {
-      justExecutedPremoveRef.current = false;
-      return;
-    }
+  // Execute the head of the FIFO premove queue in useLayoutEffect (before browser paint)
+  // so there is zero visible intermediate frame between the opponent's move and our premove.
+  useLayoutEffect(() => {
+    if (!pendingRef.current.length) return;
     if (!premoveColor || mode !== "interactive" || chess.isGameOver()) {
       cancelPremove();
       return;
@@ -134,22 +153,26 @@ export function useBoardInteractions({
 
     if (!legal) {
       // Any illegal premove flushes the rest of the queue immediately (Chess.com rule).
+      holdAnimationOff(250);
       cancelPremove();
       return;
     }
+
+    // Keep animations suppressed across this turn transition so react-chessboard
+    // never slides queued pieces backward then forward.
+    holdAnimationOff(400);
 
     // Pop BEFORE invoking onPieceDrop so remaining premoves stay intact through the
     // synchronous state update and are ready for the next opponent reply.
     const remaining = pendingRef.current.slice(1);
     pendingRef.current = remaining;
-    justExecutedPremoveRef.current = true;
     setQueuedPremoves(remaining);
 
     const accepted = dropRef.current?.(pending.from, pending.to, pending.promotion, true);
     if (!accepted) {
       cancelPremove();
     }
-  }, [chess, waiting, premoveColor, mode, cancelPremove]);
+  }, [chess, waiting, premoveColor, mode, cancelPremove, holdAnimationOff]);
 
   useEffect(() => {
     if (!queuedPremoves.length) return;
@@ -164,6 +187,7 @@ export function useBoardInteractions({
     if (mode === "review") return false;
     if (waiting) {
       if (pendingRef.current.length >= 5) return false;
+      holdAnimationOff(400);
       const next = [...pendingRef.current, { from, to, promotion }];
       pendingRef.current = next;
       setQueuedPremoves(next);
@@ -171,7 +195,7 @@ export function useBoardInteractions({
     }
     cancelPremove();
     return onPieceDrop?.(from, to, promotion) ?? false;
-  }, [mode, waiting, onPieceDrop, cancelPremove]);
+  }, [mode, waiting, onPieceDrop, cancelPremove, holdAnimationOff]);
 
   // Position-scoped LRU cache for legal moves to avoid recalculation
   const legalMovesCacheRef = useRef<Map<string, Move[]>>(new Map());
@@ -399,7 +423,7 @@ export function useBoardInteractions({
   return {
     selectedSquare,
     queuedPremoves,
-    wasPremoveExecuted: justExecutedPremoveRef.current,
+    wasPremoveExecuted: suppressPremoveAnim,
     displayPosition,
     cancelPremove,
     setSelectedSquare,

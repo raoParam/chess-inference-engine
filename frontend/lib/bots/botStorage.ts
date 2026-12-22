@@ -13,6 +13,7 @@ export interface BotGameRecord {
   botTier: string;
   playerName: string;
   playerUsername?: string;
+  playerRating?: number | null;
   playerColor: "white" | "black";
   playerResult: "win" | "loss" | "draw";
   result: "1-0" | "0-1" | "1/2-1/2";
@@ -58,11 +59,11 @@ export function botGameToChessComGame(record: BotGameRecord): ChessComGame {
     pgn: record.pgn,
     white: {
       username: whiteIsPlayer ? record.playerName : record.botName,
-      rating: whiteIsPlayer ? null : record.botRating,
+      rating: whiteIsPlayer ? (record.playerRating ?? null) : record.botRating,
     },
     black: {
       username: whiteIsPlayer ? record.botName : record.playerName,
-      rating: whiteIsPlayer ? record.botRating : null,
+      rating: whiteIsPlayer ? record.botRating : (record.playerRating ?? null),
     },
     player_color: record.playerColor,
     player_result: record.playerResult,

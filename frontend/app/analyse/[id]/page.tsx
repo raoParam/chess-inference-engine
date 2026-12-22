@@ -72,12 +72,12 @@ export default function AnalyseGameReviewPage(): React.JSX.Element {
               isFast: true,
               white: {
                 username: whiteIsPlayer ? botGame.playerName : `${botGame.botName} (Bot)`,
-                rating: whiteIsPlayer ? undefined : botGame.botRating,
+                rating: whiteIsPlayer ? (botGame.playerRating ?? undefined) : botGame.botRating,
                 avatar: whiteIsPlayer ? playerAvatar : `/bots/${botGame.botName}.png`,
               },
               black: {
                 username: whiteIsPlayer ? `${botGame.botName} (Bot)` : botGame.playerName,
-                rating: whiteIsPlayer ? botGame.botRating : undefined,
+                rating: whiteIsPlayer ? botGame.botRating : (botGame.playerRating ?? undefined),
                 avatar: whiteIsPlayer ? `/bots/${botGame.botName}.png` : playerAvatar,
               },
             };
