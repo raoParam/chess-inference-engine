@@ -226,7 +226,7 @@ class TestEvidencePipeline(unittest.TestCase):
         self.assertTrue(any(c["concept_id"] == "hanging_piece" for c in data["concepts_matched"]))
         self.assertFalse(data.get("rate_limited", False))
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "The queen is exposed", "because": "The knight takes the queen on h5.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "White hangs the queen", "because": "The knight takes the queen on h5.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
     def test_post_analyze_evidence_explain_llm_success(self, mock_llm: MagicMock) -> None:
         """Tests POST /analyze/evidence/explain produces LLM coaching on success."""
         evidence = self._sample_qh5_evidence()
@@ -247,7 +247,7 @@ class TestEvidencePipeline(unittest.TestCase):
         self.assertEqual(data["lesson"], "Check the opponent's captures.")
         self.assertFalse(data.get("rate_limited", False))
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "The queen is exposed", "because": "The knight takes the queen on h5.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "White hangs the queen", "because": "The knight takes the queen on h5.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
     def test_post_analyze_evidence_explain_rate_limit_graceful_fallback(self, mock_llm: MagicMock) -> None:
         """Rate limit on /analyze/evidence/explain gracefully falls back to deterministic template with rate_limited=True."""
         evidence = self._sample_qh5_evidence()

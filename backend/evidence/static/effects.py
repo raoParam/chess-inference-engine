@@ -42,13 +42,13 @@ def describe_move_effects(ledger_before: Ledger, ledger_after: Ledger,
     if castles:
         rook_from = chess.square_name(chess.square(7 if before.is_kingside_castling(move) else 0, chess.square_rank(move.from_square)))
         rook_to = chess.square_name(chess.square(5 if before.is_kingside_castling(move) else 3, chess.square_rank(move.from_square)))
-        add("castles", f"moves the king from {origin} to {target} and the rook from {rook_from} to {rook_to}",
+        add("castles", "castles",
             [rook_from, rook_to], ["king", "rook"], 1.0)
     elif kind in ("knight", "bishop"):
         if own_after.development_count > own_before.development_count:
-            add("develops_piece", f"develops the {kind} from {origin} to {target}", [], [], .95)
+            add("develops_piece", f"develops the {kind}", [], [], .95)
     if move.to_square in (chess.D4, chess.E4, chess.D5, chess.E5):
-        add("takes_center_square", f"occupies the central square {target}", [], [], .72)
+        add("takes_center_square", "occupies a central square", [], [], .72)
 
     # A newly available capture must win material with this actual attacker.
     position = as_turn(after, side)

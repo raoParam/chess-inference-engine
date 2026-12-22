@@ -270,7 +270,7 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("position mismatch", response.json()["detail"])
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance: d4 would usually improve central control.", "line": "d4", "lesson": "Test lesson."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance. d4 would attack the e5 pawn and occupy the centre.", "line": "d4", "lesson": "Test lesson."})
     def test_post_analyze_explain_success(
         self, mock_get_explanation: MagicMock
     ) -> None:
@@ -291,11 +291,11 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["explanation_source"], "llm")
-        self.assertEqual(data["explanation"], "Qh5 misses a chance: d4 would usually improve central control.")
+        self.assertEqual(data["explanation"], "Qh5 misses a chance. d4 would attack the e5 pawn and occupy the centre.")
         self.assertEqual(data["lesson"], "Test lesson.")
         mock_get_explanation.assert_called_once()
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance: d4 would usually improve central control.", "line": "d4", "lesson": "Test lesson."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance. d4 would attack the e5 pawn and occupy the centre.", "line": "d4", "lesson": "Test lesson."})
     def test_post_analyze_explain_cached_second_request(
         self, mock_get_explanation: MagicMock
     ) -> None:
@@ -320,7 +320,7 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertEqual(res2.status_code, 200)
         self.assertEqual(mock_get_explanation.call_count, 1)
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance: d4 would usually improve central control.", "line": "d4", "lesson": "Test lesson."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance. d4 would attack the e5 pawn and occupy the centre.", "line": "d4", "lesson": "Test lesson."})
     def test_post_analyze_explain_rate_limit(self, mock_get_explanation: MagicMock) -> None:
         """With EXPLAIN_MAX_PER_HOUR patched to 2, the 3rd request falls back gracefully to template with rate_limited=True."""
         fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
@@ -350,7 +350,7 @@ class TestAPIEndpoints(unittest.TestCase):
                     self.assertEqual(data["explanation_source"], "template")
                     self.assertTrue(len(data["explanation"]) > 0)
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "Opening move", "because": "e4 usually helps central control.", "line": "e4", "lesson": "Book lesson."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "Opening move", "because": "e4 occupies a central square.", "line": "e4", "lesson": "Book lesson."})
     def test_post_analyze_explain_book_move_with_llm(self, mock_get_explanation: MagicMock) -> None:
         """Book move on /analyze/explain calls LLM and returns explanation_source 'llm'."""
         fen_before = chess.STARTING_FEN
@@ -369,7 +369,7 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["explanation_source"], "llm")
-        self.assertEqual(data["explanation"], "e4 usually helps central control.")
+        self.assertEqual(data["explanation"], "e4 occupies a central square.")
         self.assertEqual(data["lesson"], "Book lesson.")
         mock_get_explanation.assert_called_once()
 

@@ -28,3 +28,12 @@ def test_positive_impact_uses_second_best():
     story = build_story(verified, "BEST")
     assert story.ep_loss == 0
     assert story.main.impact.ep_swing > .1
+
+
+def test_small_loss_cannot_surface_negative_effect():
+    from backend.evidence.types import MoveEffect
+    case = next(case for case in cases() if case["id"] == "nc3_blocks_c_pawn")
+    for grade in ("GOOD", "INACCURACY"):
+        story = build_story(verified_case(case), grade)
+        assert story.ep_loss < .05
+        assert all(not isinstance(item, MoveEffect) or item.weight > 0 for item in [story.main, *story.support])

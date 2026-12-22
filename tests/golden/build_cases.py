@@ -172,9 +172,9 @@ def build_cases() -> list[dict]:
         case("ke2_loses_castling", "Ke2 forfeits castling rights.",
              opening, "e1e2", [line(35, "g1f3", "b8c6"), line(-150, "e1e2", "b8c6")], [line(-150, "b8c6")],
              "MISTAKE", "STATIC", [], ["e2", "f3"], effect_ids=["loses_castling_rights", "develops_piece"]),
-        case("nc3_blocks_c_pawn", "Nc3 blocks the c-pawn in a queen-pawn opening.",
-             position("d4", "d5"), "b1c3", [line(30, "g1f3", "g8f6"), line(-45, "b1c3", "g8f6")], [line(-45, "g8f6")],
-             "INACCURACY", "STATIC", [], ["c2", "c3"], effect_ids=["blocks_own_piece", "develops_piece"]),
+        case("nc3_blocks_c_pawn", "Nc3 develops a knight in a queen-pawn opening; the small difference warrants a positive story.",
+             position("d4", "d5"), "b1c3", [line(30, "g1f3", "g8f6"), line(0, "b1c3", "g8f6")], [line(0, "g8f6")],
+             "GOOD", "STATIC", [], ["c3"], effect_ids=["develops_piece"]),
     ])
     return cases
 

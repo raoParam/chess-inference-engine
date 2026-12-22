@@ -17,6 +17,7 @@ from scripts.golden_report import cases, verified_case
 from backend.evidence.judge import build_story
 from backend.evidence.knowledge import finding_id
 from backend.explanation.compose import explain_story
+from backend.explanation.guard import failure_class
 from backend.explanation.llm_generator import LAST_PROVIDER, get_explanation
 from backend import config
 
@@ -99,7 +100,7 @@ def main() -> None:
             def observe(raw, passed, reason):
                 attempts.append((LAST_PROVIDER.get(), passed, reason))
                 print(f"  raw: {_safe_json(raw, secrets)}", flush=True)
-                print(f"  guard: {'PASS' if passed else 'FAIL'} ({reason})", flush=True)
+                print(f"  guard: {'PASS' if passed else 'FAIL'} [{failure_class(reason)}] ({reason})", flush=True)
                 print(f"  provider: {LAST_PROVIDER.get() or 'none'}", flush=True)
             explanation, source = explain_story(story, observe=observe, provider=spaced_provider)
             print(f"  retries: {max(0, len(attempts)-1)}")

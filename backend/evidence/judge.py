@@ -5,7 +5,7 @@ from dataclasses import replace
 import chess
 
 from backend.evidence.config import (
-    POSITIVE_GRADES, STATIC_MAX_EP, STATIC_MIN_GAP, TACTIC_MIN_CERTAINTY,
+    POSITIVE_GRADES, STATIC_MAX_EP, STATIC_MIN_GAP, STATIC_NEGATIVE_MIN_EP, TACTIC_MIN_CERTAINTY,
     TACTIC_MIN_EP, TACTIC_MIN_MATERIAL,
 )
 from backend.evidence.motifs.base import _ep
@@ -15,6 +15,7 @@ from backend.evidence.static.effects import describe_move_effects
 from backend.evidence.static.finder import find_static
 from backend.evidence.timeline import replay
 from backend.evidence.types import MotifEvidence, MoveEffect, Story, VerifiedPack
+from backend.evidence.requirements import required_facts_for
 
 GENERIC_MATES = {"mate_against", "mate_played", "missed_mate"}
 LOSS_MOTIFS = {"hanging_piece", "bad_exchange", "trapped_piece"}
@@ -96,7 +97,7 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
             selected = [effect for effect in played_effects if effect.weight > 0][:2]
         else:
             recommendation = effects("best") if verified.best_line and verified.best_line[0] != verified.pack.move_uci else []
-            selected = [effect for effect in played_effects if effect.weight < 0][:1]
+            selected = [effect for effect in played_effects if effect.weight < 0 and loss >= STATIC_NEGATIVE_MIN_EP][:1]
             selected += [effect for effect in recommendation if effect.weight > 0][:1 if selected else 2]
         if selected:
             main, *support = selected
@@ -118,9 +119,18 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
     actual = replay(verified.pack.fen_before, [verified.pack.move_uci]).plies[0]
     squares = sorted({uci[i:i+2] for uci in [*moves, actual.uci] for i in (0, 2)})
     pieces = sorted({piece for ply in [*timeline.plies, actual] for piece in (ply.piece, ply.captured) if piece})
-    return Story(kind, main, support, [ply.san for ply in timeline.plies], confidence,
+    preferred = replay(verified.pack.fen_before, verified.best_line[:1]).plies
+    preferred_san = preferred[0].san if preferred else ""
+    allowed = {ply.uci: ply.san for ply in [*timeline.plies, actual, *preferred]}
+    squares = sorted(set(squares) | {uci[i:i+2] for uci in allowed for i in (0, 2)})
+    story = Story(kind, main, support, [ply.san for ply in timeline.plies], confidence,
                  "white" if mover else "black", grade, round(loss, 4), list(verified.warnings),
                  verified.pack.fen_before, moves[0] if best and moves else verified.pack.move_uci, squares, pieces)
+    story.played_san = timeline.plies[0].san if best and timeline.plies else actual.san
+    story.preferred_san = preferred_san
+    story.allowed_moves = allowed
+    story.required_facts = required_facts_for(story)
+    return story
 
 
 def build_story(verified_pack: VerifiedPack, classification: str | None = None) -> Story:

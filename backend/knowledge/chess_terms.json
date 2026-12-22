@@ -15,7 +15,12 @@
       "beginner": "One piece attacks several targets at once.",
       "advanced": "The defender must deal with competing threats."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "forks",
+      "royal fork",
+      "family fork"
+    ]
   },
   {
     "id": "pin",
@@ -33,7 +38,11 @@
       "beginner": "A piece shields a more valuable piece behind it.",
       "advanced": "Moving the shield exposes the target."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "pins",
+      "pinned"
+    ]
   },
   {
     "id": "skewer",
@@ -51,7 +60,10 @@
       "beginner": "A valuable piece is attacked with a weaker piece behind it.",
       "advanced": "The front piece moves and exposes the rear target."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "skewers"
+    ]
   },
   {
     "id": "discovered_attack",
@@ -69,7 +81,8 @@
       "beginner": "Moving one piece opens an attack by another.",
       "advanced": "The newly opened line creates a second threat."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "discovered_check",
@@ -87,7 +100,8 @@
       "beginner": "A move uncovers a check by a different piece.",
       "advanced": "The defender must answer the uncovered check."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "double_check",
@@ -105,7 +119,8 @@
       "beginner": "Two pieces check the king together.",
       "advanced": "Only a king move can answer both checks."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "x_ray",
@@ -123,7 +138,10 @@
       "beginner": "A sliding piece influences a target behind another piece.",
       "advanced": "Removing the intervening piece opens the line."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "X ray"
+    ]
   },
   {
     "id": "hanging_piece",
@@ -141,7 +159,16 @@
       "beginner": "A piece can be captured without adequate compensation.",
       "advanced": "The capture leaves the owner with a material loss."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "hangs",
+      "hanging piece",
+      "hanging queen",
+      "hanging rook",
+      "hanging bishop",
+      "hanging knight",
+      "hanging pawn"
+    ]
   },
   {
     "id": "bad_exchange",
@@ -159,7 +186,11 @@
       "beginner": "A sequence of captures costs material.",
       "advanced": "The return captures exceed what the first capture gains."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "bad exchange",
+      "losing trade"
+    ]
   },
   {
     "id": "missed_capture",
@@ -177,7 +208,11 @@
       "beginner": "A safe material-winning capture was available.",
       "advanced": "The chance disappears after a different move."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "missed winning capture",
+      "missed free capture"
+    ]
   },
   {
     "id": "removal_of_defender",
@@ -195,7 +230,12 @@
       "beginner": "A defender is captured before its target is taken.",
       "advanced": "Without its guard the target becomes vulnerable."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "removes the defender",
+      "removing the defender",
+      "removes a defender"
+    ]
   },
   {
     "id": "overloading",
@@ -213,7 +253,8 @@
       "beginner": "One piece has several defensive duties.",
       "advanced": "Answering one threat leaves another target exposed."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "deflection_decoy",
@@ -231,7 +272,11 @@
       "beginner": "A piece is drawn away from a useful square or onto an exposed one.",
       "advanced": "Its new position permits a follow-up threat."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "deflection",
+      "decoy"
+    ]
   },
   {
     "id": "trapped_piece",
@@ -249,7 +294,11 @@
       "beginner": "A threatened piece lacks safe retreats.",
       "advanced": "Its escape squares are unavailable or losing."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "trapped",
+      "traps"
+    ]
   },
   {
     "id": "desperado",
@@ -267,7 +316,8 @@
       "beginner": "A doomed piece takes something before being lost.",
       "advanced": "It recovers material before the opponent captures it."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "sacrifice",
@@ -285,7 +335,11 @@
       "beginner": "Material is given up for a concrete return.",
       "advanced": "A forcing continuation supplies compensation."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "sacrifices",
+      "sacrificed"
+    ]
   },
   {
     "id": "promotion_threat",
@@ -303,7 +357,10 @@
       "beginner": "A pawn threatens to reach the final rank.",
       "advanced": "Promotion can create a much stronger piece."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "threatens promotion"
+    ]
   },
   {
     "id": "zwischenzug",
@@ -321,7 +378,11 @@
       "beginner": "A forcing move interrupts the expected sequence.",
       "advanced": "The opponent must respond before the original exchange resumes."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "zwischenzug",
+      "in-between move"
+    ]
   },
   {
     "id": "perpetual_check",
@@ -339,7 +400,8 @@
       "beginner": "Repeated checks can reproduce the same position.",
       "advanced": "The checking side can keep the king responding."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "back_rank_weakness",
@@ -357,7 +419,10 @@
       "beginner": "A king has limited escape squares on its home rank.",
       "advanced": "A heavy piece can threaten along the rank."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Back rank weakness"
+    ]
   },
   {
     "id": "mate_against",
@@ -375,7 +440,11 @@
       "beginner": "The continuation ends with the opposing side mating.",
       "advanced": "Every legal response to the final check is excluded."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "allows checkmate",
+      "allows mate"
+    ]
   },
   {
     "id": "mate_played",
@@ -393,7 +462,11 @@
       "beginner": "The played continuation reaches checkmate.",
       "advanced": "The defending king has no legal answer."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "delivers checkmate",
+      "delivers mate"
+    ]
   },
   {
     "id": "missed_mate",
@@ -411,7 +484,11 @@
       "beginner": "A demonstrated mating continuation was available.",
       "advanced": "The sequence ends with a check the king cannot escape."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "missed mate",
+      "misses checkmate"
+    ]
   },
   {
     "id": "generic_mate",
@@ -429,7 +506,11 @@
       "beginner": "A king is checked with no legal response.",
       "advanced": "All flights, captures and blocks are unavailable."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "checkmate",
+      "checkmates"
+    ]
   },
   {
     "id": "scholars_mate",
@@ -447,7 +528,11 @@
       "beginner": "A queen checks on the vulnerable bishop-pawn square with bishop support.",
       "advanced": "The supported queen attacks close to the uncastled king."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Scholar's mate",
+      "Scholars mate"
+    ]
   },
   {
     "id": "fools_mate",
@@ -465,7 +550,11 @@
       "beginner": "Early pawn advances expose a diagonal to the king.",
       "advanced": "A queen checks down the opened diagonal."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Fool's mate",
+      "Fools mate"
+    ]
   },
   {
     "id": "legal_mate",
@@ -483,7 +572,14 @@
       "beginner": "Two knights and a bishop cooperate against the king.",
       "advanced": "A knight checks while the other minor pieces cover escapes."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Legal's mate",
+      "Legal mate",
+      "Légal mate",
+      "Légal's mate",
+      "Légals mate"
+    ]
   },
   {
     "id": "anastasia_mate",
@@ -501,7 +597,11 @@
       "beginner": "A rook checks an edge-bound king with a knight guarding inner escapes.",
       "advanced": "A friendly blocker and the knight restrict the king."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Anastasia's mate",
+      "Anastasias mate"
+    ]
   },
   {
     "id": "arabian_mate",
@@ -519,7 +619,8 @@
       "beginner": "A knight supports a rook beside a cornered king.",
       "advanced": "The knight protects the checker and covers the other exit."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "boden_mate",
@@ -537,7 +638,11 @@
       "beginner": "Two bishops close intersecting diagonals near a king.",
       "advanced": "The king's own pieces block the remaining exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Boden's mate",
+      "Bodens mate"
+    ]
   },
   {
     "id": "damiano_mate",
@@ -555,7 +660,11 @@
       "beginner": "A queen checks close to the king with pawn support.",
       "advanced": "The pawn protects the queen and nearby blockers restrict flight."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Damiano's mate",
+      "Damianos mate"
+    ]
   },
   {
     "id": "dovetail_mate",
@@ -573,7 +682,8 @@
       "beginner": "A protected queen checks diagonally beside a king.",
       "advanced": "Two friendly blockers occupy the opposite orthogonal escapes."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "epaulette_mate",
@@ -591,7 +701,8 @@
       "beginner": "A queen checks a king boxed in by pieces on either side.",
       "advanced": "The adjacent blockers take away side exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "hook_mate",
@@ -609,7 +720,8 @@
       "beginner": "A rook, knight and pawn cooperate around a king.",
       "advanced": "The knight protects the rook and the pawn reinforces the net."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "opera_mate",
@@ -627,7 +739,8 @@
       "beginner": "A bishop supports a rook checking along the king's rank.",
       "advanced": "Their intersecting lines and a blocker seal the exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "swallows_tail_mate",
@@ -645,7 +758,11 @@
       "beginner": "A queen checks from an adjacent orthogonal square.",
       "advanced": "Two friendly blockers occupy the opposite diagonal exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Swallow's tail mate",
+      "Swallows tail mate"
+    ]
   },
   {
     "id": "blackburne_mate",
@@ -663,7 +780,11 @@
       "beginner": "Two bishops and a knight surround the defending king.",
       "advanced": "The bishops cover diagonal exits and the knight provides support."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Blackburne's mate",
+      "Blackburnes mate"
+    ]
   },
   {
     "id": "vukovic_mate",
@@ -681,7 +802,8 @@
       "beginner": "A supported rook checks beside a king while a knight seals exits.",
       "advanced": "The knight covers the side escapes beyond the rook."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "lolli_mate",
@@ -699,7 +821,8 @@
       "beginner": "A queen enters beside the king supported by an advanced pawn.",
       "advanced": "The pawn guards the queen while the king's pieces limit flight."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "greco_mate",
@@ -717,7 +840,8 @@
       "beginner": "A queen checks down an edge file with a bishop cutting off escape.",
       "advanced": "The bishop and a friendly blocker seal the inside exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "pillsburys_mate",
@@ -735,7 +859,11 @@
       "beginner": "A rook checks along a file while a bishop covers a corner exit.",
       "advanced": "The rook and bishop restrict the king together."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Pillsbury's mate",
+      "Pillsburys mate"
+    ]
   },
   {
     "id": "morphys_mate",
@@ -753,7 +881,11 @@
       "beginner": "A bishop checks a cornered king with rook support on the adjacent file.",
       "advanced": "The rook cuts off the adjacent file and a blocker closes the edge."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Morphy's mate",
+      "Morphys mate"
+    ]
   },
   {
     "id": "max_lange_mate",
@@ -771,7 +903,11 @@
       "beginner": "A queen and bishop coordinate close to an edge-bound king.",
       "advanced": "The bishop protects the queen and nearby blockers limit flight."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "Max Lange's mate",
+      "Max Langes mate"
+    ]
   },
   {
     "id": "kill_box_mate",
@@ -789,7 +925,8 @@
       "beginner": "A rook and queen form a compact net around the king.",
       "advanced": "The queen guards the rook and cuts off the available exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "corner_mate",
@@ -807,7 +944,8 @@
       "beginner": "A knight checks a cornered king while a rook covers the adjacent file.",
       "advanced": "A blocker seals the last edge square."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "corridor_mate",
@@ -825,7 +963,8 @@
       "beginner": "A heavy piece checks along an enclosed lane.",
       "advanced": "The king's own pieces block the lateral exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "ladder_mate",
@@ -843,7 +982,8 @@
       "beginner": "Two heavy pieces control neighbouring lines at the edge.",
       "advanced": "One checks while the other seals the inward exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "back_rank_mate",
@@ -861,7 +1001,11 @@
       "beginner": "A heavy piece checks along the king's home rank.",
       "advanced": "The king's own pieces block all inward exits."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "back rank mate",
+      "Back rank mate"
+    ]
   },
   {
     "id": "smothered_mate",
@@ -879,7 +1023,8 @@
       "beginner": "A knight checks a king surrounded by its own pieces.",
       "advanced": "The king's neighbours are occupied by friendly pieces."
     },
-    "review_status": "draft_needs_human_review"
+    "review_status": "draft_needs_human_review",
+    "aliases": []
   },
   {
     "id": "development",

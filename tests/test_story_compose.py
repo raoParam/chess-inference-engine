@@ -13,7 +13,7 @@ def test_guard_and_fallback(variant):
     _cache.clear()
     case = next(case for case in cases() if case["id"] == "queen_hangs")
     story = build_story(verified_case(case), "BLUNDER")
-    answer = {"headline": "White loses the queen", "because": "The knight on c6 guards e5. White's capture gives up the queen for a pawn.",
+    answer = {"headline": "White hangs the queen", "because": "The knight on c6 guards e5. White's capture gives up the queen for a pawn.",
               "line": "Qxe5+ Nxe5", "lesson": "Check the opponent's captures."}
     if variant == "wrong_square":
         answer["because"] += " The queen is on a8."
@@ -35,7 +35,7 @@ def test_guard_and_fallback(variant):
         return output
 
     result, source = explain_story(story, provider=fake)
-    assert len(calls) == (2 if variant in {"banned", "bad_json"} else 1)
+    assert len(calls) == (2 if variant in {"banned", "bad_json", "missing_guard"} else 1)
     assert guard(output, story) == (variant == "good")
     if variant == "good":
         assert result == answer and source == "llm"
@@ -109,3 +109,84 @@ def test_mate_guard_rejects_wrong_winner_and_blockers():
     assert guard_verdict(answer, story)[1] == "incorrect claim that friendly pieces block every escape"
     answer = dict(compose_from_story(story), because="The pawn on e7 blocks the king.")
     assert guard_verdict(answer, story)[1] == "incorrect piece-square relation"
+
+
+def _golden_story(identifier):
+    case = next(case for case in cases() if case["id"] == identifier)
+    return build_story(verified_case(case), case["classification_expected"])
+
+
+def test_verified_effect_is_plain_and_hedged_effect_is_voice_failure():
+    from backend.explanation.guard import failure_class, guard_verdict
+    story = _golden_story("nf3_attacks_e5")
+    answer = compose_from_story(story)
+    assert "develops the knight" in answer["because"]
+    assert "g1 to f3" not in answer["because"]
+    assert guard(answer, story, check_copy=False)
+    answer["because"] = "Nf3 usually develops the knight."
+    assert failure_class(guard_verdict(answer, story)[1]) == "VOICE"
+    assert "castles" in compose_from_story(_golden_story("castle_kingside"))["because"]
+    castle = _golden_story("castle_kingside")
+    answer = dict(compose_from_story(castle), because="O-O castles. The king moves to g1.")
+    assert failure_class(guard_verdict(answer, castle)[1]) == "VOICE"
+
+
+def test_named_term_and_defender_omission_get_one_explicit_repair():
+    from backend.explanation.guard import failure_class, guard_verdict
+    story = _golden_story("queen_hangs")
+    good = dict(compose_from_story(story), because="The knight on c6 protects e5. White gives up the queen for a pawn.")
+    missing = dict(good, headline="White loses the queen", because="The knight captures the queen.")
+    assert failure_class(guard_verdict(missing, story)[1]) == "OMISSION"
+    prompts = []
+    def provider(prompt, **kwargs):
+        prompts.append(prompt)
+        return missing if len(prompts) == 1 else good
+    assert explain_story(story, provider=provider, observe=lambda *args: None) == (good, "llm")
+    assert len(prompts) == 2
+    assert "You left out:" in prompts[1] and "Hanging piece" in prompts[1] and "guards e5" in prompts[1]
+
+
+@pytest.mark.parametrize("extra", ["Qe5", "a2a4", "White plays Nxe5", "The queen on c6 guards e5"])
+def test_hallucinations_never_retried(extra):
+    from backend.explanation.guard import failure_class, guard_verdict
+    story = _golden_story("queen_hangs")
+    answer = dict(compose_from_story(story), because="The knight on c6 guards e5. " + extra + ".")
+    assert failure_class(guard_verdict(answer, story)[1]) == "HALLUCINATION"
+    calls = []
+    def provider(prompt, **kwargs):
+        calls.append(prompt)
+        return answer
+    assert explain_story(story, provider=provider, observe=lambda *args: None)[1] == "template"
+    assert len(calls) == 1
+
+
+def test_unexplained_san_conversion_and_no_causal_claims():
+    from backend.explanation.guard import failure_class, guard_verdict
+    from backend.explanation.story_prompt import build_story_prompt
+    story = _golden_story("unexplained_swing")
+    answer = compose_from_story(story)
+    assert story.played_san == "a3" and story.preferred_san == "h3"
+    assert "a2a3" not in build_story_prompt(story)
+    raw = dict(answer, because="h2h3 is preferred to a2a3. The reason may be a few moves deep.", line="a2a3")
+    assert explain_story(story, provider=lambda *a, **k: raw, observe=lambda *a: None) == (answer, "llm")
+    for claim in ["a3 weakens the position. A deeper line may explain it.", "a3 loses time. The reason may be a few moves deep.", "Bd3 is preferred. The reason may be a few moves deep."]:
+        assert failure_class(guard_verdict(dict(answer, because=claim), story)[1]) == "HALLUCINATION"
+
+
+def test_mate_escape_reasons_and_static_comparison_required():
+    from backend.explanation.guard import failure_class, guard_verdict
+    mate = _golden_story("back_rank_played")
+    answer = dict(compose_from_story(mate), because="Back-rank mate. The king has no escape.")
+    assert failure_class(guard_verdict(answer, mate)[1]) == "OMISSION"
+    assert "f7" in guard_verdict(answer, mate)[1]
+    static = _golden_story("a3_delays_development")
+    answer = dict(compose_from_story(static), because="Nf3 is preferred to a3.")
+    assert failure_class(guard_verdict(answer, static)[1]) == "OMISSION"
+
+
+def test_mate_escape_claim_cannot_assign_two_blocked_squares_to_one_pawn():
+    from backend.explanation.guard import failure_class, guard_verdict
+    story = _golden_story("smothered_played")
+    answer = dict(compose_from_story(story), because="Smothered mate. Its pawn blocks g7 and h7. Its rook blocks g8.")
+    assert failure_class(guard_verdict(answer, story)[1]) == "HALLUCINATION"
+    assert guard(dict(answer, because="Smothered mate. Its pawns block g7 and h7. Its rook blocks g8."), story)

@@ -6,8 +6,8 @@
       "motif_id": "hanging_piece"
     },
     "explanation": {
-      "headline": "The queen is exposed.",
-      "because": "After Qxe5+ Nxe5, the knight takes the queen.",
+      "headline": "White hangs the queen",
+      "because": "The knight on c6 guards e5, so Qxe5+ loses the queen for a pawn.",
       "line": "Qxe5+ Nxe5",
       "lesson": "Check what can capture the piece you just moved."
     },
@@ -20,8 +20,8 @@
       "motif_id": "missed_capture"
     },
     "explanation": {
-      "headline": "A free capture was available.",
-      "because": "Nxh4 wins the queen on h4.",
+      "headline": "Missed capture",
+      "because": "Nxh4 would have won the queen on h4.",
       "line": "Nxh4",
       "lesson": "Check safe captures before developing."
     },
@@ -34,7 +34,7 @@
       "motif_id": "fork"
     },
     "explanation": {
-      "headline": "The knight wins material.",
+      "headline": "A royal fork wins the queen",
       "because": "Nc7+ forks the king and queen.",
       "line": "Nc7+ Kd7 Nxa6",
       "lesson": "Look for checks that threaten another target."
@@ -48,8 +48,8 @@
       "motif_id": "mate_played"
     },
     "explanation": {
-      "headline": "The king is caught.",
-      "because": "Ra8# leaves no legal reply.",
+      "headline": "White delivers checkmate",
+      "because": "Ra8# leaves the king no escape.",
       "line": "Ra8#",
       "lesson": "Count the king's exits before giving check."
     },
@@ -62,8 +62,8 @@
       "motif_id": "sacrifice"
     },
     "explanation": {
-      "headline": "The offer creates a decisive threat.",
-      "because": "The demonstrated mating sequence justifies the offered queen.",
+      "headline": "A decisive queen sacrifice",
+      "because": "The mating sequence justifies the queen sacrifice.",
       "line": "Qh7+ Kxh7 Rh8#",
       "lesson": "Calculate all forced replies before offering material."
     },
@@ -76,7 +76,7 @@
       "motif_id": "bad_exchange"
     },
     "explanation": {
-      "headline": "The exchange costs material.",
+      "headline": "A losing exchange",
       "because": "The knight recaptures the queen on e5.",
       "line": "Qxe5 Nxe5",
       "lesson": "Count what both sides take."
@@ -90,7 +90,7 @@
       "motif_id": "pin"
     },
     "explanation": {
-      "headline": "The knight is restricted.",
+      "headline": "The knight is pinned",
       "because": "Bb5 pins the knight against the king.",
       "line": "Bb5",
       "lesson": "Check the piece behind an attacked target."
@@ -104,9 +104,9 @@
       "motif_id": "scholars_mate"
     },
     "explanation": {
-      "headline": "The king is mated on f7.",
-      "because": "The bishop supports Qxf7#.",
-      "line": "Qxf7#",
+      "headline": "Scholar’s mate",
+      "because": "The king on e8 has no escape. The pawn blocks d7, queen blocks d8 and bishop blocks f8. The queen covers e7 and the bishop covers f7.",
+      "line": "Nf6 Qxf7#",
       "lesson": "Watch the vulnerable bishop-pawn square."
     },
     "review_status": "draft_needs_human_review"
@@ -118,8 +118,8 @@
       "motif_id": "smothered_mate"
     },
     "explanation": {
-      "headline": "A knight seals the game.",
-      "because": "Nf7# checks a king surrounded by friendly pieces.",
+      "headline": "Smothered mate",
+      "because": "Nf7# checks the king. Its pawns block g7 and h7, and its rook blocks g8.",
       "line": "Nf7#",
       "lesson": "Look for knight checks against boxed-in kings."
     },
@@ -132,7 +132,7 @@
       "motif_id": "removal_of_defender"
     },
     "explanation": {
-      "headline": "The guard is gone.",
+      "headline": "Removal of a defender",
       "because": "Taking the defender makes the next capture possible.",
       "line": "Bxf6",
       "lesson": "Look at what a defender protects before exchanging it."
@@ -146,8 +146,8 @@
       "motif_id": "back_rank_mate"
     },
     "explanation": {
-      "headline": "The back rank is sealed.",
-      "because": "The rook checks across the rank while the pawns block the king.",
+      "headline": "Back-rank mate",
+      "because": "The pawns block f7, g7 and h7. The rook covers f8 and h8.",
       "line": "Ra8#",
       "lesson": "Check whether the king has a flight square."
     },
@@ -160,8 +160,8 @@
       "motif_id": "trapped_piece"
     },
     "explanation": {
-      "headline": "The rook has no safe retreat.",
-      "because": "The line shows the rook being captured.",
+      "headline": "The rook is trapped",
+      "because": "The rook has no safe retreat.",
       "line": "Bxa8",
       "lesson": "Keep a retreat square for exposed pieces."
     },
@@ -174,8 +174,8 @@
       "motif_id": "missed_mate"
     },
     "explanation": {
-      "headline": "A mating chance was available.",
-      "because": "The demonstrated checkmate ends immediately.",
+      "headline": "Missed checkmate",
+      "because": "Qh7# would have ended the game.",
       "line": "Qh7#",
       "lesson": "Examine forcing checks before moving."
     },
@@ -202,8 +202,8 @@
       "motif_id": "blocked_c_pawn"
     },
     "explanation": {
-      "headline": "The c-pawn may become restricted.",
-      "because": "Nc3 occupies its advance square.",
+      "headline": "The c-pawn is blocked",
+      "because": "Nc3 occupies its advance square. This may limit central pawn breaks.",
       "line": "Nc3",
       "lesson": "Consider which pawn advances your development allows."
     },
@@ -216,8 +216,8 @@
       "motif_id": "king_in_centre"
     },
     "explanation": {
-      "headline": "The king may remain exposed.",
-      "because": "Castling would move the king away from the centre.",
+      "headline": "The king stays in the centre",
+      "because": "O-O would castle. A king in the centre may be more exposed.",
       "line": "O-O",
       "lesson": "Consider king shelter before opening central lines."
     },
@@ -230,8 +230,8 @@
       "motif_id": "development"
     },
     "explanation": {
-      "headline": "The pieces may gain activity.",
-      "because": "Nf3 brings a knight into play.",
+      "headline": "The knight develops",
+      "because": "Nf3 develops the knight.",
       "line": "Nf3",
       "lesson": "Develop pieces toward useful squares."
     },
@@ -244,8 +244,8 @@
       "motif_id": "center_control"
     },
     "explanation": {
-      "headline": "The centre may become easier to control.",
-      "because": "d4 puts a pawn on a central square.",
+      "headline": "A central pawn",
+      "because": "d4 occupies a central square.",
       "line": "d4",
       "lesson": "Look for central influence while developing."
     },
@@ -258,8 +258,8 @@
       "motif_id": "bishop_scope"
     },
     "explanation": {
-      "headline": "The bishop may become more active.",
-      "because": "The move opens a diagonal for the bishop.",
+      "headline": "The bishop has an open diagonal",
+      "because": "e4 opens a diagonal for the bishop.",
       "line": "e4",
       "lesson": "Notice which pawn moves free your pieces."
     },
@@ -272,8 +272,8 @@
       "motif_id": "rook_activity"
     },
     "explanation": {
-      "headline": "The rook may gain influence.",
-      "because": "The rook enters an open file.",
+      "headline": "An open file for the rook",
+      "because": "Rd1 puts the rook on an open file.",
       "line": "Rd1",
       "lesson": "Look for open files when improving rooks."
     },
@@ -286,7 +286,7 @@
       "motif_id": "doubled_pawns"
     },
     "explanation": {
-      "headline": "The pawn structure may become awkward.",
+      "headline": "Doubled pawns",
       "because": "The recapture leaves two pawns sharing a file.",
       "line": "bxc3",
       "lesson": "Consider the pawn structure after exchanges."
@@ -300,7 +300,7 @@
       "motif_id": "isolated_pawn"
     },
     "explanation": {
-      "headline": "The pawn may need extra support.",
+      "headline": "An isolated pawn",
       "because": "The resulting pawn has no neighbours on adjacent files.",
       "line": "dxc5",
       "lesson": "Check whether a capture leaves an isolated pawn."
@@ -314,7 +314,7 @@
       "motif_id": "knight_outposts"
     },
     "explanation": {
-      "headline": "The knight may find a stable home.",
+      "headline": "A knight outpost",
       "because": "Nd5 occupies a supported advanced square.",
       "line": "Nd5",
       "lesson": "Seek squares that enemy pawns cannot challenge."
@@ -328,8 +328,8 @@
       "motif_id": "bishop_pair"
     },
     "explanation": {
-      "headline": "The bishops may work well together.",
-      "because": "The line retains bishops on both square colours.",
+      "headline": "The bishop pair remains",
+      "because": "Be2 keeps both bishops.",
       "line": "Be2",
       "lesson": "Keep useful diagonals open for the bishops."
     },
@@ -342,7 +342,7 @@
       "motif_id": "luft"
     },
     "explanation": {
-      "headline": "The king may gain breathing room.",
+      "headline": "A flight square for the king",
       "because": "h3 creates a neighbouring flight square.",
       "line": "h3",
       "lesson": "Look for safe escape squares."
@@ -356,7 +356,7 @@
       "motif_id": "space"
     },
     "explanation": {
-      "headline": "The position may offer more room.",
+      "headline": "More space",
       "because": "d5 increases influence in the opposing half.",
       "line": "d5",
       "lesson": "Use space to improve the placement of pieces."
@@ -370,8 +370,8 @@
       "motif_id": "piece_coordination"
     },
     "explanation": {
-      "headline": "The pieces may support each other better.",
-      "because": "The move adds protection to a friendly piece.",
+      "headline": "The pieces support each other",
+      "because": "Re1 adds protection to a friendly piece.",
       "line": "Re1",
       "lesson": "Look for moves that improve mutual support."
     },
@@ -384,8 +384,8 @@
       "motif_id": null
     },
     "explanation": {
-      "headline": "There is a serious problem.",
-      "because": "A deeper line may explain the change in the position.",
+      "headline": "This move needs a closer look",
+      "because": "The reason may be a few moves deep.",
       "line": "Bd3",
       "lesson": "Compare the strongest replies before choosing a move."
     },
@@ -398,10 +398,10 @@
       "motif_id": null
     },
     "explanation": {
-      "headline": "This move needs a closer look.",
-      "because": "A deeper line may reveal the reason.",
+      "headline": "This move needs a closer look",
+      "because": "The reason may be a few moves deep.",
       "line": "Qd2",
-      "lesson": "Consider other candidate moves."
+      "lesson": "Compare the strongest replies before choosing a move."
     },
     "review_status": "draft_needs_human_review"
   },
@@ -412,10 +412,10 @@
       "motif_id": null
     },
     "explanation": {
-      "headline": "A stronger chance may have slipped away.",
-      "because": "A deeper line may clarify the opportunity.",
+      "headline": "This move needs a closer look",
+      "because": "The reason may be a few moves deep.",
       "line": "Nc3",
-      "lesson": "Check forcing possibilities before quiet moves."
+      "lesson": "Compare the strongest replies before choosing a move."
     },
     "review_status": "draft_needs_human_review"
   },
@@ -426,10 +426,10 @@
       "motif_id": null
     },
     "explanation": {
-      "headline": "The reason remains uncertain.",
-      "because": "A deeper line may clarify the difference.",
+      "headline": "This move needs a closer look",
+      "because": "The reason may be a few moves deep.",
       "line": "a3",
-      "lesson": "Compare the alternatives carefully."
+      "lesson": "Compare the strongest replies before choosing a move."
     },
     "review_status": "draft_needs_human_review"
   },

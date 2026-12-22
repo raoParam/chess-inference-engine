@@ -188,6 +188,8 @@ class MotifEvidence:
     impact: Impact
     certainty: float
     fact: str
+    fact_kind: Literal["verified"] = "verified"
+    works_because_kind: Literal["verified"] = "verified"
 
 
 @dataclass
@@ -200,6 +202,7 @@ class StaticFinding:
     phase: Literal["opening", "middlegame", "endgame"]
     fact: str
     hedge: bool = True
+    fact_kind: Literal["principle"] = "principle"
 
 
 @dataclass
@@ -209,8 +212,17 @@ class MoveEffect:
     squares: list[str]
     pieces: list[str]
     weight: float
-    hedge: Literal["usually"] = "usually"
+    hedge: Literal[False] = False
     line: Literal["played", "best"] = "played"
+    fact_kind: Literal["verified"] = "verified"
+
+
+@dataclass
+class RequiredFact:
+    text: str
+    # Each group contains alternative words or phrases for one required detail.
+    groups: list[list[str]]
+    scope: Literal["because", "prose", "clause"] = "because"
 
 
 @dataclass
@@ -229,3 +241,7 @@ class Story:
     proof_squares: list[str] = field(default_factory=list)
     proof_pieces: list[str] = field(default_factory=list)
     best_move_story: Story | None = None
+    played_san: str = ""
+    preferred_san: str = ""
+    allowed_moves: dict[str, str] = field(default_factory=dict)
+    required_facts: list[RequiredFact] = field(default_factory=list)

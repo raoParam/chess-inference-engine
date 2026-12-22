@@ -34,7 +34,8 @@ def test_positive_grades_use_effects(grade):
     case = next(case for case in cases() if case["id"] == "nf3_attacks_e5")
     story = build_story(verified_case(case), grade)
     assert story.type == "STATIC"
-    assert story.main.hedge == "usually"
+    assert story.main.hedge is False
+    assert story.main.fact_kind == "verified"
 
 
 def test_center_and_open_line():
