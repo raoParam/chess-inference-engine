@@ -154,12 +154,6 @@ export function AnalysisWorkspace({ board, tools, coach, report, review, evalPla
         </button>
       )}
       <section className="analysis-board-column">
-        {opening?.name && (
-          <div className="analysis-opening" title={opening.name} aria-label="Opening">
-            {opening.eco && <span className="analysis-opening-eco">{opening.eco}</span>}
-            <span className="min-w-0">{opening.name}</span>
-          </div>
-        )}
         {board}
       </section>
       <section className="analysis-tools-column" ref={toolsRef}>

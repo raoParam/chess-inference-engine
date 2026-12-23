@@ -62,7 +62,22 @@ function OutcomeBar({ record }: { record: RecordStats }) {
 }
 
 function RatingChart({ points, periodLabel = "month" }: { points: RatingPoint[]; periodLabel?: "month" | "year" }) {
-  if (!points.length) return <div className="grid min-h-36 place-items-center text-sm text-[#aaa] text-center">No rated games for this time control in the selected {periodLabel}.</div>;
+  if (!points.length) {
+    return (
+      <div className="min-h-40 rounded-xl border border-dashed border-[#3f3c36] bg-[#1b1a17]/60 px-4 py-8 flex flex-col items-center justify-center text-center gap-1.5">
+        <svg className="size-6 text-[#7d7a72]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 17l6-6 4 4 8-8" />
+          <path d="M17 7h4v4" />
+        </svg>
+        <p className="text-sm font-semibold text-[#d5d2ca]">
+          {periodLabel === "month" ? "No games played this month" : "No games played this year"}
+        </p>
+        <p className="text-xs text-[#9e9b94]">
+          Try another time control or {periodLabel} to view your rating trend.
+        </p>
+      </div>
+    );
+  }
   const ratings = points.map(point => point.rating);
   const minimum = Math.floor((Math.min(...ratings) - 10) / 25) * 25;
   const maximum = Math.ceil((Math.max(...ratings) + 10) / 25) * 25;

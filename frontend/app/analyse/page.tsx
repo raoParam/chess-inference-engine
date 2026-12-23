@@ -687,7 +687,6 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
       )}
 
       <AnalysisWorkspace
-        opening={opening}
         review={canReview ? { started: analysisStarted, onChange: setAnalysisStarted } : undefined}
         evalPlacement={evalPlacement}
         report={!puzzleId && playedMoves.length > 0 && <GameReviewCard moves={playedMoves} fens={reportFens} favourite={reportPgn ? {
@@ -777,6 +776,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
 
           <div className="w-full">
             <MoveTree
+              openingName={opening?.name}
               nodes={treeMoves.map(move => ({ id: move.moveId, parentId: move.parentId, san: move.move_san, beforeFen: move.beforeFen, classification: move.classification, status: move.classificationStatus }))}
               activeId={activeMove?.moveId || null}
               onSelect={selectTreeMove}

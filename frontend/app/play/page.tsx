@@ -6,7 +6,8 @@ import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import ChessBoard from "@/components/ChessBoard";
 import BotAvatar from "@/components/BotAvatar";
-import { AnalysisHeader, AnalysisPlayerRow, AnalysisWorkspace } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisPlayerRow, AnalysisWorkspace, MoveNavigation } from "@/components/AnalysisWorkspace";
+import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
 import { useChessCom } from "@/lib/ChessComContext";
 import { getFallbackAvatarUrl } from "@/lib/avatars";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
@@ -29,6 +30,7 @@ interface PlayedMove {
   uci: string;
   from: string;
   to: string;
+  fenBefore: string;
   fenAfter: string;
   clockAfter: number | null;
 }
@@ -80,9 +82,13 @@ function PlayBotsContent(): React.JSX.Element {
   const [gameSessionId, setGameSessionId] = useState(0);
   const [fen, setFen] = useState("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
   const [moves, setMoves] = useState<PlayedMove[]>([]);
+  const [viewIndex, setViewIndex] = useState<number>(-1);
   const [outcome, setOutcome] = useState<GameOutcome | null>(null);
   const [botThinking, setBotThinking] = useState(false);
-  const openingMoves = useMemo(() => moves.map(move => move.uci), [moves]);
+  const openingMoves = useMemo(() => {
+    const upto = viewIndex >= 0 ? moves.slice(0, viewIndex + 1) : [];
+    return upto.map(move => move.uci);
+  }, [moves, viewIndex]);
   const opening = useOpeningName(openingMoves, gameStarted);
 
   const [whiteTime, setWhiteTime] = useState<number | null>(300);
@@ -93,7 +99,6 @@ function PlayBotsContent(): React.JSX.Element {
   const savedGameIdRef = useRef<string | null>(null);
   const autoStartedRef = useRef(false);
   const chessRef = useRef(new Chess());
-  const movesListRef = useRef<HTMLDivElement>(null);
   const clocksRef = useRef<{ w: number | null; b: number | null }>({ w: 300, b: 300 });
   const turnStartedAtRef = useRef(0);
 
@@ -151,12 +156,6 @@ function PlayBotsContent(): React.JSX.Element {
     };
   }, []);
 
-  useEffect(() => {
-    if (movesListRef.current) {
-      movesListRef.current.scrollTop = movesListRef.current.scrollHeight;
-    }
-  }, [moves.length]);
-
   const triggerBotTurn = useCallback(
     async (currentFen: string, bot: BotProfile, activeGameId: number, format: TimeFormat) => {
       const start = performance.now();
@@ -198,10 +197,14 @@ function PlayBotsContent(): React.JSX.Element {
         const nextFen = board.fen();
         const clockAfter = finishTurn(movingTurn, format.incrementSeconds);
         setFen(nextFen);
-        setMoves((prev) => [
-          ...prev,
-          { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen, clockAfter },
-        ]);
+        setMoves((prev) => {
+          const next = [
+            ...prev,
+            { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenBefore: currentFen, fenAfter: nextFen, clockAfter },
+          ];
+          setViewIndex(next.length - 1);
+          return next;
+        });
 
         const resolved = resolveOutcome(board);
         if (resolved) setOutcome(resolved);
@@ -229,6 +232,7 @@ function PlayBotsContent(): React.JSX.Element {
       setBoardOrientation(resolvedColor);
       setFen(fresh.fen());
       setMoves([]);
+      setViewIndex(-1);
       setOutcome(null);
       setBotThinking(false);
       clocksRef.current = { w: timeFormat.initialSeconds, b: timeFormat.initialSeconds };
@@ -297,16 +301,21 @@ function PlayBotsContent(): React.JSX.Element {
       if (board.turn() !== expectedTurn || remainingTime(expectedTurn) === 0) return false;
 
       try {
+        const beforeFen = board.fen();
         const mv = board.move({ from: sourceSquare, to: targetSquare, promotion });
         if (!mv) return false;
 
         const nextFen = board.fen();
         const clockAfter = finishTurn(expectedTurn, timeFormat.incrementSeconds, isPremove);
         setFen(nextFen);
-        setMoves((prev) => [
-          ...prev,
-          { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenAfter: nextFen, clockAfter },
-        ]);
+        setMoves((prev) => {
+          const next = [
+            ...prev,
+            { san: mv.san, uci: mv.from + mv.to + (mv.promotion || ""), from: mv.from, to: mv.to, fenBefore: beforeFen, fenAfter: nextFen, clockAfter },
+          ];
+          setViewIndex(next.length - 1);
+          return next;
+        });
 
         const resolved = resolveOutcome(board);
         if (resolved) {
@@ -433,7 +442,30 @@ function PlayBotsContent(): React.JSX.Element {
     router.push(`/analyse/${encodeURIComponent(gameId)}`);
   };
 
-  const lastMove = moves.length > 0 ? { from: moves[moves.length - 1].from, to: moves[moves.length - 1].to } : undefined;
+  const isViewingLatest = viewIndex === moves.length - 1;
+  const displayedFen = viewIndex >= 0 && moves[viewIndex] ? moves[viewIndex].fenAfter : (moves.length > 0 ? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" : fen);
+  const lastMove = viewIndex >= 0 && moves[viewIndex]
+    ? { from: moves[viewIndex].from, to: moves[viewIndex].to }
+    : undefined;
+  const moveTreeNodes: MoveTreeNode[] = useMemo(
+    () =>
+      moves.map((m, i) => ({
+        id: `bot-move-${i}`,
+        parentId: i > 0 ? `bot-move-${i - 1}` : null,
+        san: m.san,
+        beforeFen: m.fenBefore,
+      })),
+    [moves]
+  );
+  const activeTreeId = viewIndex >= 0 ? `bot-move-${viewIndex}` : null;
+  const handleSelectTreeNode = (id: string | null) => {
+    if (!id) {
+      setViewIndex(-1);
+      return;
+    }
+    const idx = Number(id.replace("bot-move-", ""));
+    if (!Number.isNaN(idx) && idx >= 0 && idx < moves.length) setViewIndex(idx);
+  };
   const playerDisplayName = profile?.name || username || "You";
   const whiteRow = {
     name: playerColor === "white" ? playerDisplayName : `${selectedBot.name} (${selectedBot.tier})`,
@@ -448,11 +480,6 @@ function PlayBotsContent(): React.JSX.Element {
     avatar: playerColor === "black" ? playerAvatar : `/bots/${selectedBot.name}.png`,
   };
 
-  const pairedMoves: Array<{ num: number; white?: string; black?: string }> = [];
-  for (let i = 0; i < moves.length; i += 2) {
-    pairedMoves.push({ num: i / 2 + 1, white: moves[i]?.san, black: moves[i + 1]?.san });
-  }
-
   return (
     <NavigationShell>
       <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
@@ -462,7 +489,6 @@ function PlayBotsContent(): React.JSX.Element {
         />
 
         <AnalysisWorkspace
-          opening={opening}
           board={<>
             <AnalysisPlayerRow
               color={boardOrientation === "white" ? "black" : "white"}
@@ -472,25 +498,44 @@ function PlayBotsContent(): React.JSX.Element {
               <ChessBoard
                 key={`play-bot-board-${gameStarted ? "live" : "setup"}-${gameSessionId}`}
                 id={`play-bot-board-${gameStarted ? "live" : "setup"}-${gameSessionId}`}
-                position={fen}
+                position={displayedFen}
                 lastMove={lastMove}
                 boardOrientation={boardOrientation}
                 onPieceDrop={handlePlayerDrop}
-                mode={gameStarted && !outcome ? "interactive" : "review"}
-                premoveColor={gameStarted && !outcome ? playerColor : undefined}
+                mode={gameStarted && !outcome && isViewingLatest ? "interactive" : "review"}
+                premoveColor={gameStarted && !outcome && isViewingLatest ? playerColor : undefined}
                 premoveResetKey={gameSessionId}
-                gameResult={outcome?.result}
+                gameResult={isViewingLatest ? outcome?.result : undefined}
               />
             </div>
             <AnalysisPlayerRow
               color={boardOrientation}
               player={boardOrientation === "white" ? whiteRow : blackRow}
             />
+            <MoveNavigation
+              onPrev={() => setViewIndex((i) => Math.max(-1, i - 1))}
+              onNext={() => setViewIndex((i) => Math.min(moves.length - 1, i + 1))}
+              canPrev={viewIndex >= 0}
+              canNext={viewIndex < moves.length - 1}
+            />
           </>}
           tools={
-            <div className={`rounded-2xl border border-[#363430] bg-[#262522] p-3 sm:p-4 lg:p-5 flex flex-col gap-3 w-full ${!gameStarted ? "lg:max-h-[calc(100dvh-96px)] lg:overflow-hidden" : ""}`}>
+            <div className="flex flex-col gap-3 w-full">
+            <div className="rounded-2xl border border-[#363430] bg-[#262522] p-3 sm:p-3.5 lg:p-4 flex flex-col gap-2.5 w-full">
               {gameStarted && (
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#363430]">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <BotAvatar bot={selectedBot} className="size-10 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-sm text-white truncate">{selectedBot.name}</span>
+                        <span className="text-xs font-mono font-bold text-[#a5ce76]">{selectedBot.rating}</span>
+                      </div>
+                      <p role="status" aria-live="polite" className="text-[11px] text-[#9e9b94] truncate">
+                        {botThinking ? `${selectedBot.name} is thinking…` : selectedBot.tier}
+                      </p>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -499,14 +544,14 @@ function PlayBotsContent(): React.JSX.Element {
                       setBotThinking(false);
                       setGameStarted(false);
                     }}
-                    className="min-h-[44px] rounded-xl border border-[#484541] bg-[#1b1a17] hover:bg-[#302e2a] px-3.5 py-2 text-xs font-bold text-[#e0deda] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+                    className="shrink-0 min-h-[38px] rounded-xl border border-[#484541] bg-[#1b1a17] hover:bg-[#302e2a] px-3 py-1.5 text-xs font-bold text-[#e0deda] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                   >
-                    Change Bot / Setup
+                    Change Bot
                   </button>
                 </div>
               )}
             {!gameStarted ? (
-              <div className="flex flex-col gap-3 lg:flex-1 lg:min-h-0">
+              <div className="flex flex-col gap-2.5">
                 {/* Mobile-first compact Play button + selected summary */}
                 <div className="flex items-center justify-between gap-2 lg:hidden pb-2.5 border-b border-[#363430]">
                   <div className="min-w-0">
@@ -527,10 +572,10 @@ function PlayBotsContent(): React.JSX.Element {
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
+                <div className="flex flex-col gap-2.5">
                 <div>
-                  <h2 className="text-xs sm:text-sm font-bold text-white mb-2">Choose your opponent</h2>
-                  <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
+                  <h2 className="text-xs font-bold text-white mb-1.5">Choose your opponent</h2>
+                  <div className="grid grid-cols-2 gap-1.5">
                     {BOTS.map((bot) => {
                       const active = selectedBot.id === bot.id;
                       return (
@@ -539,44 +584,46 @@ function PlayBotsContent(): React.JSX.Element {
                           type="button"
                           aria-pressed={active}
                           onClick={() => setSelectedBot(bot)}
-                          className={`text-left rounded-xl border p-2 lg:p-2.5 flex items-center lg:items-start gap-2 lg:gap-2.5 overflow-hidden transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
+                          className={`text-left rounded-xl border p-2 flex items-center gap-2 overflow-hidden transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                             active
                               ? "border-[#81b64c] bg-[#2c3b23]"
                               : "border-[#363430] bg-[#1b1a17] hover:border-[#5a564f]"
                           }`}
                         >
-                          <BotAvatar bot={bot} className="size-9 sm:size-10 lg:size-11 shrink-0" />
+                          <BotAvatar bot={bot} className="size-9 shrink-0" />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">
-                              <span className="font-bold text-xs lg:text-sm text-white truncate">{bot.name}</span>
-                              <span className="text-[11px] lg:text-xs font-mono font-bold text-[#a5ce76] shrink-0">
+                              <span className="font-bold text-xs text-white truncate">{bot.name}</span>
+                              <span className="text-[11px] font-mono font-bold text-[#a5ce76] shrink-0">
                                 {bot.rating}
                               </span>
                             </div>
                             <span
-                              className="inline-block max-w-full truncate text-[9px] sm:text-[10px] font-bold uppercase tracking-normal sm:tracking-wider px-1.5 py-0.5 rounded mt-0.5"
+                              className="inline-block max-w-full truncate text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mt-0.5"
                               style={{ backgroundColor: `${bot.accent}22`, color: bot.accent }}
                             >
                               {bot.tier}
                             </span>
-                            <p className="hidden lg:block text-xs text-[#a8a6a2] mt-1 leading-snug">{bot.tagline}</p>
                           </div>
                         </button>
                       );
                     })}
                   </div>
+                  <p className="hidden lg:block text-xs text-[#a8a6a2] mt-1.5 px-0.5 leading-snug">
+                    {selectedBot.tagline}
+                  </p>
                 </div>
 
                 <div>
-                  <h3 className="text-[11px] lg:text-xs font-bold uppercase tracking-wider text-[#9e9b94] mb-1.5">Play as</h3>
-                  <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1">Play as</h3>
+                  <div className="grid grid-cols-3 gap-1.5">
                     {(["white", "random", "black"] as const).map((side) => (
                       <button
                         key={side}
                         type="button"
                         aria-pressed={sideChoice === side}
                         onClick={() => setSideChoice(side)}
-                        className={`min-h-[44px] py-2 rounded-xl border text-xs font-bold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
+                        className={`min-h-[38px] py-1.5 rounded-xl border text-xs font-bold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                           sideChoice === side
                             ? "border-[#81b64c] bg-[#81b64c]/20 text-white"
                             : "border-[#363430] bg-[#1b1a17] text-[#b9b6af] hover:text-white"
@@ -589,7 +636,7 @@ function PlayBotsContent(): React.JSX.Element {
                 </div>
 
                 <div>
-                  <h3 className="text-[11px] lg:text-xs font-bold uppercase tracking-wider text-[#9e9b94] mb-1.5">Time control</h3>
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#9e9b94] mb-1">Time control</h3>
                   <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-1.5">
                     {TIME_FORMATS.map((tf) => (
                       <button
@@ -597,13 +644,13 @@ function PlayBotsContent(): React.JSX.Element {
                         type="button"
                         aria-pressed={selectedTimeId === tf.id}
                         onClick={() => setSelectedTimeId(tf.id)}
-                        className={`min-h-[44px] py-2 px-1.5 lg:px-2 rounded-xl border text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
+                        className={`min-h-[40px] py-1.5 px-1.5 rounded-xl border text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                           selectedTimeId === tf.id
                             ? "border-[#81b64c] bg-[#81b64c]/20 text-white"
                             : "border-[#363430] bg-[#1b1a17] text-[#b9b6af] hover:text-white"
                         }`}
                       >
-                        <div className="text-[11px] lg:text-xs font-bold">{tf.label}</div>
+                        <div className="text-[11px] font-bold">{tf.label}</div>
                         <div className="text-[10px] text-[#a8a6a2] truncate">{tf.category}</div>
                       </button>
                     ))}
@@ -611,11 +658,11 @@ function PlayBotsContent(): React.JSX.Element {
                 </div>
                 </div>
 
-                <div className="hidden lg:block shrink-0 pt-2 border-t border-[#363430]/70">
+                <div className="hidden lg:block pt-1">
                   <button
                     type="button"
                     onClick={() => startGame()}
-                    className="w-full min-h-[44px] py-3 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-[#1d2817] font-extrabold text-sm shadow-lg transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+                    className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] text-[#1d2817] font-extrabold text-sm shadow-lg transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
                   >
                     Play vs {selectedBot.name} ({selectedBot.rating})
                   </button>
@@ -623,24 +670,11 @@ function PlayBotsContent(): React.JSX.Element {
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-3 pb-3 border-b border-[#363430]">
-                  <BotAvatar bot={selectedBot} className="size-12" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white">{selectedBot.name}</span>
-                      <span className="text-xs font-mono font-bold text-[#a5ce76]">{selectedBot.rating}</span>
-                    </div>
-                    <p role="status" aria-live="polite" className="text-xs text-[#9e9b94] truncate">
-                      {botThinking ? `${selectedBot.name} is thinking…` : selectedBot.tier}
-                    </p>
-                  </div>
-                </div>
-
                 {outcome && (
                   <div
                     role="status"
                     aria-live="polite"
-                    className="rounded-xl border border-[#81b64c]/40 bg-[#1b1a17] p-3.5 flex flex-col gap-2.5"
+                    className="rounded-xl border border-[#81b64c]/40 bg-[#1b1a17] p-3 flex flex-col gap-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-extrabold text-white">{outcome.reason}</span>
@@ -650,66 +684,53 @@ function PlayBotsContent(): React.JSX.Element {
                       type="button"
                       onClick={handleAnalyzeAfterGame}
                       disabled={moves.length === 0}
-                      className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-[#1d2817] text-sm font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+                      className="w-full min-h-[42px] py-2 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 text-[#1d2817] text-sm font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
                     >
                       Analyze Game
                     </button>
                   </div>
                 )}
 
-                <div
-                  ref={movesListRef}
-                  className={`rounded-xl border border-[#363430] bg-[#1b1a17] text-xs font-mono transition-all ${
-                    pairedMoves.length === 0 ? "px-3.5 py-4" : "max-h-48 sm:max-h-56 overflow-y-auto p-2.5"
-                  }`}
-                >
-                  {pairedMoves.length === 0 ? (
-                    <div className="flex items-center justify-center gap-2.5 text-[#a8a6a2]">
-                      <span className="size-2 rounded-full bg-[#81b64c] shrink-0" aria-hidden="true" />
-                      <span className="font-sans text-xs font-medium">
-                        {playerColor === "white" ? "Your turn — make your opening move" : `${selectedBot.name} is opening…`}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-[34px_1fr_1fr] gap-y-1">
-                      {pairedMoves.map((row) => (
-                        <React.Fragment key={row.num}>
-                          <span className="text-[#9e9b94] tabular-nums">{row.num}.</span>
-                          <span className="text-[#e0deda] font-semibold">{row.white}</span>
-                          <span className="text-[#e0deda] font-semibold">{row.black || ""}</span>
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
+                {!isViewingLatest && (
                   <button
                     type="button"
-                    onClick={() => setBoardOrientation((o) => (o === "white" ? "black" : "white"))}
-                    className="min-h-[44px] py-2.5 rounded-xl border border-[#363430] bg-[#1b1a17] hover:bg-[#302e2a] text-xs font-bold text-[#d1cec7] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+                    onClick={() => setViewIndex(moves.length - 1)}
+                    className="w-full min-h-[38px] rounded-xl border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 px-3 py-1.5 text-xs font-bold text-[#a5ce76] transition-colors"
                   >
-                    Flip Board
+                    Jump to live position
                   </button>
-                  {outcome ? (
-                    <button
-                      type="button"
-                      onClick={() => startGame()}
-                      className="min-h-[44px] py-2.5 rounded-xl border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 text-xs font-bold text-[#a5ce76] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
-                    >
-                      Rematch
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleResign}
-                      className="min-h-[44px] py-2.5 rounded-xl border border-red-500/30 bg-red-950/25 hover:bg-red-950/45 text-xs font-bold text-[#f3a59a] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
-                    >
-                      Resign
-                    </button>
-                  )}
-                </div>
+                )}
+
+                {outcome ? (
+                  <button
+                    type="button"
+                    onClick={() => startGame()}
+                    className="w-full min-h-[42px] py-2 rounded-xl border border-[#81b64c]/40 bg-[#81b64c]/15 hover:bg-[#81b64c]/25 text-xs font-bold text-[#a5ce76] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+                  >
+                    Rematch
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleResign}
+                    className="w-full min-h-[42px] py-2 rounded-xl border border-red-500/30 bg-red-950/25 hover:bg-red-950/45 text-xs font-bold text-[#f3a59a] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                  >
+                    Resign
+                  </button>
+                )}
               </>
+            )}
+            </div>
+
+            {gameStarted && (
+              <div className="w-full">
+                <MoveTree
+                  openingName={opening?.name}
+                  nodes={moveTreeNodes}
+                  activeId={activeTreeId}
+                  onSelect={handleSelectTreeNode}
+                />
+              </div>
             )}
           </div>
           }

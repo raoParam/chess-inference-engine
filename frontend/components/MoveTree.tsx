@@ -12,10 +12,11 @@ export interface MoveTreeNode {
   status?: string;
 }
 
-export default function MoveTree({ nodes, activeId, onSelect }: {
+export default function MoveTree({ nodes, activeId, onSelect, openingName }: {
   nodes: MoveTreeNode[];
   activeId: string | null;
   onSelect: (id: string | null) => void;
+  openingName?: string;
 }) {
   const activeRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -68,6 +69,12 @@ export default function MoveTree({ nodes, activeId, onSelect }: {
 
   return (
     <section className="move-tree">
+      {openingName && (
+        <div className="px-3 py-2 border-b border-[#383630] bg-[#1e1d1a] flex items-center gap-2" aria-label="Opening">
+          <span className="size-1.5 rounded-full bg-[#a5ce76] shrink-0" aria-hidden="true" />
+          <span className="text-xs font-semibold text-[#dfd8cb] truncate" title={openingName}>{openingName}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-[#383630]">
         <h2 className="text-xs font-bold text-[#dedbd3]">Move tree</h2>
         <span className="text-[11px] text-[#a8a6a2]">{nodes.filter(node => (children.get(node.parentId)?.length || 0) > 1).length ? "Variations" : "Main line"}</span>

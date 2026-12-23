@@ -54,7 +54,9 @@ function MonthPicker({ year, month, joined, disabled, onSelect }: {
           <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 10h18"/>
         </svg>
         {new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
-        <span aria-hidden="true">⌄</span>
+        <svg className={`size-4 shrink-0 text-[#aeb1a3] transition-transform duration-150 ${open ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
       </button>
       {open && <div className="library-calendar" aria-label="Choose archive month">
         <div className="flex items-center justify-between gap-2 mb-3">
@@ -122,7 +124,7 @@ function UnifiedGameCard({ game, status, onOpen }: {
               : game.openingName || "Opening unavailable"}
           </p>
           <p className="mt-1 text-xs text-[#a7ab9e]">
-            {[game.eco, game.source === "bot" ? "Bot Game" : game.rated ? "Rated" : "Unrated", `${game.scoreLabel} (W–B)`].filter(Boolean).join(" · ")}
+            {[game.source === "bot" ? "Bot Game" : game.rated ? "Rated" : "Unrated", `${game.scoreLabel} (W–B)`].filter(Boolean).join(" · ")}
           </p>
         </div>
         <div className="library-card-footer">

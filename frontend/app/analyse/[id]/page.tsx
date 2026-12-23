@@ -388,7 +388,6 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         onSettings={() => setShowSettings(true)} onFlipBoard={toggleOrientation} />
 
       <AnalysisWorkspace
-        opening={opening}
         review={{ started: analysisStarted, onChange: setAnalysisStarted }}
         evalPlacement={evalPlacement}
         report={<GameReviewCard moves={moves} fens={mainFens} white={whitePlayer} black={blackPlayer}
@@ -506,7 +505,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           </div>
 
           <div className="w-full">
-            <MoveTree nodes={treeNodes} activeId={selectedTreeId} onSelect={selectTreeNode} />
+            <MoveTree openingName={opening?.name} nodes={treeNodes} activeId={selectedTreeId} onSelect={selectTreeNode} />
           </div>
         </>}
       />

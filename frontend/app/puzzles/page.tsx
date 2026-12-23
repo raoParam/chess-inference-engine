@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import ChessBoard from "@/components/ChessBoard";
-import { AnalysisHeader, AnalysisWorkspace } from "@/components/AnalysisWorkspace";
+import { AnalysisHeader, AnalysisWorkspace, MoveNavigation } from "@/components/AnalysisWorkspace";
+import MoveTree, { type MoveTreeNode } from "@/components/MoveTree";
 import { useChessCom } from "@/lib/ChessComContext";
 import { useRouter } from "next/navigation";
 import {
@@ -313,6 +314,35 @@ export default function DailyPuzzlePage(): React.JSX.Element {
     return [[uci.slice(0, 2), uci.slice(2, 4), "#81b64c"]];
   }, [puzzle, hintLevel, stepIndex]);
 
+  const puzzleHistory = useMemo(() => {
+    if (!puzzle) return { nodes: [] as MoveTreeNode[], fens: [] as string[], lastMoves: [] as Array<{ from: string; to: string } | undefined> };
+    const nodes: MoveTreeNode[] = [];
+    const fens: string[] = [puzzle.initialFen];
+    const lastMoves: Array<{ from: string; to: string } | undefined> = [puzzle.initialLastMove];
+    try {
+      const board = new Chess(puzzle.initialFen);
+      for (let i = 0; i < Math.min(stepIndex, puzzle.solution.length); i++) {
+        const beforeFen = board.fen();
+        const uci = puzzle.solution[i];
+        const mv = board.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          promotion: uci.length > 4 ? (uci[4] as "q" | "r" | "b" | "n") : undefined,
+        });
+        if (!mv) break;
+        nodes.push({
+          id: `puzzle-move-${i}`,
+          parentId: i > 0 ? `puzzle-move-${i - 1}` : null,
+          san: mv.san,
+          beforeFen,
+        });
+        fens.push(board.fen());
+        lastMoves.push({ from: mv.from, to: mv.to });
+      }
+    } catch {}
+    return { nodes, fens, lastMoves };
+  }, [puzzle, stepIndex]);
+
   return (
     <NavigationShell>
       <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
@@ -346,17 +376,25 @@ export default function DailyPuzzlePage(): React.JSX.Element {
           </div>
         ) : (
           <AnalysisWorkspace
-            board={<ChessBoard
-              id="daily-puzzle-board"
-              position={fen}
-              lastMove={lastMove}
-              boardOrientation={boardOrientation}
-              onPieceDrop={handlePieceDrop}
-              arrows={hintArrows}
-              mode={completed ? "review" : "interactive"}
-              premoveColor={!completed ? puzzle.playerColor : undefined}
-              premoveResetKey={attempt}
-            />}
+            board={<>
+              <ChessBoard
+                id="daily-puzzle-board"
+                position={fen}
+                lastMove={lastMove}
+                boardOrientation={boardOrientation}
+                onPieceDrop={handlePieceDrop}
+                arrows={hintArrows}
+                mode={completed ? "review" : "interactive"}
+                premoveColor={!completed ? puzzle.playerColor : undefined}
+                premoveResetKey={attempt}
+              />
+              <MoveNavigation
+                onPrev={() => {}}
+                onNext={() => {}}
+                canPrev={false}
+                canNext={false}
+              />
+            </>}
             tools={
               <div className="flex flex-col gap-3 w-full">
                 <div className="rounded-2xl border border-[#363430] bg-[#262522] p-3.5 sm:p-5 flex flex-col gap-3.5 w-full">
@@ -504,6 +542,11 @@ export default function DailyPuzzlePage(): React.JSX.Element {
                   </div>
                 </div>
 
+                <MoveTree
+                  nodes={puzzleHistory.nodes}
+                  activeId={puzzleHistory.nodes.length > 0 ? puzzleHistory.nodes[puzzleHistory.nodes.length - 1].id : null}
+                  onSelect={() => {}}
+                />
               </div>
             }
           />

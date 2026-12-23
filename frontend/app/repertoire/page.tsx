@@ -81,7 +81,6 @@ function TopOpeningsChart({
             >
               <div className="flex items-center justify-between gap-2 text-xs mb-1">
                 <span className="font-semibold text-white truncate min-w-0">
-                  {entry.eco ? <span className="font-mono text-[#a5ce76] mr-1.5">{entry.eco}</span> : null}
                   {entry.name}
                 </span>
                 <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#c3c0b9]">
@@ -390,7 +389,7 @@ export default function RepertoirePage(): React.JSX.Element {
                 {item ? (
                   <>
                     <p className={`text-sm font-bold mt-1 truncate ${tone}`} title={item.name}>
-                      {item.eco ? `${item.eco} · ` : ""}{item.name}
+                      {item.name}
                     </p>
                     <p className="text-xs text-[#b9b6af] mt-0.5 tabular-nums">
                       {item.winRate}% win · {item.games.toLocaleString()} {item.games === 1 ? "game" : "games"}
@@ -409,138 +408,147 @@ export default function RepertoirePage(): React.JSX.Element {
         <TopOpeningsChart
           entries={activeRepertoire.entries}
           selectedKey={selectedOpening?.key}
-          onSelect={(entry) => setSelectedOpening(entry)}
+          onSelect={(entry) => {
+            setSelectedOpening((prev) => (prev?.key === entry.key ? null : entry));
+            requestAnimationFrame(() => {
+              document.getElementById(`opening-row-${entry.key}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            });
+          }}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,1fr)] gap-3 sm:gap-4 items-start">
-          {/* Opening List */}
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] overflow-hidden">
-            {activeRepertoire.entries.length === 0 ? (
-              <div className="p-8 text-center flex flex-col items-center gap-3 text-sm text-[#a8a6a2]">
-                <p>No {colorTab} games match the current filter.</p>
-                {!username && (
-                  <Link
-                    href="/profile"
-                    className="min-h-[40px] inline-flex items-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-extrabold text-[#1d2817]"
-                  >
-                    Connect Chess.com
-                  </Link>
-                )}
-              </div>
-            ) : (
-              <div className="divide-y divide-[#363430] max-h-[540px] overflow-y-auto [scrollbar-width:thin]">
-                {activeRepertoire.entries.map((entry) => {
-                  const selected = selectedOpening?.key === entry.key;
-                  return (
+        {/* Accordion Opening List (FAQ-style dropdown directly below each opening) */}
+        <div className="rounded-2xl border border-[#363430] bg-[#262522] overflow-hidden">
+          {activeRepertoire.entries.length === 0 ? (
+            <div className="p-8 text-center flex flex-col items-center gap-3 text-sm text-[#a8a6a2]">
+              <p>No {colorTab} games match the current filter.</p>
+              {!username && (
+                <Link
+                  href="/profile"
+                  className="min-h-[40px] inline-flex items-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-2 text-xs font-extrabold text-[#1d2817]"
+                >
+                  Connect Chess.com
+                </Link>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-[#363430]">
+              {activeRepertoire.entries.map((entry) => {
+                const expanded = selectedOpening?.key === entry.key;
+                const decided = entry.wins + entry.draws + entry.losses;
+                return (
+                  <div key={entry.key} id={`opening-row-${entry.key}`} className="scroll-mt-4">
                     <button
-                      key={entry.key}
                       type="button"
-                      aria-pressed={selected}
-                      onClick={() => setSelectedOpening(entry)}
-                      className={`w-full text-left p-3 sm:p-3.5 flex flex-col gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c] ${
-                        selected ? "bg-[#313a29]" : "hover:bg-[#2c2a26]"
+                      aria-expanded={expanded}
+                      onClick={() => setSelectedOpening((prev) => (prev?.key === entry.key ? null : entry))}
+                      className={`w-full text-left p-3.5 sm:p-4 flex flex-col gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c] ${
+                        expanded ? "bg-[#2e3528]" : "hover:bg-[#2c2a26]"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            {entry.eco && (
-                              <span className="shrink-0 font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#1b1a17] text-[#a5ce76]">
-                                {entry.eco}
-                              </span>
-                            )}
-                            <span className={`text-sm font-semibold truncate ${entry.identified ? "text-white" : "text-[#9e9b94] italic"}`}>
-                              {entry.name}
-                            </span>
-                          </div>
+                          <span className={`block text-sm sm:text-[15px] font-bold truncate ${entry.identified ? "text-white" : "text-[#9e9b94] italic"}`}>
+                            {entry.name}
+                          </span>
                           <div className="flex items-center gap-3 mt-1 text-xs text-[#a8a6a2] tabular-nums">
                             <span>{entry.games.toLocaleString()} {entry.games === 1 ? "game" : "games"}</span>
-                            <span className="text-[#a5ce76]">{entry.wins}W</span>
+                            <span className="text-[#a5ce76] font-semibold">{entry.wins}W</span>
                             <span>{entry.draws}D</span>
-                            <span className="text-[#e07871]">{entry.losses}L</span>
+                            <span className="text-[#e07871] font-semibold">{entry.losses}L</span>
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
-                          <span className="text-base font-extrabold text-white tabular-nums">{entry.winRate}%</span>
-                          <span className="block text-[11px] text-[#9e9b94]">Win rate</span>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right">
+                            <span className="text-base font-extrabold text-white tabular-nums">{entry.winRate}%</span>
+                            <span className="block text-[10px] text-[#9e9b94] uppercase tracking-wider">Win</span>
+                          </div>
+                          <svg
+                            className={`size-4 text-[#a8a6a2] transition-transform duration-200 ${expanded ? "rotate-180 text-[#a5ce76]" : ""}`}
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M6 9l6 6 6-6" />
+                          </svg>
                         </div>
                       </div>
                       <WdlBar wins={entry.wins} draws={entry.draws} losses={entry.losses} height="h-1.5" />
                     </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
 
-          {/* Opening Detail View */}
-          <div className="rounded-2xl border border-[#363430] bg-[#262522] p-4">
-            {selectedOpening ? (
-              <div className="flex flex-col gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-white">
-                    {selectedOpening.eco ? `${selectedOpening.eco} · ` : ""}{selectedOpening.name}
-                  </h2>
-                  <p className="text-xs text-[#9e9b94] mt-0.5">
-                    {selectedOpening.games.toLocaleString()} {selectedOpening.games === 1 ? "game" : "games"} as {selectedOpening.color}
-                  </p>
-                </div>
+                    {expanded && (
+                      <div className="bg-[#1b1a17] border-t border-[#363430]/80 p-3.5 sm:p-4 flex flex-col gap-3.5">
+                        {/* Proportional W/D/L chart + stats grid */}
+                        <div className="rounded-xl border border-[#363430] bg-[#262522] p-3.5 flex flex-col gap-3">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-white">Performance Breakdown</span>
+                            <span className="text-[#9e9b94] tabular-nums">{decided.toLocaleString()} decided as {entry.color}</span>
+                          </div>
+                          <WdlBar wins={entry.wins} draws={entry.draws} losses={entry.losses} height="h-3.5" />
+                          <div className="grid grid-cols-3 gap-2">
+                            <div className="rounded-lg bg-[#1b1a17] p-2.5 text-center tabular-nums">
+                              <p className="text-base font-extrabold text-[#a5ce76]">{entry.winRate}%</p>
+                              <p className="text-[11px] text-[#a8a6a2] mt-0.5">{entry.wins} Wins</p>
+                            </div>
+                            <div className="rounded-lg bg-[#1b1a17] p-2.5 text-center tabular-nums">
+                              <p className="text-base font-extrabold text-[#d1cec7]">{entry.drawRate}%</p>
+                              <p className="text-[11px] text-[#a8a6a2] mt-0.5">{entry.draws} Draws</p>
+                            </div>
+                            <div className="rounded-lg bg-[#1b1a17] p-2.5 text-center tabular-nums">
+                              <p className="text-base font-extrabold text-[#e07871]">{entry.lossRate}%</p>
+                              <p className="text-[11px] text-[#a8a6a2] mt-0.5">{entry.losses} Losses</p>
+                            </div>
+                          </div>
+                        </div>
 
-                <div className="rounded-xl bg-[#1b1a17] p-3 flex flex-col gap-2">
-                  <WdlBar wins={selectedOpening.wins} draws={selectedOpening.draws} losses={selectedOpening.losses} height="h-3" />
-                  <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
-                    <div>
-                      <p className="font-extrabold text-[#a5ce76] text-sm">{selectedOpening.winRate}%</p>
-                      <p className="text-[11px] text-[#a8a6a2]">{selectedOpening.wins}W</p>
-                    </div>
-                    <div>
-                      <p className="font-extrabold text-[#d1cec7] text-sm">{selectedOpening.drawRate}%</p>
-                      <p className="text-[11px] text-[#a8a6a2]">{selectedOpening.draws}D</p>
-                    </div>
-                    <div>
-                      <p className="font-extrabold text-[#e07871] text-sm">{selectedOpening.lossRate}%</p>
-                      <p className="text-[11px] text-[#a8a6a2]">{selectedOpening.losses}L</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="divide-y divide-[#363430]/70 rounded-xl bg-[#1b1a17] overflow-hidden max-h-[380px] overflow-y-auto [scrollbar-width:thin]">
-                  {selectedOpening.sampleGames.map((g) => (
-                    <button
-                      key={g.uid}
-                      type="button"
-                      onClick={() => void handleOpenGame(g)}
-                      className="w-full text-left hover:bg-[#2a2824] p-3 flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#81b64c]"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">
-                          vs {g.opponentName} {g.opponentRating ? `(${g.opponentRating})` : ""}
-                        </p>
-                        <p className="text-[11px] text-[#9e9b94] mt-0.5">
-                          {g.source === "bot" ? "Bot" : "Chess.com"} · {g.timeControlLabel}
-                        </p>
+                        {/* Sample Games */}
+                        {entry.sampleGames.length > 0 && (
+                          <div className="flex flex-col gap-1.5">
+                            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#9e9b94] px-0.5">
+                              Recent Games
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                              {entry.sampleGames.map((g) => (
+                                <button
+                                  key={g.uid}
+                                  type="button"
+                                  onClick={() => void handleOpenGame(g)}
+                                  className="w-full text-left rounded-xl border border-[#363430]/80 bg-[#262522] hover:bg-[#2f2d28] hover:border-[#81b64c]/60 p-3 flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-white truncate">
+                                      vs {g.opponentName} {g.opponentRating ? `(${g.opponentRating})` : ""}
+                                    </p>
+                                    <p className="text-[11px] text-[#9e9b94] mt-0.5">
+                                      {g.source === "bot" ? "Bot" : "Chess.com"} · {g.timeControlLabel}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`shrink-0 text-[11px] font-bold capitalize px-2 py-0.5 rounded ${
+                                      g.result === "win"
+                                        ? "bg-[#81b64c]/20 text-[#a5ce76]"
+                                        : g.result === "loss"
+                                          ? "bg-[#e07871]/20 text-[#e07871]"
+                                          : "bg-[#363430] text-[#d1cec7]"
+                                    }`}
+                                  >
+                                    {g.result}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <span
-                        className={`shrink-0 text-[11px] font-bold capitalize px-2 py-0.5 rounded ${
-                          g.result === "win"
-                            ? "bg-[#81b64c]/20 text-[#a5ce76]"
-                            : g.result === "loss"
-                              ? "bg-[#e07871]/20 text-[#e07871]"
-                              : "bg-[#363430] text-[#d1cec7]"
-                        }`}
-                      >
-                        {g.result}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="py-10 px-4 text-center text-xs text-[#a8a6a2]">
-                Click an opening in the chart or list to inspect its win/draw/loss breakdown and sample games.
-              </div>
-            )}
-          </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </NavigationShell>

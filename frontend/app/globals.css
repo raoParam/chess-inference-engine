@@ -43,10 +43,10 @@ input, textarea, select, [contenteditable="true"] {
   grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px;
-  border: 1px solid #303030;
-  border-radius: 12px;
-  background: #171717;
+  padding: 2px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
 }
 .analysis-workspace {
   display: grid;
@@ -131,9 +131,9 @@ input, textarea, select, [contenteditable="true"] {
 .review-counts thead th { font-size: 11px; color: #b8b0a1; padding: 5px 0 8px; font-weight: 600; }
 .review-counts thead th:first-child { width: 50%; text-align: left; }
 .review-counts tbody th { color: #e0d9ce; text-align: left; font-size: 12px; font-weight: 600; padding: 4px 0; vertical-align: middle; }
-.review-counts tbody th > span:first-of-type { display: inline-flex; vertical-align: middle; margin-right: 8px; }
+.review-counts tbody th > span:first-of-type { display: inline-flex; align-items: center; justify-content: center; text-align: center; vertical-align: middle; margin-right: 8px; }
 .review-counts td { text-align: center; font-size: 14px; font-weight: 800; }
-.review-grade-icon { width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center; border-radius: 50%; font-size: 13px; line-height: 1; }
+.review-grade-icon { width: 22px; height: 22px; flex: 0 0 22px; display: inline-flex; align-items: center; justify-content: center; text-align: center; border-radius: 50%; font-size: 12px; font-weight: 800; line-height: 1; }
 .review-rating { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px; align-items: center; border-top: 1px solid #464035; padding-top: 13px; }
 .review-rating h3 { font-size: 12px; font-weight: 700; color: #ede5d9; }
 .review-rating strong { text-align: center; font-size: clamp(14px, 4vw, 17px); font-weight: 800; background: #332c24; color: #f5dbc0; border-radius: 6px; padding: 7px 4px; font-variant-numeric: tabular-nums; }
@@ -202,21 +202,22 @@ input, textarea, select, [contenteditable="true"] {
 .analysis-focus { min-height: 100dvh; overflow-y: auto; }
 .analysis-focus > aside, .analysis-focus > nav, .analysis-focus .analysis-header { display: none !important; }
 .analysis-focus > main { padding: 0 !important; }
+.analysis-focus > main > div { padding: 0 !important; gap: 0 !important; }
 .analysis-focus .analysis-workspace {
   grid-template-columns: minmax(0, 1.6fr) minmax(320px, 400px);
   align-items: start;
-  gap: 20px;
+  gap: 16px;
   max-width: 1480px;
   margin-inline: auto;
-  padding: 10px 16px;
+  padding: 6px 16px 8px;
 }
 .analysis-focus .analysis-board-column > div {
-  max-width: min(920px, max(360px, calc(100dvh - 105px)));
+  max-width: min(920px, max(360px, calc(100dvh - 102px)));
 }
 .analysis-focus .analysis-tools-column {
-  gap: 14px;
-  max-height: calc(100dvh - 24px);
-  padding: 0 4px 16px 0;
+  gap: 12px;
+  max-height: calc(100dvh - 16px);
+  padding: 0 4px 12px 0;
 }
 .analysis-focus .analysis-coach {
   position: static;
@@ -248,13 +249,6 @@ input, textarea, select, [contenteditable="true"] {
   .analysis-board-column > div,
   .analysis-board-column > button {
     max-width: min(880px, max(360px, calc(100dvh - 155px)));
-  }
-  .analysis-board-column:has(> .analysis-opening) > div,
-  .analysis-board-column:has(> .analysis-opening) > button {
-    max-width: min(880px, max(360px, calc(100dvh - 180px)));
-  }
-  .analysis-focus .analysis-board-column:has(> .analysis-opening) > div {
-    max-width: min(920px, max(360px, calc(100dvh - 130px)));
   }
   .analysis-tools-column { max-height: max(460px, calc(100dvh - 78px)); overflow-y: auto; scrollbar-width: thin; padding-right: 4px; overscroll-behavior: contain; }
   .analysis-tools-column > * { flex-shrink: 0; }
@@ -292,7 +286,7 @@ input, textarea, select, [contenteditable="true"] {
     grid-template-columns: minmax(0, 1fr);
     max-width: 640px;
     gap: 10px;
-    padding: calc(58px + env(safe-area-inset-top)) 8px calc(20px + env(safe-area-inset-bottom));
+    padding: calc(44px + env(safe-area-inset-top)) 8px calc(16px + env(safe-area-inset-bottom));
   }
   .analysis-focus .analysis-coach { order: 2; height: 122px; min-height: 0; }
   .analysis-focus .analysis-board-column { order: 1; }

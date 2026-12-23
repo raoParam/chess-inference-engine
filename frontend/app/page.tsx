@@ -207,8 +207,8 @@ export default function HomePage() {
     <NavigationShell>
       <div className="w-full max-w-[1380px] mx-auto px-3 py-2.5 sm:p-4 lg:p-5 flex flex-col gap-2.5 sm:gap-3.5">
         {/* Natural Borderless Header */}
-        <header className="flex items-center justify-between gap-3 px-1 py-0.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="flex items-center justify-between md:justify-end gap-3 px-1 py-0.5">
+          <div className="flex md:hidden items-center gap-2.5 min-w-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/icon.png" alt="Chesslysis" className="size-8 rounded-lg object-contain shrink-0" />
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
@@ -366,7 +366,7 @@ export default function HomePage() {
                   {item ? (
                     <>
                       <p className="text-xs font-bold text-white truncate mt-0.5" title={item.name}>
-                        {item.eco ? `${item.eco} · ` : ""}{item.name}
+                        {item.name}
                       </p>
                       <p className="text-[11px] text-[#a5ce76] mt-0.5 tabular-nums">
                         {item.winRate}% · {item.games}G
