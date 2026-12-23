@@ -14,7 +14,7 @@ import chess
 
 from backend.config import MATE_EVAL_MAX
 from backend.evidence.timeline import material_balance, see
-from backend.models import ConceptMatch, MoveAnalysisSchema, PositionDelta, StockfishResult
+from backend.models import ConceptMatch, MoveAnalysisSchema, PositionDelta, PositionDeltaSchema, StockfishResult
 
 SACRIFICIAL_PIECES = {chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN}
 MIN_SACRIFICE_POINTS = 2
@@ -25,7 +25,7 @@ CRITICAL_EP_GAP = 0.10
 
 
 def is_minor_or_major_sacrifice(
-    delta: PositionDelta,
+    delta: PositionDelta | PositionDeltaSchema,
     fen_before: str = "",
     pv_after: Optional[List[str]] = None,
     **kwargs,
@@ -107,18 +107,18 @@ def expected_points(pawns: float, mover_is_white: bool, player_rating: Optional[
 
 
 def move_expected_points(delta, before: StockfishResult, after: StockfishResult, player_rating=None):
-    """Prefer comparable scores from the same root search when available."""
+    """Prefer a sufficiently deep post-move search, otherwise its root candidate."""
     white = delta.color == "white"
-    played_score = before.candidate_evals.get(delta.move_uci, after.eval)
-    if delta.move_uci == before.best_move or delta.move_san == before.best_move or (
-        before.pv and delta.move_uci == before.pv[0]
-    ):
-        played_score = before.eval
+    played_score = after.eval
+    if after.depth < before.depth - 2:
+        played_score = before.candidate_evals.get(delta.move_uci, after.eval)
+        if delta.move_uci in (before.best_move, *before.pv[:1]) or delta.move_san == before.best_move:
+            played_score = before.eval
     return expected_points(before.eval, white, player_rating), expected_points(played_score, white, player_rating)
 
 
 def classify_move(
-    delta: PositionDelta,
+    delta: PositionDelta | PositionDeltaSchema,
     concepts: List[ConceptMatch],
     stockfish_before: StockfishResult,
     stockfish_after: StockfishResult,
@@ -131,7 +131,7 @@ def classify_move(
 
     Inputs:
         delta: PositionDelta observations.
-        concepts: Matched chess concepts.
+        concepts: Retained argument for callers of the classifier. Grades use only move identity and client scores.
         stockfish_before: Stockfish evaluation before the move.
         stockfish_after: Stockfish evaluation after the move.
         fen_before: FEN string before the move (used for sacrifice analysis).
@@ -143,7 +143,7 @@ def classify_move(
     """
     mover_is_white = (delta.color == "white")
     player_rating = kwargs.get("player_rating")
-    ep_before, ep_after = move_expected_points(delta, stockfish_before, stockfish_after, player_rating)
+    ep_before, ep_after = kwargs.get("points") or move_expected_points(delta, stockfish_before, stockfish_after, player_rating)
     loss = max(0.0, ep_before - ep_after)
 
     best_candidates = set()
@@ -161,8 +161,8 @@ def classify_move(
     )
     has_engine_eval = (stockfish_before.depth > 0 or bool(best_candidates))
 
-    # 1. BOOK: unchanged
-    if delta.move_san == "BOOK" or stockfish_before.best_move == "BOOK":
+    # Opening theory receives BOOK only within the good-move loss band.
+    if loss < .05 and (kwargs.get("opening_book_hit") or delta.move_san == "BOOK" or stockfish_before.best_move == "BOOK"):
         return "BOOK", "Move matches known opening theory."
 
     if not has_engine_eval:
@@ -185,7 +185,7 @@ def classify_move(
 
     # Brilliant requires a real legal offer and a sound result. The second
     # choice matters when the best move is already overwhelmingly winning.
-    actual_ep = expected_points(stockfish_after.eval, mover_is_white, player_rating)
+    actual_ep = ep_after
     alternatives = [expected_points(score, mover_is_white, player_rating)
                     for score in stockfish_before.alt_evals]
     second_ep = max(alternatives) if alternatives else None
@@ -213,13 +213,13 @@ def classify_move(
         return "BRILLIANT", "Extraordinary piece sacrifice that preserves the advantage."
 
     # 3. GREAT:
-    # - (is_best_move or loss <= 0.025)
+    # - (loss <= 0.025)
     # - only move that balances/maintains evaluation while all other engine lines lead to a bad position
     # - gap between best and 2nd-best alt_evals EP >= 0.15, or best maintains balance (>= 0.45) while 2nd-best drops to bad position (<= 0.35)
     # - mover EP before < 0.95 (not trivially winning already)
     # - more than one legal move exists, and it is not a simple recapture
     if (
-        (is_best_move or loss <= 0.025)
+        (loss <= 0.025)
         and not is_recapture
         and legal_moves_count > 1
         and ep_before < 0.95
@@ -232,9 +232,9 @@ def classify_move(
             return "GREAT", "The only move that maintains the advantage."
 
     # 4. BEST: engine top move (or loss <= 0.001)
-    if is_best_move or (
+    if loss < 0.05 and (is_best_move or (
         loss <= 0.001 and delta.move_uci in stockfish_before.candidate_evals
-    ):
+    )):
         return "BEST", "Matches the engine's top choice."
 
     # 5. EXCELLENT: loss <= 0.02
@@ -242,15 +242,15 @@ def classify_move(
         return "EXCELLENT", "An excellent move, nearly matching the best continuation."
 
     # 6. GOOD: loss <= 0.05
-    if loss <= 0.05:
+    if loss < 0.05:
         return "GOOD", "A solid move."
 
     # 7. INACCURACY: loss <= 0.10
-    if loss <= 0.10:
+    if loss < 0.10:
         return "INACCURACY", f"A minor inaccuracy with {loss:.2f} expected points loss."
 
     # 8. MISTAKE: loss <= 0.20
-    if loss <= 0.20:
+    if loss < 0.20:
         return "MISTAKE", f"A mistake with {loss:.2f} expected points loss."
 
     # 9. BLUNDER: loss > 0.20
@@ -296,92 +296,44 @@ def apply_miss_labels(moves: List[MoveAnalysisSchema]) -> List[MoveAnalysisSchem
     return moves
 
 
-def get_best_move_explanation(
-    best_move: str,
-    concepts_on_best: Optional[List[ConceptMatch]] = None,
-    fen_before: Optional[str] = None,
-) -> str:
-    """Generates an insightful, contextual explanation of why the recommended best move is superior.
+def classify_with_loss(delta, before, after, **kwargs):
+    """Return the grade, its reason and EP loss from the same score pair."""
+    points = kwargs.pop("points", None) or move_expected_points(delta, before, after, kwargs.get("player_rating"))
+    grade, reason = classify_move(delta, [], before, after, points=points, **kwargs)
+    return grade, reason, max(0.0, points[0] - points[1])
 
-    Inputs:
-        best_move: SAN or UCI of the engine's best move.
-        concepts_on_best: Optional list of ConceptMatch objects found for the best move.
-        fen_before: Optional FEN string of the position before the move.
 
-    Outputs:
-        str: Contextual and actionable explanatory sentence.
-    """
-    if concepts_on_best:
-        top_concept = concepts_on_best[0]
-        cid = top_concept.concept_id
+def verified_classification(verified, opening_book_hit=False):
+    """Classify the verified root and selected played evaluation."""
+    from backend.engine.position_delta import extract_piece_movement
+    pack = verified.pack
+    board = chess.Board(pack.fen_before)
+    move = chess.Move.from_uci(pack.move_uci)
+    after = board.copy(stack=False)
+    after.push(move)
+    delta = PositionDeltaSchema(move_uci=move.uci(), move_san=board.san(move),
+                                **extract_piece_movement(board, move, after))
 
-        concept_reasons = {
-            "hanging_piece": "It avoids leaving a piece undefended and secures your material.",
-            "fork": "It creates a multi-target fork against two or more enemy pieces simultaneously.",
-            "pin": "It establishes a tactical pin, restricting enemy counterplay along the line.",
-            "discovered_attack": "It creates a dangerous discovered attack with uncovered battery pressure.",
-            "material_gain": "It captures material safely and converts the advantage.",
-            "removal_of_defender": "It eliminates a key enemy defender safeguarding the target square.",
-            "develops_piece": "It activates your piece toward dynamic central squares.",
-            "develops_with_tempo": "It mobilizes a piece with tempo while attacking an exposed opponent piece.",
-            "connecting_rooks": "It completes castling, secures the king, and coordinates the rooks.",
-            "premature_queen_movement": "It develops minor pieces first before committing heavy pieces.",
-            "repeated_piece_movement": "It mobilizes fresh pieces instead of making redundant moves.",
-            "skewer": "It executes a tactical skewer, attacking two aligned enemy pieces.",
-            "passed_pawn": "It creates and advances a passed pawn toward promotion.",
-            "isolated_pawn": "It avoids isolated pawn weaknesses and preserves structure.",
-            "weakened_king_shelter": "It safeguards the king's pawn shelter against enemy threats.",
-        }
+    def score(line, position):
+        if position.is_checkmate():
+            return MATE_EVAL_MAX if not position.turn else -MATE_EVAL_MAX
+        if position.is_stalemate() or position.is_insufficient_material():
+            return 0.0
+        if line and line.mate:
+            return (1 if line.mate > 0 else -1) * (MATE_EVAL_MAX - min(99, abs(line.mate)))
+        return (line.cp or 0) / 100 if line else 0.0
 
-        if cid in concept_reasons:
-            return concept_reasons[cid]
-
-    if not best_move or best_move == "?":
-        return "Maintains optimal piece coordination and central stability."
-
-    # Dynamic heuristic inspection of the best move SAN/UCI string
-    clean_move = best_move.strip()
-
-    # 1. Castling
-    if clean_move in ("O-O", "O-O-O", "0-0", "0-0-0"):
-        return "Secures the king behind a protective pawn shelter and connects the back-rank rooks."
-
-    # 2. Checks delivered
-    if clean_move.endswith("+") or clean_move.endswith("#"):
-        return "Delivers a forcing check to disrupt the opponent's coordination and seize the initiative."
-
-    # 3. Captures
-    if "x" in clean_move:
-        return f"Captures on {clean_move.split('x')[-1].rstrip('+#')} to maintain or increase material advantage."
-
-    # 4. Central pawn advances
-    if clean_move in ("e4", "e5", "d4", "d5", "c4", "c5"):
-        return f"Plays {clean_move} to stake a direct claim in the center and free diagonal lines for bishop and queen."
-
-    # 5. Knights
-    if clean_move.startswith("N"):
-        dest = clean_move[1:].lstrip("abcdefgh12345678").rstrip("+#")
-        return f"Develops the knight toward {dest or 'the center'}, controlling key outpost squares and challenging the enemy."
-
-    # 6. Bishops
-    if clean_move.startswith("B"):
-        dest = clean_move[1:].lstrip("abcdefgh12345678").rstrip("+#")
-        return f"Positions the bishop actively on {dest or 'an open diagonal'}, controlling long range sightlines."
-
-    # 7. Rooks
-    if clean_move.startswith("R"):
-        return f"Places the rook actively to contest the open file and exert pressure on the enemy camp."
-
-    # 8. Queen
-    if clean_move.startswith("Q"):
-        return f"Relocates the queen to an active yet safe square, coordinating with friendly pieces."
-
-    # 9. King
-    if clean_move.startswith("K"):
-        return "Improves king placement and steps away from potential tactical pins and checks."
-
-    # 10. General pawn push
-    if len(clean_move) == 2 or (len(clean_move) > 2 and clean_move[0].islower()):
-        return f"Advances the pawn to {clean_move} to gain space and strengthen the pawn structure."
-
-    return "Improves piece harmony, maintains material safety, and controls vital squares."
+    root = pack.before_lines[0] if pack.before_lines else None
+    played = verified.played_eval
+    before_result = StockfishResult(score(root, board), verified.best_line[0] if verified.best_line else "",
+                                    verified.best_line, root.depth if root else 0,
+                                    alt_evals=[score(line, board) for line in pack.before_lines[1:] if root and line.depth >= root.depth - 1],
+                                    candidate_evals={line.pv[0]: score(line, board) for line in pack.before_lines if line.pv})
+    # The verifier already chose the score basis; its depth must not trigger a second selection.
+    after_result = StockfishResult(score(played, after), "", verified.reply_line,
+                                   played.depth if played else 0)
+    # Use the selected score directly, including a shallower unmatched search.
+    points = (expected_points(before_result.eval, board.turn, pack.player_rating), expected_points(after_result.eval, board.turn, pack.player_rating))
+    return classify_with_loss(delta, before_result, after_result, points=points, fen_before=pack.fen_before,
+                              player_rating=pack.player_rating, player_level=pack.player_level,
+                              opening_book_hit=opening_book_hit)

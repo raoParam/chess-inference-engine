@@ -694,6 +694,7 @@ function AnalyseInteractiveContent({ searchParams }: { searchParams: ReturnType<
         } : undefined} />}
         coach={<ExplanationPanel
           analysis={activeMove?.classificationStatus === "completed" ? activeAnalysis : null}
+          onDebug={activeMove?.finalEvidence ? async () => (await explainEvidenceMove(activeMove.finalEvidence!, "intermediate", undefined, "gemini", undefined, activeMove.classification, true)).debug : undefined}
           onExplain={activeMove?.classificationStatus === "completed" ? handleExplain : undefined}
           explainState={activeMove?.explanationState}
           emptyText={activeMove ? (activeMove.classificationStatus === "failed" ? "Move analysis failed" : activeMove.classificationStatus ? "Analyzing move…" : "Solution move") : "Explore moves freely on the board"}

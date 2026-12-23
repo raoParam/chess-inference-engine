@@ -8,6 +8,7 @@ import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
 interface ExplanationPanelProps {
   analysis: MoveAnalysis | null;
   onExplain?: () => void;
+  onDebug?: () => Promise<unknown>;
   explainState?: "not_requested" | "loading" | "completed" | "error" | "done" | "failed";
   aiWaiting?: boolean;
   emptyText?: string;
@@ -54,6 +55,7 @@ function ScrollExplanation({ analysis }: { analysis: MoveAnalysis }) {
 export default function ExplanationPanel({
   analysis,
   onExplain,
+  onDebug,
   explainState,
   aiWaiting = false,
   emptyText = "Select a move",
@@ -61,6 +63,26 @@ export default function ExplanationPanel({
   liveMate,
   errorMessage,
 }: ExplanationPanelProps): React.JSX.Element {
+  const [debugEnabled, setDebugEnabled] = useState(false);
+  const [debugStatus, setDebugStatus] = useState("Copy debug");
+  useEffect(() => {
+    const sync = () => setDebugEnabled(localStorage.getItem("mw_debug") === "1");
+    sync();
+    window.addEventListener("storage", sync);
+    window.addEventListener("focus", sync);
+    return () => { window.removeEventListener("storage", sync); window.removeEventListener("focus", sync); };
+  }, []);
+  useEffect(() => setDebugStatus("Copy debug"), [analysis?.move_uci, fen]);
+  const copyDebug = async () => {
+    if (!onDebug) return;
+    setDebugStatus("Copying…");
+    try {
+      const debug = await onDebug();
+      if (!debug) throw new Error("Debug unavailable");
+      await navigator.clipboard.writeText(JSON.stringify(debug, null, 2));
+      setDebugStatus("Copied");
+    } catch { setDebugStatus("Retry debug"); }
+  };
   if (!analysis) {
     return (
       <div className="h-full w-full flex items-center gap-2.5">
@@ -187,6 +209,7 @@ export default function ExplanationPanel({
             Explain
           </button>
         ) : null}
+        {debugEnabled && onDebug && <button type="button" onClick={copyDebug} disabled={debugStatus === "Copying…"} className="text-[10px] text-[#bdbbb7] underline disabled:opacity-50">{debugStatus}</button>}
       </div>
     </div>
   );

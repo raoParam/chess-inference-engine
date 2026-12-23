@@ -129,10 +129,12 @@ def classify_mate(board: chess.Board) -> str | None:
 
 
 @motif("mate_pattern")
-def mate_pattern(ctx: LineContext) -> MotifEvidence | None:
+def mate_pattern(ctx: LineContext, trace=None) -> MotifEvidence | None:
     board = ctx.boards[-1]
     pattern = classify_mate(board)
     if pattern is None:
+        if trace is not None:
+            ctx.reject(trace, 'mate_pattern', 'pattern is None')
         return None
     king = board.king(board.turn)
     checkers = list(board.checkers())

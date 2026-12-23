@@ -26,6 +26,13 @@ from backend.engine.opening_book import (
 )
 
 
+def _book_payload(pgn):
+    from backend.engine.position_parser import parse_pgn
+    moves = parse_pgn(pgn)
+    fens = [moves[0]["fen_before"], *[move["fen_after"] for move in moves]]
+    return {"pgn": pgn, "positions": [{"fen": fen, "cp": 0, "depth": 0} for fen in fens]}
+
+
 class TestOpeningBook(unittest.TestCase):
     """Test suite for Opening Book Fast Path module."""
 
@@ -118,11 +125,11 @@ class TestOpeningBook(unittest.TestCase):
         load_opening_book(force_reload=True)
 
     def test_known_opening_marks_book_moves(self) -> None:
-        """Verifies a 4-ply opening game (1. e4 e5 2. Nf3 Nc6) marks book moves via /analyze/fast."""
+        """Verifies a 4-ply opening game (1. e4 e5 2. Nf3 Nc6) marks book moves via /analyze/game/evals."""
         pgn_text = "1. e4 e5 2. Nf3 Nc6 *"  # 4 plies = 5 positions (P0..P4 all in opening book)
-        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+        payload = _book_payload(pgn_text)
 
-        response = self.client.post("/analyze/fast", json=payload)
+        response = self.client.post("/analyze/game/evals", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
@@ -132,14 +139,14 @@ class TestOpeningBook(unittest.TestCase):
         for move in data["moves"]:
             self.assertTrue(move["opening_book_hit"])
             self.assertEqual(move["classification"], "BOOK")
-            self.assertIn("Theoretical book move", move["explanation"])
+            self.assertEqual(move["explanation"], "")
 
     def test_game_leaving_book_marks_non_book(self) -> None:
-        """Verifies that once a move leaves the book, subsequent move is not book via /analyze/fast."""
+        """Verifies that once a move leaves the book, subsequent move is not book via /analyze/game/evals."""
         pgn_text = "1. e4 e5 2. h4 *"
-        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+        payload = _book_payload(pgn_text)
 
-        response = self.client.post("/analyze/fast", json=payload)
+        response = self.client.post("/analyze/game/evals", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
@@ -162,9 +169,9 @@ class TestOpeningBook(unittest.TestCase):
         """Verifies full Sicilian Najdorf line is recognized as theoretical Book moves."""
         # 1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6
         pgn_text = "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *"
-        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+        payload = _book_payload(pgn_text)
 
-        response = self.client.post("/analyze/fast", json=payload)
+        response = self.client.post("/analyze/game/evals", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
@@ -183,9 +190,9 @@ class TestOpeningBook(unittest.TestCase):
         """Verifies French Defense Classical line is recognized as Book."""
         # 1. e4 e6 2. d4 d5 3. Nc3 Nf6
         pgn_text = "1. e4 e6 2. d4 d5 3. Nc3 Nf6 *"
-        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+        payload = _book_payload(pgn_text)
 
-        response = self.client.post("/analyze/fast", json=payload)
+        response = self.client.post("/analyze/game/evals", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
@@ -203,9 +210,9 @@ class TestOpeningBook(unittest.TestCase):
         """Verifies Queen's Gambit Declined line is recognized as Book."""
         # 1. d4 d5 2. c4 e6 3. Nc3 Nf6
         pgn_text = "1. d4 d5 2. c4 e6 3. Nc3 Nf6 *"
-        payload = {"pgn": pgn_text, "player_level": "intermediate", "use_llm": False}
+        payload = _book_payload(pgn_text)
 
-        response = self.client.post("/analyze/fast", json=payload)
+        response = self.client.post("/analyze/game/evals", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
@@ -223,8 +230,8 @@ class TestOpeningBook(unittest.TestCase):
         """Verifies that recognized opening lines reached via transposition are identified."""
         # Order A: 1. d4 d5 2. Nf3 Nf6 (Queen's Pawn Game: Zukertort Variation)
         pgn_a = "1. d4 d5 2. Nf3 Nf6 *"
-        payload_a = {"pgn": pgn_a, "player_level": "intermediate", "use_llm": False}
-        res_a = self.client.post("/analyze/fast", json=payload_a)
+        payload_a = _book_payload(pgn_a)
+        res_a = self.client.post("/analyze/game/evals", json=payload_a)
         self.assertEqual(res_a.status_code, 200)
         data_a = res_a.json()
         self.assertEqual(len(data_a["moves"]), 4)
@@ -233,8 +240,8 @@ class TestOpeningBook(unittest.TestCase):
 
         # Order B (transposed): 1. Nf3 d5 2. d4 Nf6 (Réti Opening transposing to Queen's Pawn)
         pgn_b = "1. Nf3 d5 2. d4 Nf6 *"
-        payload_b = {"pgn": pgn_b, "player_level": "intermediate", "use_llm": False}
-        res_b = self.client.post("/analyze/fast", json=payload_b)
+        payload_b = _book_payload(pgn_b)
+        res_b = self.client.post("/analyze/game/evals", json=payload_b)
         self.assertEqual(res_b.status_code, 200)
         data_b = res_b.json()
         self.assertEqual(len(data_b["moves"]), 4)

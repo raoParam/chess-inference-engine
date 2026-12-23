@@ -17,7 +17,7 @@ def _defence_counters(board: chess.Board, offered: chess.Square, target: chess.S
 
 
 @motif("removal_of_defender")
-def removal_of_defender(ctx: LineContext) -> MotifEvidence | None:
+def removal_of_defender(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 2):
         before, after, reply = ctx.boards[index:index + 3]
         actor = before.turn
@@ -26,14 +26,24 @@ def removal_of_defender(ctx: LineContext) -> MotifEvidence | None:
         defender = before.piece_at(first.to_square)
         target = before.piece_at(second.to_square)
         if not before.is_capture(first) or not defender or not target or defender.color == actor or target.color == actor:
+            if trace is not None:
+                ctx.reject(trace, 'removal_of_defender', 'not before.is_capture(first) or not defender or (not target) or (defender.color == actor) or (target.color == actor)', ply_index=index)
             continue
         if first.to_square == second.to_square or second.to_square not in before.attacks(first.to_square):
+            if trace is not None:
+                ctx.reject(trace, 'removal_of_defender', 'first.to_square == second.to_square or second.to_square not in before.attacks(first.to_square)', ply_index=index)
             continue
         if reply.piece_at(second.to_square) != target or (capture_gain(reply, second) or 0) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'removal_of_defender', 'reply.piece_at(second.to_square) != target or (capture_gain(reply, second) or 0) <= 0', ply_index=index)
             continue
         if see(before, second.to_square, actor) > 0 or ctx.swing_for(actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'removal_of_defender', 'see(before, second.to_square, actor) > 0 or ctx.swing_for(actor) <= 0', ply_index=index)
             continue
         if after.attackers(not actor, second.to_square):
+            if trace is not None:
+                ctx.reject(trace, 'removal_of_defender', 'after.attackers(not actor, second.to_square)', ply_index=index)
             continue
         defender_name = chess.piece_name(defender.piece_type)
         target_name = chess.piece_name(target.piece_type)
@@ -51,26 +61,40 @@ def removal_of_defender(ctx: LineContext) -> MotifEvidence | None:
     return None
 
 
-def _diverted(ctx: LineContext, kind: str) -> MotifEvidence | None:
+def _diverted(ctx: LineContext, kind: str, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 2):
         before, after, reply = ctx.boards[index:index + 3]
         actor = before.turn
         first, forced_reply, second = (chess.Move.from_uci(ctx.timeline.plies[i].uci) for i in range(index, index + 3))
         if before.is_capture(first) != (kind == "overloading"):
+            if trace is not None:
+                ctx.reject(trace, kind, "before.is_capture(first) != (kind == 'overloading')", ply_index=index)
             continue
         if forced_reply.to_square != first.to_square or not after.is_capture(forced_reply):
+            if trace is not None:
+                ctx.reject(trace, kind, 'forced_reply.to_square != first.to_square or not after.is_capture(forced_reply)', ply_index=index)
             continue
         defender = forced_reply.from_square
         target = second.to_square
         if defender == target or not before.piece_at(defender) or not before.piece_at(target):
+            if trace is not None:
+                ctx.reject(trace, kind, 'defender == target or not before.piece_at(defender) or (not before.piece_at(target))', ply_index=index)
             continue
         if before.piece_at(target).color == actor or target not in before.attacks(defender):
+            if trace is not None:
+                ctx.reject(trace, kind, 'before.piece_at(target).color == actor or target not in before.attacks(defender)', ply_index=index)
             continue
         if kind == "overloading" and first.to_square not in before.attacks(defender):
+            if trace is not None:
+                ctx.reject(trace, kind, "kind == 'overloading' and first.to_square not in before.attacks(defender)", ply_index=index)
             continue
         if see(before, target, actor) > 0 or reply.attackers(not actor, target):
+            if trace is not None:
+                ctx.reject(trace, kind, 'see(before, target, actor) > 0 or reply.attackers(not actor, target)', ply_index=index)
             continue
         if reply.piece_at(target) != before.piece_at(target) or (capture_gain(reply, second) or 0) <= 0 or ctx.swing_for(actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, kind, 'reply.piece_at(target) != before.piece_at(target) or (capture_gain(reply, second) or 0) <= 0 or ctx.swing_for(actor) <= 0', ply_index=index)
             continue
         defender_name = chess.piece_name(before.piece_type_at(defender))
         victim_name = chess.piece_name(before.piece_type_at(target))
@@ -89,10 +113,10 @@ def _diverted(ctx: LineContext, kind: str) -> MotifEvidence | None:
 
 
 @motif("overloading")
-def overloading(ctx: LineContext) -> MotifEvidence | None:
-    return _diverted(ctx, "overloading")
+def overloading(ctx: LineContext, trace=None) -> MotifEvidence | None:
+    return _diverted(ctx, "overloading", trace)
 
 
 @motif("deflection_decoy")
-def deflection_decoy(ctx: LineContext) -> MotifEvidence | None:
-    return _diverted(ctx, "deflection_decoy")
+def deflection_decoy(ctx: LineContext, trace=None) -> MotifEvidence | None:
+    return _diverted(ctx, "deflection_decoy", trace)

@@ -42,6 +42,10 @@ class VerifiedPack:
     reply_line: list[str]
     warnings: list[str]
     confidence: float
+    played_eval: Line | None = None
+    eval_basis: str = "after_lines[0]"
+    compensation: dict[str, str] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -57,6 +61,14 @@ class Ply:
     forced: bool
     material_after: int
     fen_after: str
+
+
+@dataclass
+class PlyNote:
+    uci: str
+    san: str
+    side: Literal["white", "black"]
+    tags: dict[str, Any]
 
 
 @dataclass
@@ -245,3 +257,7 @@ class Story:
     preferred_san: str = ""
     allowed_moves: dict[str, str] = field(default_factory=dict)
     required_facts: list[RequiredFact] = field(default_factory=list)
+    key_line: list[PlyNote] = field(default_factory=list)
+    named_line: str | None = None
+    opening_name: str | None = None
+    material_swing: int = 0

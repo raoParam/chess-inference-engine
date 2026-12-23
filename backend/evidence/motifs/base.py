@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Literal
 
 import chess
@@ -185,13 +186,13 @@ def captures_square(board: chess.Board, square: chess.Square) -> list[chess.Move
     return [move for move in board.generate_legal_captures() if move.to_square == square]
 
 
-def _ep(line: Line | None, mover: chess.Color) -> float | None:
+def _ep(line: Line | None, mover: chess.Color, rating=None) -> float | None:
     if line is None:
         return None
     if line.mate:
         return float((line.mate > 0) == mover)
     if line.cp is not None:
-        return expected_points(line.cp / 100, mover)
+        return expected_points(line.cp / 100, mover, rating)
     return None
 
 
@@ -205,6 +206,11 @@ class LineContext:
     played: Timeline
     best: Timeline
     _ray_cache: dict[tuple[int, chess.Color], tuple[list[Pin], list[Ray], list[Ray]]] = field(default_factory=dict)
+
+    @cached_property
+    def reply_notes(self):
+        from backend.evidence.annotate import annotate_line
+        return annotate_line(self.boards[1].fen(), self.verified.reply_line, max_plies=6) if self.name == "played" else []
 
     @property
     def mover(self) -> chess.Color:
@@ -226,14 +232,17 @@ class LineContext:
             self._ray_cache[key] = actual
         return self._ray_cache[key]
 
+    def reject(self, trace, motif_id, condition, *, ply_index=None):
+        trace.append({"id": motif_id, "line": self.name, "ply_index": ply_index, "failed_condition": condition})
+
     def evidence(
         self, motif_id: str, actor: chess.Color, index: int, squares: list[chess.Square],
         pieces: list[str], roles: dict[str, Any], works: list[str],
         countermeasures: list[Countermeasure], fact: str,
     ) -> MotifEvidence:
         pack = self.verified.pack
-        best_ep = _ep(pack.before_lines[0] if pack.before_lines else None, self.mover)
-        played_ep = _ep(pack.after_lines[0] if pack.after_lines else None, self.mover)
+        best_ep = _ep(pack.before_lines[0] if pack.before_lines else None, self.mover, pack.player_rating)
+        played_ep = _ep(self.verified.played_eval, self.mover, pack.player_rating)
         line_ep = played_ep if self.name == "played" else best_ep
         baseline = best_ep if self.name == "played" else played_ep
         if self.name == "threat":

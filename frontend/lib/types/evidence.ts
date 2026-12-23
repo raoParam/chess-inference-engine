@@ -82,6 +82,7 @@ export interface AnalysisEvidence {
 }
 
 export interface MoveExplanationItem extends ExplanationDetails {
+  debug?: Record<string, unknown> | null;
   index: number;
   san: string;
   uci: string;
@@ -101,7 +102,7 @@ export interface MoveExplanationItem extends ExplanationDetails {
   reasoning_chain: string[];
   explanation: string;
   lesson: string;
-  explanation_source: "book" | "template" | "llm";
+  explanation_source: "" | "book" | "template" | "llm";
   rate_limited?: boolean;
   llm_metadata?: Record<string, string>;
 }

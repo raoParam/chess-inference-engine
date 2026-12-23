@@ -13,7 +13,7 @@ import chess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.golden_report import cases, verified_case
+from scripts.golden_report import cases, real_cases, REAL_CASES, verified_case
 from backend.evidence.judge import build_story
 from backend.evidence.knowledge import finding_id
 from backend.explanation.compose import explain_story
@@ -73,7 +73,16 @@ def api_sample(case: dict, use_llm: bool, secrets: tuple[str, ...]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--llm", action="store_true", help="Call the configured providers and record guard verdicts")
+    parser.add_argument("--real", action="store_true", help="Run the two real-game packs only")
+    parser.add_argument("--case", action="append", help="Run a particular case ID (repeatable)")
     options = parser.parse_args()
+    fixtures = real_cases() if options.real else cases() + real_cases()
+    if options.case:
+        fixtures = [case for case in fixtures if case["id"] in options.case]
+    if options.real and len(fixtures) != len(REAL_CASES):
+        parser.error("Both tests/golden/real verified-pack files are required for --real")
+    if not fixtures:
+        parser.error("No matching fixtures")
     secrets = (config.GROQ_API_KEY, config.GEMINI_API_KEY_1, config.GEMINI_API_KEY_2)
     use_llm = options.llm and any(secrets)
     if options.llm:
@@ -89,20 +98,28 @@ def main() -> None:
         calls += 1
         return get_explanation(prompt, **kwargs)
 
-    for case in cases():
+    for case in fixtures:
         start = perf_counter()
-        story = build_story(verified_case(case), case["classification_expected"])
+        story = build_story(verified_case(case))
         explanation, _ = explain_story(story, use_llm=False)
         timings.append((perf_counter() - start) * 1000)
         print(f"{case['id']} | {story.type} | {finding_id(story.main) or '-'}", flush=True)
-        if use_llm:
+        if use_llm and story.type == "UNEXPLAINED":
+            print("  guard: SKIPPED (deterministic UNEXPLAINED)")
+            print("  provider: none")
+            print("  retries: 0")
+            print("  source: template")
+        elif use_llm:
             attempts = []
             def observe(raw, passed, reason):
                 attempts.append((LAST_PROVIDER.get(), passed, reason))
                 print(f"  raw: {_safe_json(raw, secrets)}", flush=True)
                 print(f"  guard: {'PASS' if passed else 'FAIL'} [{failure_class(reason)}] ({reason})", flush=True)
                 print(f"  provider: {LAST_PROVIDER.get() or 'none'}", flush=True)
-            explanation, source = explain_story(story, observe=observe, provider=spaced_provider)
+            trace = {}
+            explanation, source = explain_story(story, observe=observe, provider=spaced_provider, trace=trace)
+            for attempt in trace.get("llm_attempts", []):
+                print(f"  attempt: {_safe_json(attempt, secrets)}", flush=True)
             print(f"  retries: {max(0, len(attempts)-1)}")
             print(f"  source: {source}")
             accepted += source == "llm"
@@ -117,10 +134,12 @@ def main() -> None:
                 if secret:
                     value = value.replace(secret, "[REDACTED]")
             print(f"  {field}: {value}", flush=True)
-    print(f"p95 latency (no LLM): {quantiles(timings, n=20, method='inclusive')[-1]:.2f} ms")
+    p95 = quantiles(timings, n=20, method="inclusive")[-1] if len(timings) > 1 else timings[0]
+    print(f"p95 latency (no LLM): {p95:.2f} ms")
     if options.llm:
         print(f"Accepted: {accepted}; fallback: {len(timings)-accepted}")
-        api_sample(next(case for case in cases() if case["id"] == "queen_hangs"), use_llm, secrets)
+        if not options.real and not options.case:
+            api_sample(next(case for case in cases() if case["id"] == "queen_hangs"), use_llm, secrets)
 
 
 if __name__ == "__main__":

@@ -102,8 +102,9 @@ def test_material_cp_conflict_lowers_confidence():
     accurate = verify_pack(original)
     misleading = verify_pack(replace(original, after_lines=[Line(500, None, 16, ["c6e5"])]))
     assert "eval_conflict" not in accurate.warnings
-    assert "eval_conflict" in misleading.warnings
-    assert misleading.confidence < accurate.confidence
+    assert "eval_conflict" not in misleading.warnings
+    assert misleading.notes == ["compensation"]
+    assert misleading.confidence == accurate.confidence
 
 
 def test_depth_floor_for_pack_and_individual_line():

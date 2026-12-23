@@ -33,13 +33,10 @@ def from_move_evidence(evidence: MoveEvidenceSchema, player_level: str | None = 
     if played:
         played_line = _line(played)
         if played_line.pv and played_line.pv[0] == evidence.uci:
-            if played_line.pv[1:]:
-                mate = played_line.mate
-                if mate and (mate > 0) == board.turn:
-                    mate -= 1 if mate > 0 else -1
-                after_lines.insert(0, Line(played_line.cp, mate, played_line.depth, played_line.pv[1:]))
-            elif played_line.cp is not None:
-                after_lines.insert(0, Line(played_line.cp, played_line.mate, played_line.depth, after_lines[0].pv))
+            # Preserve the actual post-move search; the root candidate is the fallback.
+            before = [line for line in before if not line.pv or line.pv[0] != evidence.uci or line is before[0]]
+            if before[0].pv[:1] != [evidence.uci]:
+                before.insert(1, played_line)
     threat = Threat(evidence.threat.fen, evidence.threat.line.to_line()) if evidence.threat else None
     level = estimate_level_from_elo(evidence.player_rating) if evidence.player_rating else player_level or "intermediate"
     return EvidencePack(

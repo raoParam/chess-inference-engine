@@ -2,7 +2,7 @@
 
 > **An AI-powered, multi-layered cognitive chess analysis, bot arena, and coaching platform that explains the *"Why"* behind every move.**
 
-Unlike traditional chess software that only outputs raw engine numbers (e.g. `+1.8` or `-3.5`), **Chesslysis** runs Stockfish 19 directly in the browser via WebAssembly and pairs engine evaluations with a 4-layer Python inferential backend to diagnose board changes, match tactical and positional concepts, build causal reasoning chains, and deliver on-demand AI coaching.
+Unlike traditional chess software that only outputs raw engine numbers (e.g. `+1.8` or `-3.5`), **Chesslysis** runs Stockfish 19 directly in the browser via WebAssembly and pairs engine evaluations with a verified Python evidence pipeline that classifies moves and delivers on-demand coaching from legal continuations and board facts.
 
 ---
 
@@ -18,7 +18,7 @@ Unlike traditional chess software that only outputs raw engine numbers (e.g. `+1
 - **2-Pass Game Review & Report Card (`/analyse/[id]`)**:
   - Generates accuracy percentages, phase-by-phase evaluation graphs, move quality counts, opening detection, variation move trees, and interactive board exploration.
 - **On-Demand AI Coaching (`Explain`)**:
-  - Moves display `{move} is {classification}` by default; clicking **Explain** calls the backend LLM coach (Gemini / Groq) grounded on `PositionDelta` facts, with silent fallback to deterministic multi-level templates.
+  - Moves display their classification and evaluation by default. **Explain** builds a verified deterministic coaching draft, optionally improves its wording with a provider, and checks the result before display.
 - **Customization & PWA / Android TWA**:
   - **8 Piece Sets** (`Maestro`, `Wood`, `Glass`, `Merida`, `Staunty`, `Sahne`, `Chessnut`, `Minimal`) and **4 Board Themes** (`Forest`, `Walnut`, `Slate`, `Graphite`).
   - Selectable move-classification loader animation (`Flipping move classes` or `Simple loader`) with an expanding outlight ring when classified.
@@ -28,30 +28,29 @@ Unlike traditional chess software that only outputs raw engine numbers (e.g. `+1
 
 ## 🏛️ Architectural Overview
 
+Stockfish 19 runs in browser Web Workers. The FastAPI backend receives client evaluations and verifies submitted chess evidence without running its own search.
+
+```text
+Browser: Stockfish WASM → client evaluations and UCI continuations
+   │
+   ├─ POST /analyze/evidence/game or /analyze/evidence/move
+   │    → opening book + move identity → classifier → grades and report
+   │
+   └─ Explain click → optional opponent-to-move threat probe
+        → POST /analyze/evidence/explain
+        → EvidencePack → verify → timeline + ledger
+        → tactical motifs + static principles/effects → judge (Story)
+        → deterministic coaching draft → optional provider wording → guard
+        → headline, explanation, SAN continuation, lesson, confidence
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        FRONTEND (Next.js 16 + React)                    │
-│  - Stockfish 19 WASM (Web Worker): 2-pass scans, live PV lines, bots    │
-│  - Interactive Chessboard, EvalBar, MoveTree, GameReviewCard            │
-│  - Chess.com Library, Monthly/Yearly Rating Charts, Play vs Bots        │
-│  - IndexedDB analysis cache + Service Worker (piece & avatar caching)   │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │ HTTPS / JSON
-┌────────────────────────────────────▼────────────────────────────────────┐
-│                    BACKEND (FastAPI — Pure Inferential)                 │
-│  - Evidence & Analysis API: /analyze/evidence/game, /move, /explain     │
-│  - Chess.com Proxy & Cache: /chesscom/profile, /stats, /sync, /year     │
-├─────────────────────────────────────────────────────────────────────────┤
-│  Layer 1 — Facts (position_delta.py)                                    │
-│    Attacks, defenders, pins, forks, skewers, king safety, pawn structure│
-│  Layer 2 — Inference (concept_matcher.py)                               │
-│    Declarative JSON rule matching (tactics.json & development.json)     │
-│  Layer 3 — Classification & Causal Chain (classifier.py, causal_chain)  │
-│    10-tier move quality labels + step-by-step plain-English deduction   │
-│  Layer 4 — Explanation (llm_generator.py & template_generator.py)       │
-│    On-demand Gemini / Groq coaching with deterministic template fallback│
-└─────────────────────────────────────────────────────────────────────────┘
-```
+
+Classification responses contain empty coaching fields. Only Explain generates the verified story. The legacy `/analyze/explain` endpoint adapts its request to the same pipeline. Unexplained positions use the deterministic draft directly.
+
+### Evidence pack contract
+
+The public `MoveEvidenceSchema` contains the played SAN/UCI, before/after FEN, player rating/history, client evaluations, depth, alternative root lines and played continuation. An optional opponent-to-move threat contains a FEN and one line. A line is `{cp, mate, depth, pv}`, with White-relative centipawn or signed mate scores and UCI moves. The adapter retains at most three before lines, two after lines and twelve plies per line. The verifier replays legal moves, drops invalid claims and records warnings and confidence.
+
+See [docs/EVIDENCE_PACK.md](docs/EVIDENCE_PACK.md) for both request formats and [docs/ENGINE_MAP.md](docs/ENGINE_MAP.md) for endpoint contracts and the module map.
 
 ---
 
@@ -89,26 +88,26 @@ chess-inferential-engine/
 ├── backend/
 │   ├── api/
 │   │   ├── routes/
-│   │   │   ├── analyze.py        # /analyze/evidence/*, /analyze/game/evals, /analyze/move, /explain
+│   │   │   ├── analyze.py        # /analyze/evidence/*, /analyze/game/evals, /analyze/explain
 │   │   │   ├── chesscom.py       # /chesscom/profile, /stats, /sync, /games/{user}/year/{year}
 │   │   │   └── health.py         # GET /health
 │   │   └── main.py               # FastAPI app & CORS
 │   ├── engine/
 │   │   ├── opening_book.py       # Opening recognition & ECO lookup
-│   │   ├── position_delta.py     # Layer 1: objective board delta & motif extractor
+│   │   ├── position_delta.py     # Movement identity and board geometry helpers
 │   │   └── position_parser.py    # FEN/PGN parsing & SAN/PV conversion
+│   ├── evidence/               # Verification, timeline, ledger, motifs, static effects, judge
 │   ├── explanation/
-│   │   ├── level_adapter.py      # Elo-based skill tier adaptation
-│   │   ├── llm_generator.py      # Layer 4B: Gemini / Groq coaching generator
-│   │   ├── refutation.py         # Engine-verified refutation & continuation facts
-│   │   └── template_generator.py # Layer 4A: Deterministic template coaching
+│   │   ├── level_adapter.py      # Elo-based level
+│   │   ├── compose.py            # Deterministic coaching draft
+│   │   ├── story_prompt.py       # Draft-based provider prompt
+│   │   ├── guard.py              # Verified output checks
+│   │   └── llm_generator.py      # Provider transport and fallback
 │   ├── inference/
-│   │   ├── causal_chain.py       # Layer 3B: Causal reasoning chain builder
-│   │   ├── classifier.py         # Layer 3A: Move quality classifier
-│   │   └── concept_matcher.py    # Layer 2: Declarative JSON rule matcher
+│   │   └── classifier.py        # Move quality classifier
 │   ├── integrations/
 │   │   └── chesscom.py           # Chess.com public API client & archive caching
-│   ├── knowledge/                # tactics.json, development.json, templates.json
+│   ├── knowledge/                # chess_terms.json, style_examples.json, style_guide.md
 │   ├── config.py                 # Thresholds, API keys, rate-limit settings
 │   └── models.py                 # Pydantic schemas & PositionDelta dataclass
 ├── frontend/
@@ -149,7 +148,7 @@ chess-inferential-engine/
 
 ### Step 1: Start the Backend (Terminal 1)
 ```bash
-pip install -r backend/requirements.txt
+pip install -r requirements.txt
 uvicorn backend.api.main:app --reload --port 8000
 ```
 - Health check: [http://localhost:8000/health](http://localhost:8000/health)
@@ -169,8 +168,19 @@ npm run dev
 
 ### Backend Test Suite
 ```bash
-python -m pytest tests/ -v
+python -m pytest tests -q
 ```
+
+### Golden quality report and offline benchmark
+
+```bash
+python scripts/golden_report.py
+python scripts/golden_report.py --motifs
+python scripts/benchmark_evidence.py --count 100
+python scripts/demo_explain.py
+```
+
+The benchmark repeats the 16 golden positions to produce 100 packs and measures end-to-end latency and peak resident memory without an LLM. Puzzle dataset validation is optional and requires a separate local dataset.
 
 ### Frontend Typecheck & Production Build
 ```bash
@@ -190,4 +200,4 @@ npm run build
 ---
 
 ## 📄 License
-MIT License. Built for chess enthusiasts and learners.
+Repository code is MIT-licensed. The python-chess and Stockfish dependencies are GPLv3-licensed (or later); their respective license terms apply. The tactical detectors are original implementations and use no lichess-puzzler code. Local Lichess opening data is documented in `backend/data/LICENSE-LICHESS-OPENINGS.txt`.

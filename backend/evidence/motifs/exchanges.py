@@ -32,22 +32,34 @@ def _capture_guard(before: chess.Board, move: chess.Move, reply: chess.Move) -> 
 
 
 @motif("hanging_piece")
-def hanging_piece(ctx: LineContext) -> MotifEvidence | None:
+def hanging_piece(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 1):
         before, after, captured_board = ctx.boards[index:index + 3]
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         reply = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
         actor = before.turn
+        if ctx.verified.compensation.get(ctx.name) == ("white" if actor else "black"):
+            if trace is not None:
+                ctx.reject(trace, "hanging_piece", "PV sacrifice with engine compensation", ply_index=index)
+            continue
         target = reply.to_square
         victim = after.piece_at(target)
         if not victim or victim.color != actor or not after.is_capture(reply):
+            if trace is not None:
+                ctx.reject(trace, 'hanging_piece', 'not victim or victim.color != actor or (not after.is_capture(reply))', ply_index=index)
             continue
         if target != move.to_square and see(before, target, not actor) > 0:
+            if trace is not None:
+                ctx.reject(trace, 'hanging_piece', 'target != move.to_square and see(before, target, not actor) > 0', ply_index=index)
             continue
         gain = capture_gain(after, reply)
         if gain is None or gain <= 0 or see(after, target, not actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'hanging_piece', 'gain is None or gain <= 0 or see(after, target, not actor) <= 0', ply_index=index)
             continue
         if captures_square(captured_board, target) or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor):
+            if trace is not None:
+                ctx.reject(trace, 'hanging_piece', 'captures_square(captured_board, target) or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor)', ply_index=index)
             continue
         captured_name = chess.piece_name(victim.piece_type)
         attacker = chess.piece_name(after.piece_type_at(reply.from_square))
@@ -73,21 +85,31 @@ def hanging_piece(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("bad_exchange")
-def bad_exchange(ctx: LineContext) -> MotifEvidence | None:
+def bad_exchange(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index, ply in enumerate(ctx.timeline.plies[:-1]):
         before, after = ctx.boards[index:index + 2]
         move = chess.Move.from_uci(ply.uci)
         reply = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
         actor = before.turn
+        if ctx.verified.compensation.get(ctx.name) == ("white" if actor else "black"):
+            if trace is not None:
+                ctx.reject(trace, "bad_exchange", "PV sacrifice with engine compensation", ply_index=index)
+            continue
         if not before.is_capture(move) or reply.to_square != move.to_square or not after.is_capture(reply):
+            if trace is not None:
+                ctx.reject(trace, 'bad_exchange', 'not before.is_capture(move) or reply.to_square != move.to_square or (not after.is_capture(reply))', ply_index=index)
             continue
         gain = capture_gain(before, move)
         if gain is None or gain >= 0 or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor):
+            if trace is not None:
+                ctx.reject(trace, 'bad_exchange', 'gain is None or gain >= 0 or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor)', ply_index=index)
             continue
         # A previous SEE opportunity can use another attacker. Evaluate the actual capture too.
         if see(before, move.to_square, actor) >= 0:
             # Explicit exchange accounting still uses SEE for the opponent's reply.
             if see(after, move.to_square, not actor) <= 0:
+                if trace is not None:
+                    ctx.reject(trace, 'bad_exchange', 'see(after, move.to_square, not actor) <= 0', ply_index=index)
                 continue
         check = material_defence(after, [move.to_square], baseline=before)
         guard_roles, guard_facts, guard_pieces = _capture_guard(before, move, reply)
@@ -106,15 +128,21 @@ def bad_exchange(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("missed_capture")
-def missed_capture(ctx: LineContext) -> MotifEvidence | None:
+def missed_capture(ctx: LineContext, trace=None) -> MotifEvidence | None:
     if ctx.name != "best" or ctx.verified.best_line[0] == ctx.verified.pack.move_uci:
+        if trace is not None:
+            ctx.reject(trace, 'missed_capture', "ctx.name != 'best' or ctx.verified.best_line[0] == ctx.verified.pack.move_uci")
         return None
     if ctx.best.material_swing <= 0 or ctx.played.material_swing > 0 or ctx.boards[-1].is_checkmate():
+        if trace is not None:
+            ctx.reject(trace, 'missed_capture', 'ctx.best.material_swing <= 0 or ctx.played.material_swing > 0 or ctx.boards[-1].is_checkmate()')
         return None
     board, after = ctx.boards[:2]
     move = chess.Move.from_uci(ctx.verified.best_line[0])
     gain = capture_gain(board, move)
     if gain is None or gain <= 0 or see(board, move.to_square, board.turn) <= 0:
+        if trace is not None:
+            ctx.reject(trace, 'missed_capture', 'gain is None or gain <= 0 or see(board, move.to_square, board.turn) <= 0')
         return None
     ply = ctx.timeline.plies[0]
     check = material_defence(after, [move.to_square], baseline=board)

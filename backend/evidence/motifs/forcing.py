@@ -11,7 +11,7 @@ from backend.evidence.types import MotifEvidence
 
 
 @motif("zwischenzug")
-def zwischenzug(ctx: LineContext) -> MotifEvidence | None:
+def zwischenzug(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(1, len(ctx.timeline.plies) - 2):
         previous, before, after, reply = ctx.boards[index - 1:index + 3]
         actor = before.turn
@@ -20,12 +20,20 @@ def zwischenzug(ctx: LineContext) -> MotifEvidence | None:
         recapture = chess.Move.from_uci(ctx.timeline.plies[index + 2].uci)
         square = capture.to_square
         if not previous.is_capture(capture) or not captures_square(before, square):
+            if trace is not None:
+                ctx.reject(trace, 'zwischenzug', 'not previous.is_capture(capture) or not captures_square(before, square)', ply_index=index)
             continue
         if intermediate.to_square == square or not after.is_check():
+            if trace is not None:
+                ctx.reject(trace, 'zwischenzug', 'intermediate.to_square == square or not after.is_check()', ply_index=index)
             continue
         if recapture.to_square != square or not reply.is_capture(recapture):
+            if trace is not None:
+                ctx.reject(trace, 'zwischenzug', 'recapture.to_square != square or not reply.is_capture(recapture)', ply_index=index)
             continue
         if reply.piece_at(square) != before.piece_at(square) or ctx.swing_for(actor) < 0:
+            if trace is not None:
+                ctx.reject(trace, 'zwischenzug', 'reply.piece_at(square) != before.piece_at(square) or ctx.swing_for(actor) < 0', ply_index=index)
             continue
         check = combine_defences(material_defence(after, [square], baseline=before), mate_defence)
         return ctx.evidence(
@@ -44,15 +52,19 @@ def zwischenzug(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("perpetual_check")
-def perpetual_check(ctx: LineContext) -> MotifEvidence | None:
+def perpetual_check(ctx: LineContext, trace=None) -> MotifEvidence | None:
     final = ctx.boards[-1]
     if not final.is_repetition(3):
+        if trace is not None:
+            ctx.reject(trace, 'perpetual_check', 'not final.is_repetition(3)')
         return None
     repeated = [index for index, board in enumerate(ctx.boards) if board.epd() == final.epd()]
     first = repeated[-3]
     for actor in (chess.WHITE, chess.BLACK):
         checks = [index for index in range(first, len(ctx.timeline.plies)) if ctx.boards[index].turn == actor]
         if len(checks) < 3 or not all(ctx.timeline.plies[index].is_check for index in checks):
+            if trace is not None:
+                ctx.reject(trace, 'perpetual_check', 'len(checks) < 3 or not all((ctx.timeline.plies[index].is_check for index in checks))')
             continue
         checked = ctx.boards[checks[0] + 1]
         king = checked.king(checked.turn)
@@ -71,22 +83,30 @@ def perpetual_check(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("back_rank_weakness")
-def back_rank_weakness(ctx: LineContext) -> MotifEvidence | None:
+def back_rank_weakness(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index, ply in enumerate(ctx.timeline.plies):
         after = ctx.boards[index + 1]
         if not after.is_check():
+            if trace is not None:
+                ctx.reject(trace, 'back_rank_weakness', 'not after.is_check()', ply_index=index)
             continue
         king = after.king(after.turn)
         rank = chess.square_rank(king)
         if rank != (0 if after.turn else 7):
+            if trace is not None:
+                ctx.reject(trace, 'back_rank_weakness', 'rank != (0 if after.turn else 7)', ply_index=index)
             continue
         heavy = [sq for sq in after.checkers() if chess.square_rank(sq) == rank and
                  after.piece_type_at(sq) in (chess.ROOK, chess.QUEEN)]
         if not heavy:
+            if trace is not None:
+                ctx.reject(trace, 'back_rank_weakness', 'not heavy', ply_index=index)
             continue
         forward = rank + (1 if after.turn else -1)
         shield = [chess.square(file, forward) for file in range(max(0, chess.square_file(king) - 1), min(8, chess.square_file(king) + 2))]
         if not all(after.piece_at(square) == chess.Piece(chess.PAWN, after.turn) for square in shield):
+            if trace is not None:
+                ctx.reject(trace, 'back_rank_weakness', 'not all((after.piece_at(square) == chess.Piece(chess.PAWN, after.turn) for square in shield))', ply_index=index)
             continue
         checker = heavy[0]
         return ctx.evidence(

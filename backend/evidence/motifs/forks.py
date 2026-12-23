@@ -28,16 +28,24 @@ def _targets(board: chess.Board, square: chess.Square, actor: chess.Color) -> li
 
 
 @motif("fork")
-def fork(ctx: LineContext) -> MotifEvidence | None:
+def fork(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index, ply in enumerate(ctx.timeline.plies[:ctx.timeline.quiet_end_index]):
         before, after = ctx.boards[index:index + 2]
         actor = before.turn
         move = chess.Move.from_uci(ply.uci)
         square = move.to_square
-        if ctx.swing_for(actor) <= 0 or see(after, square, not actor) > 0:
+        if see(after, square, not actor) > 0:
+            if trace is not None:
+                ctx.reject(trace, "fork", "forker capturable with gain", ply_index=index)
+            continue
+        if ctx.swing_for(actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, "fork", "line wins no material", ply_index=index)
             continue
         targets = _targets(after, square, actor)
         if len(targets) < 2:
+            if trace is not None:
+                ctx.reject(trace, 'fork', 'fewer than two profitable fork targets', ply_index=index)
             continue
         # Require the forking piece itself to capture one of its original fork targets.
         capture_index = next((
@@ -45,12 +53,18 @@ def fork(ctx: LineContext) -> MotifEvidence | None:
             if chess.Move.from_uci(ctx.timeline.plies[later].uci).from_square == square
         ), None)
         if capture_index is None:
+            if trace is not None:
+                ctx.reject(trace, 'fork', 'the forker never captures a target in this line', ply_index=index)
             continue
         capture = chess.Move.from_uci(ctx.timeline.plies[capture_index].uci)
         following = ctx.boards[capture_index]
         if capture.to_square not in targets or not following.is_capture(capture):
+            if trace is not None:
+                ctx.reject(trace, 'fork', 'the subsequent move does not capture a fork target', ply_index=index)
             continue
         if following.piece_at(square) != after.piece_at(square) or (capture_gain(following, capture) or 0) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'fork', 'the original forker is gone or its capture has no material gain', ply_index=index)
             continue
         target_pieces = [chess.piece_name(after.piece_type_at(target)) for target in targets]
         kind = "family" if len(targets) >= 3 and "king" in target_pieces and "queen" in target_pieces else (

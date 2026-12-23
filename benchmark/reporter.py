@@ -170,19 +170,10 @@ def generate_markdown_report(summary: BenchmarkSummary, results: List[BenchmarkR
     # 8. Prioritized Corrections
     md.append("## 8. Prioritized Corrections & Future Refinements")
     md.append("")
-    md.append("Based on the empirical metrics gathered during Phase F, the following refinements are prioritized for future iterations:")
+    md.append("Historical concept and wording expectations are observational after the verified-pipeline migration.")
     md.append("")
-    md.append("1. **[HIGH] Tighten `removal_of_defender` condition in `backend/knowledge/tactics.json`**:")
-    md.append("   - *Current Behavior*: Matches whenever `pieces_losing_defenders > 0` (fires on 23/50 moves because almost any moving piece vacates defense).")
-    md.append("   - *Recommended Action*: Require that at least one friendly piece that lost a defender is currently attacked by an enemy piece (`attacked_undefended_friendly > 0`).")
-    md.append("")
-    md.append("2. **[MEDIUM] Restrict `develops_piece` in `backend/knowledge/development.json`**:")
-    md.append("   - *Current Behavior*: Matches whenever `mobility_delta > 0` (fires on 26/50 moves including middlegame king/piece reshuffles).")
-    md.append("   - *Recommended Action*: Require move number $\\le 12$ or piece starting square on rank 1/8 to restrict development concepts to true opening mobilization.")
-    md.append("")
-    md.append("3. **[LOW] Enhance Pinned-Attacker Filter in `PositionDelta`**:")
-    md.append("   - *Current Behavior*: An attacker that is absolutely pinned to its king is still counted in `attackers_after` by python-chess.")
-    md.append("   - *Recommended Action*: Flag pinned attackers so uncompensated trades against pinned pieces are not marked as hanging pieces.")
+    for correction in summary.prioritized_corrections:
+        md.append(f"- **{correction['priority']}** {correction['module']}: {correction['issue']} {correction['recommendation']}")
     md.append("")
 
     # 9. Reproducibility

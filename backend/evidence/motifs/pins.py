@@ -33,7 +33,7 @@ def _immobilised(board: chess.Board, actor: chess.Color, pin: Pin) -> bool:
 
 
 @motif("pin")
-def pin(ctx: LineContext) -> MotifEvidence | None:
+def pin(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index, ply in enumerate(ctx.timeline.plies):
         before, after = ctx.boards[index:index + 2]
         actor = before.turn
@@ -41,6 +41,8 @@ def pin(ctx: LineContext) -> MotifEvidence | None:
         new = ctx.rays(index + 1, actor)[0]
         for candidate in new:
             if candidate in old or not _immobilised(after, actor, candidate):
+                if trace is not None:
+                    ctx.reject(trace, 'pin', 'candidate in old or not _immobilised(after, actor, candidate)', ply_index=index)
                 continue
             pinner, pinned, behind = map(chess.parse_square, (candidate.pinner, candidate.pinned, candidate.behind))
             between = chess.between(pinner, behind)

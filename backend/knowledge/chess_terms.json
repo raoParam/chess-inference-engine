@@ -1565,5 +1565,208 @@
       "advanced": "The blocked piece may need another route to become active."
     },
     "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "pressure_on_weak_pawn",
+    "term": "Pressure on a weak pawn",
+    "category": "static",
+    "plain_meaning": "A pawn guarded only by the king is a target.",
+    "why_it_works": "A pawn guarded only by the king is a target.",
+    "how_to_avoid": "Check the position after the move.",
+    "how_to_exploit": "Look for pressure on pawns guarded only by the king.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Watch pawns protected only by the king.",
+    "level_notes": {
+      "beginner": "A pawn guarded only by the king is a target.",
+      "advanced": "Look for pressure on pawns guarded only by the king."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "activates_piece",
+    "term": "Active piece",
+    "category": "static",
+    "plain_meaning": "A long-range piece has more available squares.",
+    "why_it_works": "A long-range piece has more available squares.",
+    "how_to_avoid": "Check the position after the move.",
+    "how_to_exploit": "Open diagonals and files to give your pieces room.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for moves that give long-range pieces more scope.",
+    "level_notes": {
+      "beginner": "A long-range piece has more available squares.",
+      "advanced": "Open diagonals and files to give your pieces room."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "wins_material",
+    "term": "Winning capture",
+    "category": "static",
+    "plain_meaning": "A capture gains material after the available exchanges.",
+    "why_it_works": "A capture gains material after the available exchanges.",
+    "how_to_avoid": "Check the position after the move.",
+    "how_to_exploit": "Count what both sides can capture.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check the full exchange before counting a capture as a gain.",
+    "level_notes": {
+      "beginner": "A capture gains material after the available exchanges.",
+      "advanced": "Count what both sides can capture."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "escapes_check",
+    "term": "Check answered",
+    "category": "static",
+    "plain_meaning": "The move removes the immediate check.",
+    "why_it_works": "The move removes the immediate check.",
+    "how_to_avoid": "Check the position after the move.",
+    "how_to_exploit": "Consider all safe replies to a check.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "When in check, compare king moves, captures and blocks.",
+    "level_notes": {
+      "beginner": "The move removes the immediate check.",
+      "advanced": "Consider all safe replies to a check."
+    },
+    "review_status": "draft_needs_human_review"
+  },
+  {
+    "id": "forcing_attack",
+    "term": "Forcing attack",
+    "category": "tactic",
+    "plain_meaning": "A sacrifice gives the attacker checks or double attacks against an exposed king.",
+    "why_it_works": "A sacrifice gives the attacker checks or double attacks against an exposed king.",
+    "how_to_avoid": "Watch for sacrifices that draw the king away from shelter.",
+    "how_to_exploit": "A sacrifice gives the attacker checks or double attacks against an exposed king.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Watch for sacrifices that draw the king away from shelter.",
+    "level_notes": {
+      "beginner": "A sacrifice gives the attacker checks or double attacks against an exposed king.",
+      "advanced": "A sacrifice gives the attacker checks or double attacks against an exposed king."
+    },
+    "review_status": "draft_needs_human_review",
+    "aliases": []
+  },
+  {
+    "id": "sacrificial_fork",
+    "term": "Sacrificial fork",
+    "category": "tactic",
+    "plain_meaning": "An offered piece attacks multiple targets and the continuation includes a check.",
+    "why_it_works": "An offered piece attacks multiple targets and the continuation includes a check.",
+    "how_to_avoid": "Follow the attack past the capture of the forking piece.",
+    "how_to_exploit": "An offered piece attacks multiple targets and the continuation includes a check.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Follow the attack past the capture of the forking piece.",
+    "level_notes": {
+      "beginner": "An offered piece attacks multiple targets and the continuation includes a check.",
+      "advanced": "An offered piece attacks multiple targets and the continuation includes a check."
+    },
+    "review_status": "draft_needs_human_review",
+    "aliases": []
+  },
+  {
+    "id": "exposed_king",
+    "term": "Exposed king",
+    "category": "tactic",
+    "plain_meaning": "The king lacks shelter and enemy pieces attack the surrounding squares.",
+    "why_it_works": "The king lacks shelter and enemy pieces attack the surrounding squares.",
+    "how_to_avoid": "Keep a sheltered king when enemy pieces can converge.",
+    "how_to_exploit": "The king lacks shelter and enemy pieces attack the surrounding squares.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Keep a sheltered king when enemy pieces can converge.",
+    "level_notes": {
+      "beginner": "The king lacks shelter and enemy pieces attack the surrounding squares.",
+      "advanced": "The king lacks shelter and enemy pieces attack the surrounding squares."
+    },
+    "review_status": "draft_needs_human_review",
+    "aliases": []
+  },
+  {
+    "id": "weak_pawn_by_see",
+    "term": "Vulnerable pawn",
+    "category": "tactic",
+    "plain_meaning": "A pawn can be captured with a net material gain despite a defender.",
+    "why_it_works": "A pawn can be captured with a net material gain despite a defender.",
+    "how_to_avoid": "Count the value of exchanges when defending an attacked pawn.",
+    "how_to_exploit": "A pawn can be captured with a net material gain despite a defender.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Count the value of exchanges when defending an attacked pawn.",
+    "level_notes": {
+      "beginner": "A pawn can be captured with a net material gain despite a defender.",
+      "advanced": "A pawn can be captured with a net material gain despite a defender."
+    },
+    "review_status": "draft_needs_human_review",
+    "aliases": []
+  },
+  {
+    "id": "opens_line_to_own_king",
+    "term": "Opened line toward own king",
+    "category": "static",
+    "plain_meaning": "A move clears a slider ray toward the mover’s king zone.",
+    "why_it_works": "A move clears a slider ray toward the mover’s king zone.",
+    "how_to_avoid": "Check opposing sliders before moving a pawn near your king.",
+    "how_to_exploit": "A move clears a slider ray toward the mover’s king zone.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Check opposing sliders before moving a pawn near your king.",
+    "level_notes": {
+      "beginner": "A move clears a slider ray toward the mover’s king zone.",
+      "advanced": "A move clears a slider ray toward the mover’s king zone."
+    },
+    "review_status": "draft_needs_human_review",
+    "aliases": []
+  },
+  {
+    "id": "king_hunt",
+    "term": "King hunt",
+    "category": "tactic",
+    "plain_meaning": "Successive checks chase a king away from shelter.",
+    "why_it_works": "An exposed king gives the opponent time to attack with checks.",
+    "lesson": "Check your king’s escape squares before opening lines.",
+    "aliases": [
+      "king hunt",
+      "chases the king"
+    ],
+    "review_status": "draft_needs_human_review",
+    "how_to_avoid": "Keep the king sheltered and check forcing replies.",
+    "how_to_exploit": "Use legal checks to restrict the king’s escape.",
+    "say_it_like": [
+      "{fact}"
+    ]
+  },
+  {
+    "id": "keeps_king_cover",
+    "term": "King shelter",
+    "category": "static",
+    "plain_meaning": "A pawn stays between an enemy slider and the king.",
+    "why_it_works": "The pawn blocks the checking ray.",
+    "lesson": "Keep protective pawns in place when enemy sliders can give check.",
+    "aliases": [
+      "king cover",
+      "king shelter"
+    ],
+    "how_to_avoid": "Check the open rays toward your king.",
+    "how_to_exploit": "Look for a check along a vacated ray.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "review_status": "draft_needs_human_review"
   }
 ]

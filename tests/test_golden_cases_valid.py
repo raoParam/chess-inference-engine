@@ -29,7 +29,7 @@ def validate_pv(board: chess.Board, item: dict):
 
 @pytest.mark.parametrize("case", CASES, ids=[case["id"] for case in CASES])
 def test_golden_case_valid(case):
-    assert set(case) == {
+    assert set(case) - {"history_uci"} == {
         "id", "description", "fen_before", "move_uci", "before_lines",
         "after_lines", "threat", "classification_expected", "expect",
     }
@@ -37,6 +37,11 @@ def test_golden_case_valid(case):
         assert isinstance(case[field], str) and case[field]
     board = chess.Board(case["fen_before"])
     assert board.is_valid()
+    if "history_uci" in case:
+        root = chess.Board()
+        for uci in case["history_uci"]:
+            root.push_uci(uci)
+        assert root.fen() == board.fen()
     played = board.copy()
     played.push_uci(case["move_uci"])
     assert 1 <= len(case["before_lines"]) <= 3
@@ -52,7 +57,7 @@ def test_golden_case_valid(case):
         validate_pv(threat_board, threat["line"])
     expected = case["expect"]
     required = {"story_type", "motif_ids", "must_mention_squares", "must_not_mention"}
-    assert required <= set(expected) <= required | {"also_ok", "effect_ids"}
+    assert required <= set(expected) <= required | {"also_ok", "effect_ids", "named_line", "support_motif_ids"}
     assert expected["story_type"] in {"TACTICAL", "STATIC", "UNEXPLAINED", "NONE"}
     for name in ("motif_ids", "must_mention_squares", "must_not_mention"):
         assert isinstance(expected[name], list)
@@ -102,3 +107,14 @@ def test_golden_optional_motif_is_accepted(capsys):
     motif_report()
     row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("queen_hangs |"))
     assert row == "queen_hangs | hanging_piece | bad_exchange, hanging_piece | OK"
+
+
+def test_quality_report_distinguishes_covered_and_uncovered_motifs(capsys):
+    from scripts.golden_report import motif_report, story_report
+
+    assert story_report()
+    assert motif_report()
+    output = capsys.readouterr().out
+    assert f"Golden stories: {len(CASES)}/{len(CASES)} passed" in output
+    assert "fork | 1 | 1 | 0 | 0 | 0 | PASS" in output
+    assert "pin | 0 | 0 | 0 | 0 | 0 | NOT COVERED" in output

@@ -27,6 +27,10 @@ def test_development_and_profitable_attack():
 def test_defended_unprofitable_attack_is_excluded():
     found = effects(["e4", "e5", "Nf3", "Nc6"], "Bc4")
     assert not any(effect.effect_id == "attacks_piece_or_pawn" for effect in found)
+    pressure = next(effect for effect in found if effect.effect_id == "pressure_on_weak_pawn")
+    assert "f7 pawn, which only the king defends" in pressure.fact
+    assert any(effect.effect_id == "activates_piece" for effect in found)
+    assert not any(effect.effect_id == "pressure_on_weak_pawn" for effect in effects(["e4", "e5"], "Nf3"))
 
 
 @pytest.mark.parametrize("grade", ["BEST", "GOOD", "EXCELLENT", "BOOK"])

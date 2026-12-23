@@ -255,6 +255,7 @@ class MoveAnalysisSchema(BaseModel):
     story_type: Optional[str] = None
     confidence: Optional[float] = None
     warnings: List[str] = Field(default_factory=list)
+    debug: Optional[Dict[str, Any]] = None
 
 
 class GameAnalysisSummarySchema(BaseModel):
@@ -301,19 +302,8 @@ class ClientPositionEval(BaseModel):
         return v
 
 
-class AnalyzeMoveRequest(BaseModel):
-    """Request schema for POST /analyze/move."""
-    fen_before: str
-    move: str
-    use_llm: bool = False
-    api_key: Optional[str] = None
-    user_provider: Optional[str] = "gemini"
-    tier: Literal["quick", "deep"] = "deep"
-    eval_before: Optional[ClientPositionEval] = None
-    eval_after: Optional[ClientPositionEval] = None
-
-
 class ExplainMoveRequest(BaseModel):
+    debug: bool = False
     fen_before: str = Field(max_length=200)
     move: str = Field(max_length=30)
     eval_before: Optional[float] = 0.0
@@ -436,7 +426,7 @@ class MoveExplanationItemSchema(BaseModel):
     reasoning_chain: List[str] = Field(default_factory=list)
     explanation: str
     lesson: str
-    explanation_source: Literal["book", "template", "llm"]
+    explanation_source: Literal["", "book", "template", "llm"]
     rate_limited: bool = False
     llm_metadata: Optional[Dict[str, str]] = None
     headline: str = ""
@@ -445,6 +435,7 @@ class MoveExplanationItemSchema(BaseModel):
     story_type: Optional[str] = None
     confidence: Optional[float] = None
     warnings: List[str] = Field(default_factory=list)
+    debug: Optional[Dict[str, Any]] = None
 
 
 class ExplanationResponseSchema(BaseModel):
@@ -469,6 +460,7 @@ class MoveAnalysisEvidenceRequest(BaseModel):
 
 class ExplainEvidenceRequest(BaseModel):
     """Request schema for POST /analyze/evidence/explain."""
+    debug: bool = False
     schema_version: Literal["1.0"] = "1.0"
     move_evidence: MoveEvidenceSchema
     player_level: Optional[str] = "intermediate"

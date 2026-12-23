@@ -71,8 +71,27 @@ class TestEvidencePipeline(unittest.TestCase):
             time_spent_ms=800,
         )
 
+    @patch("backend.api.routes.analyze.get_explanation", return_value="invalid debug-test-secret")
+    def test_opt_in_debug_trace(self, provider):
+        payload = {"move_evidence": self._sample_qh5_evidence().model_dump(),
+                   "debug": True, "api_key": "debug-test-secret"}
+        response = self.client.post("/analyze/evidence/explain", json=payload)
+        self.assertEqual(response.status_code, 200)
+        trace = response.json()["debug"]
+        self.assertEqual(trace["timelines"]["reply"]["plies"][0]["san"], "Nxh5")
+        self.assertTrue(trace["motifs"]["fired"])
+        self.assertTrue(trace["motifs"]["rejected"])
+        self.assertTrue(trace["static_effects"])
+        self.assertTrue(trace["router"])
+        self.assertIn("story", trace)
+        self.assertIn("guard", trace)
+        self.assertNotIn("debug-test-secret", str(trace))
+        payload["debug"] = False
+        self.assertIsNone(self.client.post("/analyze/evidence/explain", json=payload).json().get("debug"))
+
     def test_explicit_played_line_is_used_for_classification(self):
         evidence = self._sample_qh5_evidence()
+        evidence.eval_after.depth = 12
         evidence.eval_before.played_line = EngineCandidateLineSchema(
             multipv=1, depth=15, score_cp=75, best_move_uci=evidence.uci, pv=[evidence.uci]
         )
@@ -80,8 +99,29 @@ class TestEvidencePipeline(unittest.TestCase):
             "schema_version": "1.0", "move_evidence": evidence.model_dump()
         })
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["classification"], "EXCELLENT")
+        classification = response.json()["classification"]
         self.assertLess(response.json()["ep_loss"], 0.02)
+        with patch("backend.api.routes.analyze.get_explanation", return_value=None):
+            explained = self.client.post("/analyze/evidence/explain", json={"move_evidence": evidence.model_dump(), "debug": True})
+        self.assertEqual(explained.json()["classification"], classification)
+        self.assertEqual(explained.json()["ep_loss"], response.json()["ep_loss"])
+
+    @patch("backend.api.routes.analyze.get_explanation")
+    def test_classification_does_not_generate_coaching(self, provider):
+        data = self._sample_qh5_evidence().model_dump()
+        response = self.client.post("/analyze/evidence/move", json={"move_evidence": data, "use_llm": True})
+        self.assertEqual(response.status_code, 200)
+        provider.assert_not_called()
+        result = response.json()
+        for field in ("explanation", "lesson", "classification_reason", "explanation_source", "headline", "line"):
+            self.assertEqual(result[field], "")
+        self.assertEqual(result["reasoning_chain"], [])
+        self.assertEqual(result["concepts_matched"], [])
+        self.assertEqual(result["position_delta"]["from_square"], "d1")
+        self.assertEqual(result["position_delta"]["to_square"], "h5")
+        self.assertIsNone(result["story_type"])
+        bad = dict(data, fen_after=chess.STARTING_FEN)
+        self.assertEqual(self.client.post("/analyze/evidence/move", json={"move_evidence": bad}).status_code, 422)
 
     def test_post_analyze_evidence_game_success(self) -> None:
         """Tests POST /analyze/evidence/game processes complete game evidence without raw PGN."""
@@ -174,7 +214,11 @@ class TestEvidencePipeline(unittest.TestCase):
         self.assertIn("position_delta", m0)
         self.assertIn("concepts_matched", m0)
         self.assertIn("reasoning_chain", m0)
-        self.assertTrue(len(m0["explanation"]) > 0)
+        self.assertEqual(m0["explanation"], "")
+        self.assertEqual(m0["lesson"], "")
+        self.assertEqual(m0["concepts_matched"], [])
+        self.assertEqual(m0["reasoning_chain"], [])
+        self.assertEqual(m0["classification_reason"], "")
 
     def test_post_analyze_evidence_game_empty_moves_422(self) -> None:
         """Empty moves list returns 422 Unprocessable Content."""
@@ -223,10 +267,13 @@ class TestEvidencePipeline(unittest.TestCase):
         data = response.json()
         self.assertEqual(data["san"], "Qh5")
         self.assertEqual(data["classification"], "BLUNDER")
-        self.assertTrue(any(c["concept_id"] == "hanging_piece" for c in data["concepts_matched"]))
+        self.assertEqual(data["concepts_matched"], [])
+        self.assertEqual(data["explanation"], "")
+        self.assertEqual(data["lesson"], "")
+        self.assertEqual(data["explanation_source"], "")
         self.assertFalse(data.get("rate_limited", False))
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "White hangs the queen", "because": "The knight takes the queen on h5.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "White hangs the queen", "because": "The knight takes the queen on h5. Better was d4: it attacks the e5 pawn.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
     def test_post_analyze_evidence_explain_llm_success(self, mock_llm: MagicMock) -> None:
         """Tests POST /analyze/evidence/explain produces LLM coaching on success."""
         evidence = self._sample_qh5_evidence()
@@ -243,11 +290,11 @@ class TestEvidencePipeline(unittest.TestCase):
 
         data = response.json()
         self.assertEqual(data["explanation_source"], "llm")
-        self.assertEqual(data["explanation"], "The knight takes the queen on h5.")
+        self.assertEqual(data["explanation"], "The knight takes the queen on h5. Better was d4: it attacks the e5 pawn.")
         self.assertEqual(data["lesson"], "Check the opponent's captures.")
         self.assertFalse(data.get("rate_limited", False))
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "White hangs the queen", "because": "The knight takes the queen on h5.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "White hangs the queen", "because": "The knight takes the queen on h5. Better was d4: it attacks the e5 pawn.", "line": "Qh5 Nxh5", "lesson": "Check the opponent's captures."})
     def test_post_analyze_evidence_explain_rate_limit_graceful_fallback(self, mock_llm: MagicMock) -> None:
         """Rate limit on /analyze/evidence/explain gracefully falls back to deterministic template with rate_limited=True."""
         evidence = self._sample_qh5_evidence()

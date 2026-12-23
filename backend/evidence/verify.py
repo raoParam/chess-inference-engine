@@ -8,7 +8,16 @@ from backend.evidence.config import (
     MAX_AFTER_LINES, MAX_BEFORE_LINES, MAX_CP, MAX_PV_PLIES, MIN_DEPTH,
 )
 from backend.evidence.types import EvidencePack, Line, Threat, VerifiedPack
-from backend.evidence.timeline import material_balance
+from backend.evidence.timeline import material_balance, replay
+from backend.inference.classifier import expected_points
+
+
+def _line_points(line: Line, side: chess.Color, rating: int | None) -> float | None:
+    if line.mate:
+        return float((line.mate > 0) == side)
+    if line.cp is not None:
+        return expected_points(line.cp / 100, side, rating)
+    return None
 
 
 def _board(fen: str) -> chess.Board:
@@ -24,8 +33,6 @@ def _board(fen: str) -> chess.Board:
 def _verify_line(root: chess.Board, line: Line, location: str, warnings: list[str]) -> Line:
     board = root.copy(stack=False)
     valid_pv: list[str] = []
-    material_by_ply: list[int] = [material_balance(board, chess.WHITE)]
-    last_capture = 0
     mate_ply = 0 if board.is_checkmate() else None
     if len(line.pv) > MAX_PV_PLIES:
         warnings.append(f"pv_limit:{location}")
@@ -37,11 +44,8 @@ def _verify_line(root: chess.Board, line: Line, location: str, warnings: list[st
         except ValueError:
             warnings.append(f"illegal_pv:{location}:{len(valid_pv)}")
             break
-        if board.is_capture(move):
-            last_capture = len(valid_pv) + 1
         board.push(move)
         valid_pv.append(uci)
-        material_by_ply.append(material_balance(board, chess.WHITE))
         if board.is_checkmate():
             mate_ply = len(valid_pv)
 
@@ -61,10 +65,6 @@ def _verify_line(root: chess.Board, line: Line, location: str, warnings: list[st
             mate = None
             warnings.append(f"mate_unverified:{location}")
 
-    quiet_end = last_capture or min(2, len(valid_pv))
-    balance = material_by_ply[quiet_end]
-    if mate_ply is None and cp is not None and balance * cp < 0 and abs(balance - cp / 100) > 3:
-        warnings.append("eval_conflict")
     if line.depth < MIN_DEPTH:
         warnings.append("shallow")
     return replace(line, cp=cp, mate=mate, pv=valid_pv)
@@ -104,8 +104,37 @@ def verify_pack(pack: EvidencePack) -> VerifiedPack:
     best_line = list(before_lines[0].pv) if before_lines else []
     if not best_line:
         warnings.append("missing_best_move")
-    reply_line = list(after_lines[0].pv) if after_lines else []
+    root_eval = before_lines[0] if before_lines else None
+    played_eval = after_lines[0] if after_lines else None
+    eval_basis = "after_lines[0]"
+    matching = next((line for line in before_lines if line.pv and line.pv[0] == pack.move_uci), None)
+    if matching and (played_eval is None or (root_eval and played_eval.depth < root_eval.depth - 2)):
+        played_eval = matching
+        eval_basis = f"before_lines[{before_lines.index(matching)}]"
+    reply_line = list(played_eval.pv[1:] if eval_basis.startswith("before") else played_eval.pv) if played_eval else []
     cleaned = replace(pack, before_lines=before_lines, after_lines=after_lines, threat=threat)
+    compensation = {}
+    notes = []
+    if root_eval:
+        for label, moves, evaluation in (("played", [pack.move_uci, *reply_line], played_eval),
+                                         ("best", best_line, root_eval)):
+            if not moves or not evaluation:
+                continue
+            timeline = replay(before.fen(), moves, max_plies=len(moves))
+            end = chess.Board(timeline.plies[timeline.quiet_end_index - 1].fen_after)
+            for side in (chess.WHITE, chess.BLACK):
+                change = material_balance(end, side) - material_balance(before, side)
+                pre_ep = _line_points(root_eval, side, pack.player_rating)
+                post_ep = _line_points(evaluation, side, pack.player_rating)
+                if change <= -2 and pre_ep is not None and post_ep is not None and post_ep >= pre_ep - .05:
+                    compensation[label] = "white" if side else "black"
+                    notes.append("compensation")
+            if evaluation.cp is None or evaluation.mate:
+                continue
+            balance = material_balance(end, chess.WHITE)
+            favored = "white" if evaluation.cp > 0 else "black"
+            if not end.is_checkmate() and balance * evaluation.cp < 0 and abs(balance - evaluation.cp / 100) > 3 and compensation.get(label) != favored:
+                warnings.append("eval_conflict")
     warnings = list(dict.fromkeys(warnings))
     return VerifiedPack(
         pack=cleaned,
@@ -114,4 +143,5 @@ def verify_pack(pack: EvidencePack) -> VerifiedPack:
         reply_line=reply_line,
         warnings=warnings,
         confidence=round(max(0.0, 1.0 - 0.1 * len(warnings)), 2),
+        played_eval=played_eval, eval_basis=eval_basis, compensation=compensation, notes=list(dict.fromkeys(notes)),
     )

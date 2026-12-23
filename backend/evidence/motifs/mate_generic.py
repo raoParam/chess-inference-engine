@@ -19,8 +19,10 @@ def _kind(ctx: LineContext) -> str | None:
     return "mate_played"
 
 
-def _mate(ctx: LineContext, kind: str) -> MotifEvidence | None:
+def _mate(ctx: LineContext, kind: str, trace=None) -> MotifEvidence | None:
     if _kind(ctx) != kind:
+        if trace is not None:
+            ctx.reject(trace, kind, '_kind(ctx) != kind')
         return None
     board = ctx.boards[-1]
     king = board.king(board.turn)
@@ -50,15 +52,15 @@ def _mate(ctx: LineContext, kind: str) -> MotifEvidence | None:
 
 
 @motif("mate_against")
-def mate_against(ctx: LineContext) -> MotifEvidence | None:
-    return _mate(ctx, "mate_against")
+def mate_against(ctx: LineContext, trace=None) -> MotifEvidence | None:
+    return _mate(ctx, "mate_against", trace)
 
 
 @motif("mate_played")
-def mate_played(ctx: LineContext) -> MotifEvidence | None:
-    return _mate(ctx, "mate_played")
+def mate_played(ctx: LineContext, trace=None) -> MotifEvidence | None:
+    return _mate(ctx, "mate_played", trace)
 
 
 @motif("missed_mate")
-def missed_mate(ctx: LineContext) -> MotifEvidence | None:
-    return _mate(ctx, "missed_mate")
+def missed_mate(ctx: LineContext, trace=None) -> MotifEvidence | None:
+    return _mate(ctx, "missed_mate", trace)

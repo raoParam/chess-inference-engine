@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parsePgn, scanGame, FAST_PRESET, buildAnalysisEvidence, type PositionEval, type ScanProgress } from "@/lib/engine/gameAnalysis";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
-import { analyzeGameWithEvals, type GameAnalysisResponse } from "@/lib/api";
+import { analyzeGameWithEvals, normalizeMoveAnalysis, type GameAnalysisResponse } from "@/lib/api";
 import {
   ANALYSIS_SCHEMA_VERSION,
   fingerprintPgn,
@@ -75,10 +75,11 @@ export function useChessComGameAnalysis(
     const cached = force ? null : cachedBefore;
     if (cached?.status === "completed" && cached.analysis) {
       if (cached.schemaVersion === ANALYSIS_SCHEMA_VERSION) {
-        setAnalysis(cached.analysis);
+        const restored = { ...cached.analysis, moves: cached.analysis.moves.map(normalizeMoveAnalysis) };
+        setAnalysis(restored);
         setEvidence(cached.evidence || null);
         setProgress({ stage: "complete", status: "Saved analysis loaded." });
-        return cached.analysis;
+        return restored;
       }
     }
 

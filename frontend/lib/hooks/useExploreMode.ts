@@ -153,7 +153,13 @@ export function useExploreMode({ boardPosition, selectedMoveIndex, mainline, api
     }
   }, [activeVariation, apiKey, userProvider, update]);
 
+  const debugExplored = useCallback(async () => {
+    if (!activeVariation?.evidence || !activeVariation.result) throw new Error("Move evidence unavailable");
+    return (await explainEvidenceMove(activeVariation.evidence, "intermediate", apiKey, userProvider, undefined, activeVariation.result.classification, true)).debug;
+  }, [activeVariation, apiKey, userProvider]);
+
   return {
+    debugExplored,
     exploreMode,
     exploreResult: activeVariation?.result || null,
     exploreLastMove: activeVariation ? { from: activeVariation.uci.slice(0, 2), to: activeVariation.uci.slice(2, 4) } : undefined,

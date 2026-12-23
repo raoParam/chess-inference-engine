@@ -91,11 +91,13 @@ export interface MoveAnalysis extends ExplanationDetails {
 
 export function withMoveExplanation(base: MoveAnalysis, result: Pick<MoveAnalysis,
   "explanation" | "lesson" | "explanation_source" | "headline" | "because" | "line" | "story_type" | "confidence" | "warnings"
->): MoveAnalysis {
+> & Partial<Pick<MoveAnalysis, "classification" | "ep_loss">>): MoveAnalysis {
   return {
     ...base,
+    classification: result.classification || base.classification,
+    ep_loss: result.ep_loss ?? base.ep_loss,
     explanation: result.explanation,
-    lesson: result.lesson || base.lesson,
+    lesson: result.lesson || "",
     explanation_source: result.explanation_source,
     headline: result.headline,
     because: result.because,
@@ -195,6 +197,21 @@ export function normalizeMoveAnalysis(move: MoveAnalysis | (MoveAnalysis & { san
     move_san: source.move_san || source.san || "",
     move_uci: source.move_uci || source.uci || "",
     best_move: source.best_move || source.best_move_uci || "",
+    ...(!source.story_type || !source.explanation ? {
+      explanation: "",
+      lesson: "",
+      explanation_source: "",
+      concepts_matched: [],
+      reasoning_chain: [],
+      best_move_explanation: "",
+      explanationState: "not_requested" as const,
+      headline: "",
+      because: "",
+      line: "",
+      story_type: null,
+      confidence: null,
+      warnings: [],
+    } : {}),
   };
 }
 
@@ -436,7 +453,8 @@ export async function explainEvidenceMove(
   apiKey?: string,
   userProvider: string = "gemini",
   signal?: AbortSignal,
-  classificationOverride?: string
+  classificationOverride?: string,
+  debug = false
 ): Promise<MoveExplanationItem> {
   const threat = evidence.threat ?? await probeThreat(evidence.fen_before, signal);
   if (signal?.aborted) throw new DOMException("Explanation cancelled", "AbortError");
@@ -453,6 +471,7 @@ export async function explainEvidenceMove(
         api_key: apiKey,
         user_provider: userProvider,
         classification_override: classificationOverride,
+        debug,
       }),
     },
     0,
@@ -527,99 +546,6 @@ export async function analyzeGameWithEvals(
   }
 }
 
-export async function analyzeMove(
-  fenBefore: string,
-  move: string,
-  playerLevel?: string,
-  useLlm?: boolean,
-  apiKey?: string,
-  userProvider?: string,
-  tier?: "quick" | "deep",
-  signal?: AbortSignal,
-  clientEvals?: { before: ReturnType<typeof toClientPosition>; after: ReturnType<typeof toClientPosition> }
-): Promise<MoveAnalysis>;
-export async function analyzeMove(
-  fenBefore: string,
-  move: string,
-  playerLevel?: string,
-  useLlm?: boolean,
-  apiKey?: string,
-  userProvider?: string,
-  signal?: AbortSignal
-): Promise<MoveAnalysis>;
-export async function analyzeMove(
-  fenBefore: string,
-  move: string,
-  playerLevel?: string,
-  useLlm?: boolean,
-  signal?: AbortSignal
-): Promise<MoveAnalysis>;
-export async function analyzeMove(
-  fenBefore: string,
-  move: string,
-  playerLevel: string = "intermediate",
-  useLlm: boolean = false,
-  apiKeyOrSignal?: string | AbortSignal,
-  userProvider: string = "gemini",
-  tierOrSignal: "quick" | "deep" | AbortSignal = "deep",
-  maybeSignal?: AbortSignal,
-  clientEvals?: { before: ReturnType<typeof toClientPosition>; after: ReturnType<typeof toClientPosition> }
-): Promise<MoveAnalysis> {
-  let apiKey: string | undefined = undefined;
-  let signal: AbortSignal | undefined = undefined;
-  let tier: "quick" | "deep" = "deep";
-
-  if (apiKeyOrSignal instanceof AbortSignal) {
-    signal = apiKeyOrSignal;
-  } else {
-    apiKey = apiKeyOrSignal;
-  }
-
-  if (tierOrSignal instanceof AbortSignal) {
-    signal = tierOrSignal;
-  } else if (tierOrSignal === "quick" || tierOrSignal === "deep") {
-    tier = tierOrSignal;
-  }
-
-  if (maybeSignal instanceof AbortSignal) {
-    signal = maybeSignal;
-  }
-
-  const payload: Record<string, unknown> = {
-    fen_before: fenBefore,
-    move: move,
-    player_level: playerLevel,
-    use_llm: useLlm,
-    api_key: apiKey,
-    user_provider: userProvider,
-    tier: tier,
-  };
-
-  if (clientEvals) {
-    payload.eval_before = clientEvals.before;
-    payload.eval_after = clientEvals.after;
-  }
-
-  const res = await requestWithRetry(
-    "/analyze/move",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal,
-      body: JSON.stringify(payload),
-    },
-    0,
-    120000
-  );
-
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || "Failed to analyze move");
-  }
-
-  return res.json();
-}
-
 export async function streamGame(
   pgn: string,
   onEvent: (e: StreamEvent) => void,
@@ -685,30 +611,6 @@ export async function explainMove(
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(errorData.detail || "Failed to explain move");
-  }
-
-  return res.json();
-}
-
-export async function analyzeFast(
-  pgn: string
-): Promise<GameAnalysisResponse> {
-  const res = await requestWithRetry(
-    "/analyze/fast",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pgn: pgn,
-      }),
-    },
-    1,
-    60000
-  );
-
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || "Failed to analyze game with fast engine");
   }
 
   return res.json();

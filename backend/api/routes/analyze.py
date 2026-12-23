@@ -1,16 +1,5 @@
-"""Analysis API routes for the Chess Inference Engine.
+"""Client-evaluation classification and on-demand verified chess explanations."""
 
-Architecture:
-- All engine calculations (Stockfish Lite single-threaded wasm) execute client-side in the browser.
-- This backend receives client evaluations, performs deterministic fact extraction (PositionDelta),
-  matches tactical & development concepts, classifies moves (BRILLIANT, GREAT, BEST, etc.),
-  builds step-by-step causal chains, and generates high-quality LLM explanations.
-- Zero local Stockfish binary, zero in-process Python search engine, zero third-party Lichess calls.
-- Ultra-fast response time (<10ms for game inference + LLM streaming/call).
-"""
-
-from collections import Counter
-from dataclasses import asdict
 import logging
 import time
 from typing import Dict, List, Optional
@@ -21,39 +10,30 @@ from fastapi import APIRouter, HTTPException, Request, status
 
 from backend.config import EXPLAIN_MAX_PER_HOUR, MATE_EVAL_MAX
 from backend.engine.opening_book import (
-    OpeningBookEntry,
     classify_game_opening_sequence,
-    is_book_move_sequence,
     lookup_opening,
 )
-from backend.engine.position_delta import compute_position_delta
-from backend.engine.position_parser import apply_move, parse_fen, parse_pgn, pv_to_san
+from backend.engine.position_delta import extract_piece_movement
+from backend.engine.position_parser import parse_fen, parse_pgn, pv_to_san
 from backend.evidence.adapter import from_legacy_request, from_move_evidence
 from backend.evidence.judge import build_story
+from backend.evidence.debug import build_debug, redact_debug
 from backend.evidence.knowledge import finding_id
 from backend.evidence.types import EvidencePack, Line, MotifEvidence
 from backend.explanation.compose import _cache as _EXPLAIN_CACHE, compose_from_story, explain_story
 from backend.evidence.verify import verify_pack
-from backend.explanation.llm_generator import build_llm_prompt, get_explanation
-from backend.explanation.refutation import refutation_facts
-from backend.explanation.template_generator import generate_explanation
-from backend.inference.causal_chain import build_reasoning_chain
+from backend.explanation.llm_generator import get_explanation
 from backend.inference.classifier import (
     missed_opportunity,
-    move_expected_points,
-    classify_move,
-    get_best_move_explanation,
+    classify_with_loss,
 )
-from backend.inference.concept_matcher import match_concepts
 from backend.models import (
     AnalysisEvidenceSchema,
     AnalyzeGameEvalsRequest,
     AnalyzeGameRequest,
-    AnalyzeMoveRequest,
     ClientLine,
     ClientPositionEval,
     ConceptMatchSchema,
-    EngineCandidateLineSchema,
     ExplainEvidenceRequest,
     ExplainMoveRequest,
     ExplanationResponseSchema,
@@ -61,7 +41,6 @@ from backend.models import (
     GameAnalysisSummarySchema,
     MoveAnalysisEvidenceRequest,
     MoveAnalysisSchema,
-    MoveEvidenceSchema,
     MoveExplanationItemSchema,
     PositionDeltaSchema,
     PositionEvalEvidenceSchema,
@@ -124,20 +103,19 @@ def evidence_eval_to_stockfish_result(
     candidate_evals: Dict[str, float] = {}
     if pos.alt_lines:
         for line in pos.alt_lines:
-            if line.depth < pos.depth - 1:
-                continue
             if line.mate_in is not None and line.mate_in != 0:
                 alt_dist = min(99, abs(line.mate_in))
                 alt_sign = 1.0 if line.mate_in > 0 else -1.0
                 alt_val = alt_sign * (MATE_EVAL_MAX - alt_dist)
             else:
                 alt_val = round((line.score_cp if line.score_cp is not None else 0) / 100.0, 2)
-            alt_evals.append(alt_val)
+            if line.depth >= pos.depth - 1:
+                alt_evals.append(alt_val)
             if line.best_move_uci:
                 candidate_evals[line.best_move_uci] = alt_val
 
     played = pos.played_line
-    if played and played.depth >= pos.depth - 1 and played.best_move_uci:
+    if played and played.best_move_uci:
         if played.mate_in is not None and played.mate_in != 0:
             score = (1 if played.mate_in > 0 else -1) * (MATE_EVAL_MAX - min(99, abs(played.mate_in)))
         elif played.score_cp is not None:
@@ -212,15 +190,14 @@ def client_eval_to_stockfish_result(
     candidate_evals: Dict[str, float] = {}
     if pos.lines and len(pos.lines) > 1:
         for line in pos.lines[1:]:
-            if line.depth < pos.depth - 1:
-                continue
             if line.mate is not None and line.mate != 0:
                 alt_dist = min(99, abs(line.mate))
                 alt_sign = 1.0 if line.mate > 0 else -1.0
                 alt_val = alt_sign * (MATE_EVAL_MAX - alt_dist)
             else:
                 alt_val = round((line.cp if line.cp is not None else 0) / 100.0, 2)
-            alt_evals.append(alt_val)
+            if line.depth >= pos.depth - 1:
+                alt_evals.append(alt_val)
             if line.pv:
                 candidate_evals[line.pv[0]] = alt_val
 
@@ -235,12 +212,19 @@ def client_eval_to_stockfish_result(
     )
 
 
-def execute_move_analysis_pipeline(
+def _move_identity(before: chess.Board, move: chess.Move, after: chess.Board) -> PositionDeltaSchema:
+    """Only movement facts needed for classification and the board UI."""
+    return PositionDeltaSchema(
+        move_uci=move.uci(), move_san=before.san(move),
+        **extract_piece_movement(before, move, after),
+        is_check=after.is_check(), is_checkmate=after.is_checkmate(),
+        castling_rights_changed=before.castling_rights != after.castling_rights,
+    )
+
+
+def classify_client_move(
     fen_before: str,
     move_input: str,
-    use_llm: bool = False,
-    api_key: Optional[str] = None,
-    user_provider: Optional[str] = "gemini",
     sf_before: Optional[StockfishResult] = None,
     sf_after: Optional[StockfishResult] = None,
     analysis_stage: int = 1,
@@ -248,212 +232,46 @@ def execute_move_analysis_pipeline(
     opening_book_hit: bool = False,
     book_moves: Optional[List[str]] = None,
     eval_source: str = "client",
-    llm_for_book: bool = False,
-    classification_override: Optional[str] = None,
     is_recapture: bool = False,
     player_level: Optional[str] = None,
-    rate_limited: bool = False,
     player_rating: Optional[int] = None,
     previous_move: Optional[MoveAnalysisSchema] = None,
 ) -> MoveAnalysisSchema:
-    """Executes the full inferential coaching pipeline for a single move."""
+    """Classify a submitted move without generating any coaching text."""
     try:
         board_before = parse_fen(fen_before)
-    except ValueError as ve:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid FEN position: {ve}",
-        ) from ve
-
-    try:
-        try:
-            move_obj = chess.Move.from_uci(move_input)
-            if move_obj not in board_before.legal_moves:
-                move_obj = board_before.parse_san(move_input)
-        except Exception:
-            move_obj = board_before.parse_san(move_input)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Illegal or invalid move '{move_input}': {exc}",
-        ) from exc
-
-    if move_obj not in board_before.legal_moves:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Move '{move_input}' is illegal for the given position.",
-        )
-
-    fen_after = apply_move(fen_before, move_input)
-    move_uci = move_obj.uci()
-    move_san = board_before.san(move_obj)
-
-    # 1. Facts Layer (PositionDelta)
-    delta = compute_position_delta(fen_before, move_uci)
-
-    # 2. Evaluations fallback if not passed
-    board_after = parse_fen(fen_after)
-    if sf_before is None:
-        sf_before = client_eval_to_stockfish_result(None, board_before)
-    if sf_after is None:
-        sf_after = client_eval_to_stockfish_result(None, board_after)
-
-    actual_depth = min(sf_before.depth, sf_after.depth) if (sf_before.depth and sf_after.depth) else 0
-
-    raw_eval_delta = sf_after.eval - sf_before.eval
-    eval_delta = raw_eval_delta if delta.color == "white" else -raw_eval_delta
-
-    mover_is_white = (delta.color == "white")
-    ep_before, ep_after = move_expected_points(delta, sf_before, sf_after, player_rating)
-    ep_loss = max(0.0, ep_before - ep_after)
-
-    # 3. Inference Layer (Concepts)
-    concepts = match_concepts(delta, sf_after, fen_before=fen_before)
-
-    # 4. Classification Layer
-    if opening_book_hit:
-        classification = "BOOK"
-        reasoning_chain = [
-            f"Move matches standard chess opening theory in the {opening_name}." if opening_name else "Move matches known opening theory.",
-            "Development and central control are preserved according to classical principles.",
-        ]
-        best_move_explanation = "This is a recognized theoretical opening move."
-    else:
-        classification, _ = classify_move(
-            delta,
-            concepts,
-            sf_before,
-            sf_after,
-            fen_before=fen_before,
-            is_recapture=is_recapture,
-            player_rating=player_rating,
-            player_level=player_level or "intermediate",
-        )
-        if previous_move and missed_opportunity(
-            classification, sf_before.eval, sf_after.eval, ep_loss,
-            previous_move.ep_loss, mover_is_white, player_rating
-        ):
-            classification = "MISS"
-        if classification_override:
-            classification = classification_override
-        cause = refutation_facts(fen_before, move_uci, sf_after.pv, sf_before.pv)
-        reasoning_chain = build_reasoning_chain(
-            delta,
-            concepts,
-            classification,
-            sf_before,
-            sf_after,
-            eval_delta,
-            fen_before=fen_before,
-            cause_facts=cause,
-        )
-        best_move_explanation = get_best_move_explanation(
-            sf_before.best_move,
-            concepts_on_best=concepts if sf_before.best_move == move_san else None,
-            fen_before=fen_before,
-        )
-
-    if classification_override:
-        classification = classification_override
-
-    # 5. Explanation Layer
-    explanation: Optional[str] = None
-    lesson: Optional[str] = None
-    source = "template"
-
-    if opening_book_hit and not (use_llm and llm_for_book):
-        op_title = opening_name or "standard opening"
-        explanation = f"Theoretical book move in the {op_title}. Follows established opening preparation and central piece mobilization."
-        lesson = "Playing recognized opening moves ensures efficient piece development and solid king safety."
-        source = "book"
-    else:
-        cause = refutation_facts(fen_before, move_uci, sf_after.pv, sf_before.pv)
-        if use_llm:
-            prompt = build_llm_prompt(
-                delta=delta,
-                concepts=concepts,
-                stockfish_before=sf_before,
-                stockfish_after=sf_after,
-                classification=classification,
-                fen_before=fen_before,
-                opening_name=opening_name if opening_book_hit else None,
-                book_moves=book_moves if opening_book_hit else None,
-                cause_facts=cause,
-            )
-            llm_result = get_explanation(
-                prompt=prompt,
-                api_key=api_key,
-                user_provider=user_provider,
-            )
-            if llm_result:
-                if isinstance(llm_result, dict):
-                    explanation = llm_result.get("explanation")
-                    lesson = llm_result.get("lesson")
-                elif isinstance(llm_result, str):
-                    if "Lesson:" in llm_result:
-                        parts = llm_result.split("Lesson:", 1)
-                        explanation = parts[0].strip()
-                        lesson = parts[1].strip()
-                    else:
-                        explanation = llm_result.strip()
-                        lesson = "Evaluate candidate moves carefully before committing."
-                source = "llm"
-
-        if not explanation:
-            explanation, lesson = generate_explanation(
-                concepts=concepts,
-                delta=delta,
-                stockfish=sf_after,
-                classification=classification,
-                eval_delta=eval_delta,
-                stockfish_before=sf_before,
-                player_level=player_level,
-                fen_before=fen_before,
-                cause_facts=cause,
-            )
-            source = "template"
-
-    delta_dict = asdict(delta)
-    delta_schema = PositionDeltaSchema(**delta_dict)
-
-    concepts_schema = [
-        ConceptMatchSchema(
-            concept_id=c.concept_id,
-            confidence=c.confidence,
-            evidence=c.evidence,
-            disqualifiers_present=c.disqualifiers_present,
-        )
-        for c in concepts
-    ]
-
-    computed_eval_source = eval_source
-
+        move = board_before.parse_san(move_input)
+        if move not in board_before.legal_moves:
+            raise ValueError("Illegal move")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid position or move: {exc}") from exc
+    board_after = board_before.copy(stack=False)
+    board_after.push(move)
+    delta = _move_identity(board_before, move, board_after)
+    sf_before = sf_before or client_eval_to_stockfish_result(None, board_before)
+    sf_after = sf_after or client_eval_to_stockfish_result(None, board_after)
+    white = board_before.turn == chess.WHITE
+    classification, _, ep_loss = classify_with_loss(
+        delta, sf_before, sf_after, fen_before=fen_before, is_recapture=is_recapture,
+        player_rating=player_rating, player_level=player_level or "intermediate", opening_book_hit=opening_book_hit,
+    )
+    if previous_move and missed_opportunity(
+        classification, sf_before.eval, sf_after.eval, ep_loss, previous_move.ep_loss, white, player_rating
+    ):
+        classification = "MISS"
     return MoveAnalysisSchema(
-        move_san=move_san,
-        move_uci=move_uci,
-        classification=classification,
-        eval_before=sf_before.eval,
-        eval_after=sf_after.eval,
-        eval_delta=eval_delta,
-        best_move=sf_before.best_move,
-        best_move_explanation=best_move_explanation,
+        move_san=delta.move_san, move_uci=delta.move_uci, classification=classification,
+        eval_before=sf_before.eval, eval_after=sf_after.eval,
+        eval_delta=(sf_after.eval - sf_before.eval) * (1 if white else -1),
+        best_move=sf_before.best_move, best_move_explanation="",
         continuation=sf_before.pv,
         continuation_san=pv_to_san(fen_before, sf_before.pv, max_moves=8) if sf_before.pv else "",
-        position_delta=delta_schema,
-        concepts_matched=concepts_schema,
-        reasoning_chain=reasoning_chain,
-        explanation=explanation,
-        lesson=lesson,
-        explanation_source=source,
-        rate_limited=rate_limited,
+        position_delta=delta, concepts_matched=[], reasoning_chain=[],
+        explanation="", lesson="", explanation_source="",
         analysis_stage=analysis_stage,
-        analysis_depth=actual_depth,
-        analysis_degraded=False,
-        opening_name=opening_name,
-        opening_book_hit=opening_book_hit,
-        book_moves=book_moves or [],
-        eval_source=computed_eval_source,
-        ep_loss=round(ep_loss, 4),
+        analysis_depth=min(sf_before.depth, sf_after.depth) if sf_before.depth and sf_after.depth else 0,
+        opening_name=opening_name, opening_book_hit=opening_book_hit,
+        book_moves=book_moves or [], eval_source=eval_source, ep_loss=round(ep_loss, 4),
     )
 
 
@@ -462,7 +280,7 @@ def generate_game_summary(
     opening_name: Optional[str] = None,
     opening_eco: Optional[str] = None,
 ) -> GameAnalysisSummarySchema:
-    """Generates an aggregated game review summary with recurring tactical weaknesses."""
+    """Aggregates move grades and opening information."""
     total_blunders = sum(1 for m in moves if m.classification == "BLUNDER")
     total_mistakes = sum(1 for m in moves if m.classification == "MISTAKE")
     total_inaccuracies = sum(1 for m in moves if m.classification == "INACCURACY")
@@ -473,107 +291,14 @@ def generate_game_summary(
         reverse=True,
     )[:3] if moves else []
 
-    concept_counter: Counter[str] = Counter()
-    for m in moves:
-        if m.classification in ("BLUNDER", "MISTAKE", "INACCURACY"):
-            for c in m.concepts_matched:
-                concept_counter[c.concept_id] += 1
-
-    recurring_weaknesses = [
-        cid for cid, count in concept_counter.most_common(3) if count >= 1
-    ]
-
     return GameAnalysisSummarySchema(
         total_blunders=total_blunders,
         total_mistakes=total_mistakes,
         total_inaccuracies=total_inaccuracies,
         key_moments=key_moments,
-        recurring_weaknesses=recurring_weaknesses,
+        recurring_weaknesses=[],
         opening_name=opening_name,
         opening_eco=opening_eco,
-    )
-
-
-@router.post("/move", response_model=MoveAnalysisSchema)
-def analyze_move(request: AnalyzeMoveRequest) -> MoveAnalysisSchema:
-    """Analyzes a single chess move using client-provided evaluation facts."""
-    try:
-        board_before = parse_fen(request.fen_before)
-    except ValueError as ve:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid FEN position: {ve}",
-        ) from ve
-
-    try:
-        fen_after = apply_move(request.fen_before, request.move)
-    except ValueError as ve:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Illegal or invalid move '{request.move}': {ve}",
-        ) from ve
-    board_after = parse_fen(fen_after)
-
-    if request.eval_before:
-        try:
-            client_board_before = parse_fen(request.eval_before.fen)
-            if client_board_before.epd() != board_before.epd():
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="position mismatch",
-                )
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="position mismatch",
-            )
-
-    if request.eval_after:
-        try:
-            client_board_after = parse_fen(request.eval_after.fen)
-            if client_board_after.epd() != board_after.epd():
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="position mismatch",
-                )
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="position mismatch",
-            )
-
-    book_entry = lookup_opening(request.fen_before)
-    is_book = False
-    op_name = None
-    book_moves = []
-    if book_entry:
-        op_name = book_entry.name
-        book_moves = book_entry.moves
-        clean = request.move.strip()
-        if clean in book_entry.moves:
-            is_book = True
-
-    sf_before = client_eval_to_stockfish_result(request.eval_before, board_before)
-    sf_after = client_eval_to_stockfish_result(request.eval_after, board_after)
-    stage = 2 if (request.eval_before and request.eval_before.stage == 2 and request.eval_after and request.eval_after.stage == 2) else 1
-
-    return execute_move_analysis_pipeline(
-        fen_before=request.fen_before,
-        move_input=request.move,
-        use_llm=request.use_llm,
-        api_key=request.api_key,
-        user_provider=request.user_provider,
-        sf_before=sf_before,
-        sf_after=sf_after,
-        analysis_stage=stage,
-        eval_source="client" if (request.eval_before or request.eval_after) else ("book" if is_book else "client"),
-        opening_name=op_name,
-        opening_book_hit=is_book,
-        book_moves=book_moves,
     )
 
 
@@ -581,9 +306,8 @@ def _analyze_game_internal(
     pgn: str,
     positions: Optional[List[ClientPositionEval]] = None,
     player_level: Optional[str] = None,
-    allow_book_only: bool = False,
 ) -> GameAnalysisResponse:
-    if not allow_book_only and (positions is None or len(positions) == 0):
+    if not positions:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Client engine evaluations required. Raw PGN analysis without evaluations is not supported.",
@@ -669,10 +393,9 @@ def _analyze_game_internal(
             except Exception:
                 is_recap = False
 
-        move_analysis = execute_move_analysis_pipeline(
+        move_analysis = classify_client_move(
             fen_before=move_info["fen_before"],
             move_input=move_info["san"],
-            use_llm=False,
             sf_before=results[i],
             sf_after=results[i + 1],
             analysis_stage=stage,
@@ -717,12 +440,6 @@ def analyze_game(request: AnalyzeGameRequest) -> GameAnalysisResponse:
     return _analyze_game_internal(request.pgn, request.positions)
 
 
-@router.post("/fast", response_model=GameAnalysisResponse)
-def analyze_game_fast(request: AnalyzeGameRequest) -> GameAnalysisResponse:
-    """Instant preview pass parsing PGN and tagging opening book moves (<5ms)."""
-    return _analyze_game_internal(request.pgn, request.positions, allow_book_only=True)
-
-
 def _explanation_rate_limited(raw_req: Request) -> bool:
     client_ip = (
         raw_req.headers.get("x-forwarded-for", "").split(",")[0].strip()
@@ -739,7 +456,7 @@ def _explanation_rate_limited(raw_req: Request) -> bool:
 
 def _explain_verified(pack: EvidencePack, *, stage: int, rate_limited: bool,
                       api_key: str | None, user_provider: str | None,
-                      classification_override: str | None, index: int | None = None) -> MoveAnalysisSchema:
+                      classification_override: str | None, index: int | None = None, debug: bool = False) -> MoveAnalysisSchema:
     """Single verified explanation path, with compatibility fields for both clients."""
     verified = verify_pack(pack)
     pack = verified.pack
@@ -750,7 +467,7 @@ def _explain_verified(pack: EvidencePack, *, stage: int, rate_limited: bool,
     after.push(move)
     sf_before = _verified_position_result(before, pack.before_lines, pack.depth_reached)
     sf_after = _verified_position_result(after, pack.after_lines, pack.depth_reached)
-    delta = compute_position_delta(pack.fen_before, pack.move_uci)
+    delta = _move_identity(before, move, after)
     opening_name = None
     book_moves = []
     is_book = False
@@ -764,14 +481,19 @@ def _explain_verified(pack: EvidencePack, *, stage: int, rate_limited: bool,
         if entry:
             opening_name, book_moves = entry.name, entry.moves
             is_book = san in book_moves or pack.move_uci in book_moves
-    classification = classification_override or ("BOOK" if is_book else classify_move(
-        delta, [], sf_before, sf_after, fen_before=pack.fen_before,
-        player_level=pack.player_level, player_rating=pack.player_rating,
-    )[0])
-    story = build_story(verified, classification)
+    trace = build_debug(verified) if debug else None
+    story = build_story(verified, opening_book_hit=is_book, opening_name=opening_name, trace=trace)
+    if classification_override and classification_override.upper() != story.classification:
+        verified.warnings.append("classification_mismatch")
+        story.notes.append("classification_mismatch")
+    if trace is not None:
+        trace["classification"] = {"frontend": classification_override, "backend": story.classification, "ep_loss": story.ep_loss}
+    if trace is not None:
+        from dataclasses import asdict
+        trace["story"] = asdict(story)
     explanation, source = explain_story(story, pack.player_level, use_llm=not rate_limited,
                                         user_api_key=api_key, user_provider=user_provider,
-                                        provider=get_explanation)
+                                        provider=get_explanation, trace=trace)
     findings = [item for item in [story.main, *story.support] if item is not None]
     concepts = [ConceptMatchSchema(concept_id=finding_id(item), confidence="high" if isinstance(item, MotifEvidence) else "medium",
                                   evidence=[item.fact]) for item in findings]
@@ -783,11 +505,11 @@ def _explain_verified(pack: EvidencePack, *, stage: int, rate_limited: bool,
         best_move=sf_before.best_move, best_move_explanation=best_reason,
         continuation=verified.best_line,
         continuation_san=pv_to_san(pack.fen_before, verified.best_line, max_moves=12),
-        position_delta=PositionDeltaSchema(**asdict(delta)), concepts_matched=concepts,
+        position_delta=delta, concepts_matched=concepts,
         reasoning_chain=[item.fact for item in findings],
         explanation=explanation["because"], lesson=explanation["lesson"], explanation_source=source,
         headline=explanation["headline"], because=explanation["because"], line=explanation["line"],
-        story_type=story.type, confidence=story.confidence, warnings=verified.warnings,
+        story_type=story.type, confidence=story.confidence, warnings=verified.warnings, debug=redact_debug(trace, api_key) if trace is not None else None,
         rate_limited=rate_limited, analysis_stage=stage, analysis_depth=pack.depth_reached,
         analysis_degraded=bool(verified.warnings), opening_name=opening_name, opening_book_hit=is_book,
         book_moves=book_moves, eval_source="client", ep_loss=story.ep_loss,
@@ -801,7 +523,7 @@ def explain_move(request: ExplainMoveRequest, raw_req: Request) -> MoveAnalysisS
         pack = from_legacy_request(request)
         return _explain_verified(pack, stage=request.analysis_stage, rate_limited=_explanation_rate_limited(raw_req),
                                  api_key=request.api_key, user_provider=request.user_provider,
-                                 classification_override=request.classification_override)
+                                 classification_override=request.classification_override, debug=request.debug)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -919,10 +641,9 @@ def analyze_game_evidence(evidence: AnalysisEvidenceSchema) -> ExplanationRespon
             except Exception:
                 is_recap = False
 
-        move_analysis = execute_move_analysis_pipeline(
+        move_analysis = classify_client_move(
             fen_before=m.fen_before,
             move_input=m.san,
-            use_llm=False,
             sf_before=sf_before,
             sf_after=sf_after,
             analysis_stage=m.stage,
@@ -1000,6 +721,11 @@ def analyze_move_evidence(request: MoveAnalysisEvidenceRequest) -> MoveExplanati
 
     board_a = board_b.copy()
     board_a.push(move_obj)
+    try:
+        if board_a.epd() != parse_fen(m.fen_after).epd():
+            raise ValueError("position mismatch")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="FEN after mismatch") from exc
     sf_before = evidence_eval_to_stockfish_result(m.eval_before, board_b)
     sf_after = evidence_eval_to_stockfish_result(m.eval_after, board_a)
 
@@ -1030,12 +756,9 @@ def analyze_move_evidence(request: MoveAnalysisEvidenceRequest) -> MoveExplanati
             if m.san in book_entry.moves or m.uci in book_entry.moves:
                 is_book = True
 
-    res = execute_move_analysis_pipeline(
+    res = classify_client_move(
         fen_before=m.fen_before,
         move_input=m.san,
-        use_llm=request.use_llm,
-        api_key=request.api_key,
-        user_provider=request.user_provider,
         sf_before=sf_before,
         sf_after=sf_after,
         analysis_stage=m.stage,
@@ -1082,7 +805,7 @@ def explain_move_evidence(request: ExplainEvidenceRequest, raw_req: Request) -> 
         pack = from_move_evidence(m, request.player_level)
         res = _explain_verified(pack, stage=m.stage, rate_limited=_explanation_rate_limited(raw_req),
                                 api_key=request.api_key, user_provider=request.user_provider,
-                                classification_override=request.classification_override, index=m.index)
+                                classification_override=request.classification_override, index=m.index, debug=request.debug)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return MoveExplanationItemSchema(
@@ -1095,5 +818,5 @@ def explain_move_evidence(request: ExplainEvidenceRequest, raw_req: Request) -> 
         concepts_matched=res.concepts_matched, reasoning_chain=res.reasoning_chain,
         explanation=res.explanation, lesson=res.lesson, explanation_source=res.explanation_source,
         rate_limited=res.rate_limited, headline=res.headline, because=res.because, line=res.line,
-        story_type=res.story_type, confidence=res.confidence, warnings=res.warnings,
+        story_type=res.story_type, confidence=res.confidence, warnings=res.warnings, debug=res.debug,
     )

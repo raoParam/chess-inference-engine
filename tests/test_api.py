@@ -1,9 +1,7 @@
 """Integration test suite for FastAPI /analyze endpoints.
 
 Verifies:
-1. POST /analyze/move (with client-provided evaluations, invalid FENs, illegal moves, mismatch errors)
 2. POST /analyze/game/evals & POST /analyze/game (Opera Game with client evaluations, PGN parsing, validation)
-3. POST /analyze/fast (instant preview)
 4. POST /analyze/explain (on-demand LLM explanations, in-memory caching, rate limiting)
 """
 
@@ -28,57 +26,12 @@ class TestAPIEndpoints(unittest.TestCase):
         _EXPLAIN_CACHE.clear()
         _EXPLAIN_RATE_LIMIT.clear()
 
-    def test_post_analyze_move_qh5_blunder(self) -> None:
-        """Tests POST /analyze/move correctly classifies Qh5 as a BLUNDER using client evals."""
-        # 1. e4 e5 (Black has Nf6 on f6), White plays Qh5
-        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
-        board = chess.Board(fen_before)
-        board.push_san("Qh5")
-        fen_after = board.fen()
+    def test_removed_classification_routes(self):
+        for path in ("/analyze/move", "/analyze/fast"):
+            self.assertEqual(self.client.post(path, json={}).status_code, 404)
 
-        payload = {
-            "fen_before": fen_before,
-            "move": "Qh5",
-            "player_level": "intermediate",
-            "use_llm": False,
-            "eval_before": {"fen": fen_before, "depth": 15, "cp": 80, "best_move": "d2d4", "pv": ["d2d4"]},
-            "eval_after": {"fen": fen_after, "depth": 15, "cp": -350, "best_move": "f6h5", "pv": ["f6h5"]},
-        }
 
-        response = self.client.post("/analyze/move", json=payload)
-        self.assertEqual(response.status_code, 200)
 
-        data = response.json()
-        self.assertEqual(data["classification"], "BLUNDER")
-        concept_ids = [c["concept_id"] for c in data["concepts_matched"]]
-        self.assertIn("hanging_piece", concept_ids)
-        self.assertTrue(len(data["explanation"]) > 0)
-        self.assertTrue(len(data["lesson"]) > 0)
-        self.assertGreaterEqual(len(data["reasoning_chain"]), 3)
-        self.assertEqual(data["explanation_source"], "template")
-        self.assertEqual(data["eval_source"], "client")
-
-    def test_post_analyze_move_invalid_fen(self) -> None:
-        """Tests that invalid FEN returns 400 Bad Request."""
-        payload = {
-            "fen_before": "invalid_fen_string_12345",
-            "move": "e4",
-            "player_level": "intermediate",
-        }
-        response = self.client.post("/analyze/move", json=payload)
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Invalid FEN", response.json()["detail"])
-
-    def test_post_analyze_move_illegal_move(self) -> None:
-        """Tests that illegal move returns 400 Bad Request."""
-        payload = {
-            "fen_before": chess.STARTING_FEN,
-            "move": "e8e1",  # King cannot jump to e1 from starting position
-            "player_level": "intermediate",
-        }
-        response = self.client.post("/analyze/move", json=payload)
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Illegal or invalid move", response.json()["detail"])
 
     def test_post_analyze_game_pgn(self) -> None:
         """Tests POST /analyze/game rejects raw PGN without evals (422) and accepts with evals (200)."""
@@ -114,20 +67,6 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertIn("summary", data)
         self.assertIn("total_blunders", data["summary"])
 
-    def test_post_analyze_fast_preview(self) -> None:
-        """Tests POST /analyze/fast returns instant preview with opening book recognition."""
-        pgn_text = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *"
-        payload = {
-            "pgn": pgn_text,
-            "player_level": "intermediate",
-        }
-        response = self.client.post("/analyze/fast", json=payload)
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(len(data["moves"]), 6)
-        first_move = data["moves"][0]
-        self.assertTrue(first_move["opening_book_hit"])
-        self.assertEqual(first_move["explanation_source"], "book")
 
     def test_post_analyze_game_evals_opera_game_success(self) -> None:
         """Opera Game with client-provided evaluations returns 200, 33 moves, eval_source 'client'."""
@@ -236,53 +175,21 @@ class TestAPIEndpoints(unittest.TestCase):
         response = self.client.post("/analyze/game/evals", json=payload)
         self.assertEqual(response.status_code, 422)
 
-    def test_post_analyze_move_with_client_evals_success(self) -> None:
-        """Valid client evals on /analyze/move return 200, eval_source 'client'."""
-        fen_before = chess.STARTING_FEN
-        board = chess.Board(fen_before)
-        board.push_san("e4")
-        fen_after = board.fen()
 
-        payload = {
-            "fen_before": fen_before,
-            "move": "e4",
-            "player_level": "intermediate",
-            "eval_before": {"fen": fen_before, "depth": 15, "cp": 30, "stage": 1},
-            "eval_after": {"fen": fen_after, "depth": 15, "cp": 30, "stage": 1},
-        }
-        response = self.client.post("/analyze/move", json=payload)
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["eval_source"], "client")
-        self.assertEqual(data["move_san"], "e4")
 
-    def test_post_analyze_move_client_evals_fen_mismatch(self) -> None:
-        """FEN mismatch on /analyze/move returns 422 'position mismatch'."""
-        fen_before = chess.STARTING_FEN
-        payload = {
-            "fen_before": fen_before,
-            "move": "e4",
-            "player_level": "intermediate",
-            "eval_before": {"fen": fen_before, "depth": 15, "cp": 30, "stage": 1},
-            "eval_after": {"fen": fen_before, "depth": 15, "cp": 30, "stage": 1},  # mismatch with fen after e4
-        }
-        response = self.client.post("/analyze/move", json=payload)
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("position mismatch", response.json()["detail"])
-
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance. d4 would attack the e5 pawn and occupy the centre.", "line": "d4", "lesson": "Test lesson."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Nf3 brings out the knight and targets the undefended e5 pawn.", "line": "Nf3", "lesson": "Test lesson."})
     def test_post_analyze_explain_success(
         self, mock_get_explanation: MagicMock
     ) -> None:
         """Verifies 200 with explanation_source == 'llm' using client facts."""
-        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
         payload = {
             "fen_before": fen_before,
-            "move": "Qh5",
+            "move": "Nf3",
             "eval_before": 0.8,
-            "eval_after": -3.5,
-            "best_move": "d2d4",
-            "pv": ["d2d4"],
+            "eval_after": 0.8,
+            "best_move": "g1f3",
+            "pv": ["g1f3"],
             "analysis_stage": 1,
             "analysis_depth": 15,
             "player_level": "intermediate",
@@ -291,23 +198,23 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["explanation_source"], "llm")
-        self.assertEqual(data["explanation"], "Qh5 misses a chance. d4 would attack the e5 pawn and occupy the centre.")
+        self.assertEqual(data["explanation"], "Nf3 brings out the knight and targets the undefended e5 pawn.")
         self.assertEqual(data["lesson"], "Test lesson.")
         mock_get_explanation.assert_called_once()
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Qh5 misses a chance. d4 would attack the e5 pawn and occupy the centre.", "line": "d4", "lesson": "Test lesson."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "A closer look", "because": "Nf3 brings out the knight and targets the undefended e5 pawn.", "line": "Nf3", "lesson": "Test lesson."})
     def test_post_analyze_explain_cached_second_request(
         self, mock_get_explanation: MagicMock
     ) -> None:
         """Verifies a second identical request does not call get_explanation again."""
-        fen_before = "r1bqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 3"
+        fen_before = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
         payload = {
             "fen_before": fen_before,
-            "move": "Qh5",
+            "move": "Nf3",
             "eval_before": 0.8,
-            "eval_after": -3.5,
-            "best_move": "d2d4",
-            "pv": ["d2d4"],
+            "eval_after": 0.8,
+            "best_move": "g1f3",
+            "pv": ["g1f3"],
             "analysis_stage": 1,
             "analysis_depth": 15,
             "player_level": "intermediate",
@@ -350,7 +257,7 @@ class TestAPIEndpoints(unittest.TestCase):
                     self.assertEqual(data["explanation_source"], "template")
                     self.assertTrue(len(data["explanation"]) > 0)
 
-    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "Opening move", "because": "e4 occupies a central square.", "line": "e4", "lesson": "Book lesson."})
+    @patch("backend.api.routes.analyze.get_explanation", return_value={"headline": "Opening move", "because": "e4 occupies the centre and gives the queen on d1 more room.", "line": "e4", "lesson": "Book lesson."})
     def test_post_analyze_explain_book_move_with_llm(self, mock_get_explanation: MagicMock) -> None:
         """Book move on /analyze/explain calls LLM and returns explanation_source 'llm'."""
         fen_before = chess.STARTING_FEN
@@ -369,7 +276,7 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["explanation_source"], "llm")
-        self.assertEqual(data["explanation"], "e4 occupies a central square.")
+        self.assertEqual(data["explanation"], "e4 occupies the centre and gives the queen on d1 more room.")
         self.assertEqual(data["lesson"], "Book lesson.")
         mock_get_explanation.assert_called_once()
 
@@ -377,7 +284,7 @@ class TestAPIEndpoints(unittest.TestCase):
     def test_post_analyze_explain_with_classification_override(
         self, mock_get_explanation: MagicMock
     ) -> None:
-        """When classification_override is passed, result adopts that classification."""
+        """A frontend classification mismatch is reported and the backend grade wins."""
         fen_before = chess.STARTING_FEN
         payload = {
             "fen_before": fen_before,
@@ -388,11 +295,15 @@ class TestAPIEndpoints(unittest.TestCase):
             "pv": ["e4"],
             "player_level": "intermediate",
             "classification_override": "MISTAKE",
+            "debug": True,
         }
         response = self.client.post("/analyze/explain", json=payload)
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["classification"], "MISTAKE")
+        self.assertEqual(data["classification"], "BOOK")
+        self.assertIn("classification_mismatch", data["warnings"])
+        self.assertEqual(data["debug"]["classification"]["frontend"], "MISTAKE")
+        self.assertEqual(data["debug"]["classification"]["backend"], "BOOK")
 
 
 if __name__ == "__main__":

@@ -20,11 +20,13 @@ def _ray_counters(board: chess.Board, slider: chess.Square, target: chess.Square
 
 
 @motif("skewer")
-def skewer(ctx: LineContext) -> MotifEvidence | None:
+def skewer(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 2):
         before, after, reply = ctx.boards[index:index + 3]
         actor = before.turn
         if ctx.swing_for(actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'skewer', 'ctx.swing_for(actor) <= 0', ply_index=index)
             continue
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         defender_move = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
@@ -32,8 +34,12 @@ def skewer(ctx: LineContext) -> MotifEvidence | None:
         for ray in ctx.rays(index + 1, actor)[1]:
             slider, front, behind = map(chess.parse_square, (ray.slider, ray.front, ray.behind))
             if slider != move.to_square or defender_move.from_square != front:
+                if trace is not None:
+                    ctx.reject(trace, 'skewer', 'slider != move.to_square or defender_move.from_square != front', ply_index=index)
                 continue
             if capture != chess.Move(slider, behind) or (capture_gain(reply, capture) or 0) <= 0:
+                if trace is not None:
+                    ctx.reject(trace, 'skewer', 'capture != chess.Move(slider, behind) or (capture_gain(reply, capture) or 0) <= 0', ply_index=index)
                 continue
             front_name = chess.piece_name(after.piece_type_at(front))
             behind_name = chess.piece_name(after.piece_type_at(behind))
@@ -69,18 +75,24 @@ def _revealed(before: chess.Board, after: chess.Board, move: chess.Move, actor: 
 
 
 @motif("discovered_attack")
-def discovered_attack(ctx: LineContext) -> MotifEvidence | None:
+def discovered_attack(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 2):
         before, after, reply = ctx.boards[index:index + 3]
         actor = before.turn
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         capture = chess.Move.from_uci(ctx.timeline.plies[index + 2].uci)
         if ctx.swing_for(actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'discovered_attack', 'ctx.swing_for(actor) <= 0', ply_index=index)
             continue
         for slider, target in _revealed(before, after, move, actor):
             if after.piece_type_at(target) == chess.KING:
+                if trace is not None:
+                    ctx.reject(trace, 'discovered_attack', 'after.piece_type_at(target) == chess.KING', ply_index=index)
                 continue
             if capture != chess.Move(slider, target) or (capture_gain(reply, capture) or 0) <= 0:
+                if trace is not None:
+                    ctx.reject(trace, 'discovered_attack', 'capture != chess.Move(slider, target) or (capture_gain(reply, capture) or 0) <= 0', ply_index=index)
                 continue
             slider_name = chess.piece_name(after.piece_type_at(slider))
             target_name = chess.piece_name(after.piece_type_at(target))
@@ -98,15 +110,19 @@ def discovered_attack(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("discovered_check")
-def discovered_check(ctx: LineContext) -> MotifEvidence | None:
+def discovered_check(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index, ply in enumerate(ctx.timeline.plies):
         if not ply.is_check:
+            if trace is not None:
+                ctx.reject(trace, 'discovered_check', 'not ply.is_check', ply_index=index)
             continue
         before, after = ctx.boards[index:index + 2]
         move = chess.Move.from_uci(ply.uci)
         king = after.king(after.turn)
         for slider, target in _revealed(before, after, move, before.turn):
             if target != king or slider not in after.checkers():
+                if trace is not None:
+                    ctx.reject(trace, 'discovered_check', 'target != king or slider not in after.checkers()', ply_index=index)
                 continue
             piece = chess.piece_name(after.piece_type_at(slider))
             return ctx.evidence(
@@ -122,14 +138,18 @@ def discovered_check(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("double_check")
-def double_check(ctx: LineContext) -> MotifEvidence | None:
+def double_check(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index, ply in enumerate(ctx.timeline.plies):
         after = ctx.boards[index + 1]
         checkers = list(after.checkers())
         if len(checkers) != 2:
+            if trace is not None:
+                ctx.reject(trace, 'double_check', 'len(checkers) != 2', ply_index=index)
             continue
         king = after.king(after.turn)
         if any(move.from_square != king for move in after.legal_moves):
+            if trace is not None:
+                ctx.reject(trace, 'double_check', 'any((move.from_square != king for move in after.legal_moves))', ply_index=index)
             continue
         return ctx.evidence(
             "double_check", not after.turn, index, [king, *checkers],
@@ -145,21 +165,29 @@ def double_check(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("x_ray")
-def x_ray(ctx: LineContext) -> MotifEvidence | None:
+def x_ray(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 1):
         before, after = ctx.boards[index:index + 2]
         actor = after.turn
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         capture = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
         if ctx.swing_for(actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'x_ray', 'ctx.swing_for(actor) <= 0', ply_index=index)
             continue
         for ray in ctx.rays(index, actor)[2]:
             slider, front, behind = map(chess.parse_square, (ray.slider, ray.front, ray.behind))
             if move.from_square != front or before.piece_at(front).color == actor:
+                if trace is not None:
+                    ctx.reject(trace, 'x_ray', 'move.from_square != front or before.piece_at(front).color == actor', ply_index=index)
                 continue
             if before.piece_at(behind).color == actor or behind in before.attacks(slider):
+                if trace is not None:
+                    ctx.reject(trace, 'x_ray', 'before.piece_at(behind).color == actor or behind in before.attacks(slider)', ply_index=index)
                 continue
             if capture != chess.Move(slider, behind) or (capture_gain(after, capture) or 0) <= 0:
+                if trace is not None:
+                    ctx.reject(trace, 'x_ray', 'capture != chess.Move(slider, behind) or (capture_gain(after, capture) or 0) <= 0', ply_index=index)
                 continue
             slider_name = chess.piece_name(before.piece_type_at(slider))
             target_name = chess.piece_name(before.piece_type_at(behind))

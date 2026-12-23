@@ -15,6 +15,7 @@ def test_golden_story(case):
         assert story.main.motif_id in case["expect"]["motif_ids"] + ["generic_mate"]
     if "effect_ids" in case["expect"]:
         assert set(case["expect"]["effect_ids"]) <= {finding_id(item) for item in [story.main, *story.support]}
+    assert set(case["expect"].get("support_motif_ids", [])) <= {finding_id(item) for item in story.support}
     assert len(story.support) <= 2
     assert story.best_move_story is not None
     if case["id"] == "queen_hangs":

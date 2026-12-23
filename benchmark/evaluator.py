@@ -15,7 +15,13 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import chess
 
-from backend.api.routes.analyze import execute_move_analysis_pipeline
+from backend.api.routes.analyze import classify_client_move
+from backend.evidence.judge import build_story
+from backend.evidence.knowledge import finding_id
+from backend.evidence.types import EvidencePack, Line
+from backend.evidence.verify import verify_pack
+from backend.explanation.compose import compose_from_story
+from backend.explanation.guard import guard_verdict
 from backend.inference.classifier import apply_miss_labels
 from backend.models import MoveAnalysisSchema, StockfishResult
 from benchmark.dataset import get_curated_benchmark_positions
@@ -39,6 +45,22 @@ def _dict_to_stockfish_result(d: Dict[str, Any]) -> StockfishResult:
     )
 
 
+def _evidence_line(result: StockfishResult, board: chess.Board) -> Line:
+    """Translate the archived benchmark's SAN or UCI lines to the evidence contract."""
+    position = board.copy(stack=False)
+    pv = []
+    for token in (result.pv or ([result.best_move] if result.best_move else []))[:12]:
+        try:
+            move = position.parse_san(token)
+        except ValueError:
+            break
+        if move not in position.legal_moves:
+            break
+        pv.append(move.uci())
+        position.push(move)
+    return Line(round(result.eval * 100), result.mate_in, result.depth, pv)
+
+
 def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
     """Evaluates a single benchmark position through the actual inferential pipeline."""
     sf_before = _dict_to_stockfish_result(pos.stockfish_before)
@@ -51,7 +73,7 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
         if pos.setup_moves:
             executed_moves: List[MoveAnalysisSchema] = []
             for sm in pos.setup_moves:
-                m_res = execute_move_analysis_pipeline(
+                m_res = classify_client_move(
                     fen_before=sm["fen"],
                     move_input=sm["move"],
                     sf_before=_dict_to_stockfish_result(sm["sf_before"]),
@@ -59,7 +81,7 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
                 )
                 executed_moves.append(m_res)
 
-            curr_res = execute_move_analysis_pipeline(
+            curr_res = classify_client_move(
                 fen_before=pos.fen_before,
                 move_input=pos.move,
                 sf_before=sf_before,
@@ -69,7 +91,7 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
             labeled_moves = apply_miss_labels(executed_moves)
             res = labeled_moves[-1]
         else:
-            res = execute_move_analysis_pipeline(
+            res = classify_client_move(
                 fen_before=pos.fen_before,
                 move_input=pos.move,
                 sf_before=sf_before,
@@ -77,6 +99,14 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
                 opening_book_hit=pos.opening_book_hit,
                 opening_name=pos.opening_name,
             )
+        board = chess.Board(pos.fen_before)
+        after = board.copy(stack=False)
+        after.push_uci(res.move_uci)
+        pack = EvidencePack(board.fen(), res.move_uci, "fixture", sf_before.depth,
+                            [_evidence_line(sf_before, board)], [_evidence_line(sf_after, after)])
+        story = build_story(verify_pack(pack), res.classification)
+        draft = compose_from_story(story)
+        findings = [item for item in [story.main, *story.support] if item]
     except Exception as exc:
         error_message = str(exc)
         return BenchmarkResult(
@@ -116,8 +146,8 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
     is_false_great = (res.classification == "GREAT") and ("GREAT" not in expected)
 
     # 2. Concept check
-    actual_concepts = [c.concept_id for c in res.concepts_matched]
-    high_med_concepts = [c.concept_id for c in res.concepts_matched if c.confidence in ("high", "medium")]
+    actual_concepts = [finding_id(item) for item in findings]
+    high_med_concepts = actual_concepts
     missing_expected = [c for c in pos.expected_concepts if c not in actual_concepts]
     matched_forbidden = [c for c in pos.forbidden_concepts if c in high_med_concepts]
     concepts_passed = (len(missing_expected) == 0) and (len(matched_forbidden) == 0)
@@ -127,7 +157,8 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
     refutation_passed = True
     refutation_reasons: List[str] = []
 
-    combined_text = " ".join(res.reasoning_chain) + " " + res.explanation
+    reasoning = [item.fact for item in findings]
+    combined_text = " ".join([*reasoning, draft["because"], draft["line"]])
     combined_lower = combined_text.lower()
 
     if ref_exp.get("should_have_refutation"):
@@ -158,11 +189,11 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
     refutation_details = "; ".join(refutation_reasons) if refutation_reasons else "Refutation expectations verified"
 
     # 4. Explanation Grounding check
-    grounding_passed = True
-    grounding_reasons: List[str] = []
+    grounding_passed, verdict = guard_verdict(draft, story, check_copy=False)
+    grounding_reasons: List[str] = [] if grounding_passed else [verdict]
 
     # Check template variable unmapped artifacts ('?')
-    if "?" in res.explanation:
+    if "?" in draft["because"]:
         grounding_passed = False
         grounding_reasons.append("Detected unpopulated placeholder '?' in explanation text")
 
@@ -199,8 +230,8 @@ def evaluate_position(pos: BenchmarkPosition) -> BenchmarkResult:
         grounding_details=grounding_details,
         is_false_brilliant=is_false_brilliant,
         is_false_great=is_false_great,
-        explanation=res.explanation,
-        reasoning_chain=res.reasoning_chain,
+        explanation=draft["because"],
+        reasoning_chain=reasoning,
         error_message=None,
     )
 
@@ -370,14 +401,14 @@ def evaluate_suite(
     if any("smothered_mate" in r.concepts_actual and "smothered_mate" in r.concepts_forbidden for r in results):
         prioritized_corrections.append({
             "priority": "HIGH",
-            "module": "backend/knowledge/tactics.json",
+            "module": "backend/evidence/motifs/mates.py",
             "issue": "False smothered_mate triggered on non-mating knight checks.",
             "recommendation": "Require checkmate or pattern verification before asserting smothered_mate.",
         })
     if any("back_rank_mate" in r.concepts_actual and "back_rank_mate" in r.concepts_forbidden for r in results):
         prioritized_corrections.append({
             "priority": "HIGH",
-            "module": "backend/knowledge/tactics.json",
+            "module": "backend/evidence/motifs/mates.py",
             "issue": "False back_rank_mate triggered on non-mating checks.",
             "recommendation": "Require verified back-rank corridor checkmate.",
         })

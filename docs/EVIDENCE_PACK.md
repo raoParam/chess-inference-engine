@@ -28,5 +28,8 @@ position facts, explanation, lesson, source and rate-limit fields. It adds
 string contains the because text. The source is `llm` for guarded phrasing
 or `template` for deterministic composition. Invalid roots or played moves
 receive HTTP 422. Illegal continuation suffixes are truncated and reduce
-confidence. A malformed or unsupported provider response immediately uses
-the deterministic fallback.
+confidence. The deterministic draft is always available. A supported provider may improve its wording. Format, voice or omission failures allow one repair; unsupported factual claims trigger immediate fallback. UNEXPLAINED stories never call a provider. The game and move classification endpoints return empty coaching strings and lists until a player requests Explain.
+
+### Classification evaluation basis
+
+Use the played move's own `after_lines[0]` score when its depth is at least the primary `before_lines[0]` depth minus two. For a shallower after search, use the matching root candidate in `before_lines` (its PV must start with the played UCI). If that candidate is unavailable, retain the after score. The selected score drives both classification and expected-points loss, using the player's rating when supplied. A book move receives BOOK only below 0.05 EP loss. Debug reports the chosen basis and both submitted and recomputed classifications.

@@ -23,7 +23,7 @@ def _escape_values(board: chess.Board, square: chess.Square) -> list[tuple[chess
 
 
 @motif("trapped_piece")
-def trapped_piece(ctx: LineContext) -> MotifEvidence | None:
+def trapped_piece(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 2):
         before, after, reply = ctx.boards[index:index + 3]
         actor = before.turn
@@ -31,18 +31,28 @@ def trapped_piece(ctx: LineContext) -> MotifEvidence | None:
         response = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
         capture = chess.Move.from_uci(ctx.timeline.plies[index + 2].uci)
         if ctx.swing_for(actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'trapped_piece', 'ctx.swing_for(actor) <= 0', ply_index=index)
             continue
         for target in after.attacks(move.to_square):
             piece = after.piece_at(target)
             if not piece or piece.color == actor or piece.piece_type in (chess.PAWN, chess.KING):
+                if trace is not None:
+                    ctx.reject(trace, 'trapped_piece', 'not piece or piece.color == actor or piece.piece_type in (chess.PAWN, chess.KING)', ply_index=index)
                 continue
             if target in before.attacks(move.from_square) or see(after, target, actor) <= 0:
+                if trace is not None:
+                    ctx.reject(trace, 'trapped_piece', 'target in before.attacks(move.from_square) or see(after, target, actor) <= 0', ply_index=index)
                 continue
             escapes = _escape_values(after, target)
             if not escapes or any(loss <= 0 for _, loss in escapes):
+                if trace is not None:
+                    ctx.reject(trace, 'trapped_piece', 'not escapes or any((loss <= 0 for _, loss in escapes))', ply_index=index)
                 continue
             target_after = response.to_square if response.from_square == target else target
             if capture.to_square != target_after or (capture_gain(reply, capture) or 0) <= 0:
+                if trace is not None:
+                    ctx.reject(trace, 'trapped_piece', 'capture.to_square != target_after or (capture_gain(reply, capture) or 0) <= 0', ply_index=index)
                 continue
             piece_name = chess.piece_name(piece.piece_type)
             check = material_defence(after, [target])
@@ -62,22 +72,30 @@ def trapped_piece(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("desperado")
-def desperado(ctx: LineContext) -> MotifEvidence | None:
+def desperado(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 1):
         before, after = ctx.boards[index:index + 2]
         actor = before.turn
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         reply = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
         if not before.is_capture(move) or not after.is_capture(reply) or reply.to_square != move.to_square:
+            if trace is not None:
+                ctx.reject(trace, 'desperado', 'not before.is_capture(move) or not after.is_capture(reply) or reply.to_square != move.to_square', ply_index=index)
             continue
         victim = before.piece_at(move.from_square)
         captured = before.piece_at(move.to_square)
         if not captured or victim.piece_type in (chess.PAWN, chess.KING) or see(before, move.from_square, not actor) <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'desperado', 'not captured or victim.piece_type in (chess.PAWN, chess.KING) or see(before, move.from_square, not actor) <= 0', ply_index=index)
             continue
         if ctx.swing_for(actor) >= 0 or (capture_gain(before, move) or 0) >= 0:
+            if trace is not None:
+                ctx.reject(trace, 'desperado', 'ctx.swing_for(actor) >= 0 or (capture_gain(before, move) or 0) >= 0', ply_index=index)
             continue
         escapes = _escape_values(before, move.from_square)
         if not escapes or any(loss <= 0 for _, loss in escapes):
+            if trace is not None:
+                ctx.reject(trace, 'desperado', 'not escapes or any((loss <= 0 for _, loss in escapes))', ply_index=index)
             continue
         check = material_defence(after, [move.to_square], baseline=before)
         return ctx.evidence(
@@ -93,23 +111,29 @@ def desperado(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("sacrifice")
-def sacrifice(ctx: LineContext) -> MotifEvidence | None:
+def sacrifice(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 1):
         before, after, paid = ctx.boards[index:index + 3]
         actor = before.turn
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         reply = chess.Move.from_uci(ctx.timeline.plies[index + 1].uci)
         if reply.to_square != move.to_square or not after.is_capture(reply):
+            if trace is not None:
+                ctx.reject(trace, 'sacrifice', 'reply.to_square != move.to_square or not after.is_capture(reply)', ply_index=index)
             continue
         initial = material_balance(before, actor)
         cost = initial - material_balance(paid, actor)
         if cost <= 0:
+            if trace is not None:
+                ctx.reject(trace, 'sacrifice', 'cost <= 0', ply_index=index)
             continue
         quiet = ctx.boards[ctx.timeline.quiet_end_index]
         recovered = material_balance(quiet, actor) >= initial
         mates = ctx.boards[-1].is_checkmate() and ctx.boards[-1].turn != actor
         if not recovered and not mates:
             # A losing move alone cannot establish that the material was intentionally sacrificed.
+            if trace is not None:
+                ctx.reject(trace, 'sacrifice', 'not recovered and (not mates)', ply_index=index)
             continue
         piece = before.piece_at(move.from_square)
         captured = before.piece_at(move.to_square)
@@ -138,18 +162,24 @@ def sacrifice(ctx: LineContext) -> MotifEvidence | None:
 
 
 @motif("promotion_threat")
-def promotion_threat(ctx: LineContext) -> MotifEvidence | None:
+def promotion_threat(ctx: LineContext, trace=None) -> MotifEvidence | None:
     for index in range(len(ctx.timeline.plies) - 2):
         before, after = ctx.boards[index:index + 2]
         actor = before.turn
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         promote = chess.Move.from_uci(ctx.timeline.plies[index + 2].uci)
         if before.piece_type_at(move.from_square) != chess.PAWN or chess.square_rank(move.to_square) != (6 if actor else 1):
+            if trace is not None:
+                ctx.reject(trace, 'promotion_threat', 'before.piece_type_at(move.from_square) != chess.PAWN or chess.square_rank(move.to_square) != (6 if actor else 1)', ply_index=index)
             continue
         if promote.from_square != move.to_square or not promote.promotion:
+            if trace is not None:
+                ctx.reject(trace, 'promotion_threat', 'promote.from_square != move.to_square or not promote.promotion', ply_index=index)
             continue
         final = ctx.boards[index + 3]
         if final.piece_type_at(promote.to_square) != promote.promotion:
+            if trace is not None:
+                ctx.reject(trace, 'promotion_threat', 'final.piece_type_at(promote.to_square) != promote.promotion', ply_index=index)
             continue
         pawn = move.to_square
         destination = promote.to_square

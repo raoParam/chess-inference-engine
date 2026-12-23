@@ -220,7 +220,7 @@ Status: DONE
 FRONTEND: lib/api.ts already sends MoveEvidenceSchema. Add the threat probe (opponent-to-move search, ~300 ms) and send it. Render headline/because/line/lesson and a low-confidence note. Run tsc and build.
 
 ## T15 — Quality report
-Status: TODO
+Status: DONE
 - `scripts/golden_report.py`: pass/fail table per case and per motif.
 - Offline validation script (optional, user supplies the Lichess puzzle CSV; CC0): `scripts/puzzle_theme_check.py` runs our detectors on puzzle solutions and prints precision/recall per theme (fork, pin, hangingPiece, backRankMate, smotheredMate...). Do not commit the CSV.
 - Benchmark script: latency and peak memory for 100 packs.

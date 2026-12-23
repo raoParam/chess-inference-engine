@@ -243,6 +243,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
     exitExploreMode,
     handleExploreMove,
     explainExplored,
+    debugExplored,
     variations,
     activeVariation,
     variationLine,
@@ -399,6 +400,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
           }} />}
         coach={<ExplanationPanel
           analysis={displayedAnalysis}
+          onDebug={exploreMode ? debugExplored : () => moveExplanation.requestDebug(selectedMoveIndex)}
           onExplain={
             scanning || classificationFailed || classificationPending
               ? undefined

@@ -9,7 +9,7 @@ from backend.evidence.requirements import mate_escapes, required_facts_for
 
 LIMITS = {"headline": 100, "because": 420, "line": 160, "lesson": 180}
 WORD_LIMITS = {"headline": 8, "because": 45, "lesson": 20}
-VOICE_FAILURES = {"banned vocabulary", "copied fact sentences", "redundant move squares", "verified fact is hedged"}
+VOICE_FAILURES = {"banned vocabulary", "copied fact sentences", "redundant move squares", "verified fact is hedged", "repeated headline"}
 FORMAT_FAILURES = {"invalid JSON", "expected exactly headline, because, line and lesson", "invalid text field or length"}
 UCI = re.compile(r"(?<!\w)[a-h][1-8][a-h][1-8][qrbn]?(?!\w)", re.I)
 SAN = re.compile(r"(?<!\w)(?:O-O(?:-O)?[+#]?|0-0(?:-0)?[+#]?|[KQRBN](?:[a-h][1-8]?|[1-8])?x?[a-h][1-8][+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][1-8](?:=[QRBN][+#]?|[+#]))(?!\w)")
@@ -21,7 +21,7 @@ choice option alternative alternatives line deeper deep few several reason reaso
 are was were be remains remain needs need closer look uncertain unclear clear yet explain explains
 explanation reveal reveals clarify clarifies difference change position more to than instead of
 for over white black compare strongest replies before choosing consider carefully other candidate
-check further examine not no known shown available why worth looking at into it its one
+check further examine not no known shown available why worth looking at into it its one after reply
 would should can cannot find found likely perhaps""".split())
 BANNED = re.compile(
     r"\b(?:centipawns?|eval(?:uation)?s?|depth|engines?|pv|uci|stockfish|swap(?:s|ped|ping)?|legally|capturer|see)\b"
@@ -75,7 +75,7 @@ def failure_class(reason: str) -> str:
         return "VOICE"
     if reason.startswith("missing ") or reason.endswith("lacks hedging") or reason == "unexplained story lacks deeper-line wording":
         return "OMISSION"
-    if reason == "provider returned no response":
+    if reason == "provider returned no response" or reason.startswith("Provider failure:"):
         return "PROVIDER"
     if reason == "verified schema, SAN, factual vocabulary and voice":
         return "PASS"
@@ -203,8 +203,21 @@ def guard_verdict(output: str | dict | None, story: Story, *, check_copy: bool =
     if UCI.search(text) or any(token not in allowed_san for token in SAN.findall(text)):
         return False, "unsupported SAN or UCI move token"
     prose_text = " ".join(data[key] for key in ("headline", "because", "lesson"))
+    if story.material_swing <= 0 and re.search(rf"(?<!\w){re.escape(story.played_san)}\s+(?:wins?|won)\s+(?:the |a |an )?(?:pawn|knight|bishop|rook|queen|piece|material)\b", prose_text, re.I):
+        return False, "capture does not gain net material at the quiet end"
     if any(token not in allowed_san for token in PAWN_MOVE_CONTEXT.findall(prose_text) + PAWN_MOVE_SUBJECT.findall(prose_text)):
         return False, "unsupported pawn move token"
+    for note in story.key_line:
+        san = re.escape(note.san)
+        if not note.tags.get("forced") and re.search(
+            rf"(?<!\w){san}(?!\w)\s*(?:\(\s*)?(?:is |was )?(?:the only (?:legal )?(?:move|reply)|forced)\b"
+            rf"|\bforc(?:es|ed|ing)\s+(?:the king to play |a reply of )?{san}(?!\w)", prose_text, re.I
+        ):
+            return False, "unsupported forced move"
+        if not note.tags.get("forced") and note.san.startswith("K"):
+            destination = re.escape(note.uci[2:4])
+            if re.search(rf"\bking\s+(?:(?:is|was|gets)\s+)?forced\s+(?:to|onto)\s+{destination}\b", prose_text, re.I):
+                return False, "unsupported forced move"
     squares = set(story.proof_squares)
     pieces = set(story.proof_pieces)
     numbers = set()
@@ -261,6 +274,9 @@ def guard_verdict(output: str | dict | None, story: Story, *, check_copy: bool =
             ):
                 return False, "redundant move squares"
     if story.type == "UNEXPLAINED":
+        from backend.explanation.compose import compose_from_story
+        if data == compose_from_story(story):
+            return True, "verified deterministic annotated continuation"
         prose = " ".join(data[key] for key in ("headline", "because", "lesson"))
         if UNEXPLAINED_DENY.search(prose):
             return False, "unexplained story invents a reason"
@@ -318,6 +334,8 @@ def guard_verdict(output: str | dict | None, story: Story, *, check_copy: bool =
         return False, "invalid text field or length"
     if BANNED.search(text):
         return False, "banned vocabulary"
+    if _normalise(data["headline"]) in _normalise(data["because"]):
+        return False, "repeated headline"
     if check_copy and _copied_facts(data, story):
         return False, "copied fact sentences"
     return True, "verified schema, SAN, factual vocabulary and voice"
