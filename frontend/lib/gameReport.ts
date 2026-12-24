@@ -1,9 +1,9 @@
 import type { MoveAnalysis } from "@/lib/api";
 
-export const REPORT_GRADES = ["BRILLIANT", "GREAT", "BOOK", "BEST", "EXCELLENT", "GOOD", "INACCURACY", "MISTAKE", "MISS", "BLUNDER"] as const;
+export const REPORT_GRADES = ["BRILLIANT", "GREAT", "BOOK", "FORCED", "BEST", "EXCELLENT", "GOOD", "INACCURACY", "MISTAKE", "MISS", "BLUNDER"] as const;
 
 export const REPORT_COLORS: Record<string, string> = {
-  BRILLIANT: "#26c2a3", GREAT: "#749bbf", BOOK: "#d5a47d", BEST: "#81b64c",
+  BRILLIANT: "#26c2a3", GREAT: "#749bbf", BOOK: "#d5a47d", FORCED: "#96af8b", BEST: "#81b64c",
   EXCELLENT: "#96bc4b", GOOD: "#95b776", INACCURACY: "#f7c631",
   MISTAKE: "#e6912c", MISS: "#ff7769", BLUNDER: "#fa412d",
 };
@@ -75,7 +75,7 @@ export function calculateGameReport(moves: MoveAnalysis[], fens: string[], ratin
     const after = whiteWinChance(move.eval_after);
     const loss = Math.max(0, (before - after) * (color === "w" ? 1 : -1));
     // Win-chance loss to accuracy, using the published Lichess move formula.
-    if (grade !== "BOOK") {
+    if (grade !== "BOOK" && grade !== "FORCED") {
       side.accuracyScores.push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)));
     }
     evaluations.push({ index, chance: after, grade });

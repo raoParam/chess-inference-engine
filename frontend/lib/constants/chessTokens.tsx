@@ -23,6 +23,7 @@ export const LAST_MOVE_TINT: Record<string, string> = {
   EXCELLENT: "rgba(150, 188, 75, 0.55)",
   GOOD: "rgba(149, 183, 118, 0.55)",
   BOOK: "rgba(213, 164, 125, 0.55)",
+  FORCED: "rgba(150, 175, 139, 0.55)",
   INACCURACY: "rgba(247, 198, 49, 0.55)",
   MISS: "rgba(255, 119, 105, 0.55)",
   MISTAKE: "rgba(230, 145, 44, 0.6)",
@@ -40,6 +41,28 @@ export interface ClassificationConfig {
 }
 
 export const CLASSIFICATION_CONFIG: Record<string, ClassificationConfig> = {
+  FORCED: {
+    bg: "bg-[#96af8b]",
+    border: "border-[#6f8a65]/50",
+    text: "Forced Move",
+    label: "→",
+    title: "is forced",
+    titleColor: "text-[#96af8b]",
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="w-[66%] h-[66%] text-white"
+      >
+        <path d="M5 12h14" />
+        <path d="M13 6l6 6-6 6" />
+      </svg>
+    ),
+  },
   BOOK: {
     bg: "bg-[#d5a47d]",
     border: "border-[#b8860b]/40",
@@ -211,6 +234,8 @@ export const getBadgeColor = (
       return { bg: "bg-[#fa412d] text-white", text: "text-[#fa412d]", label: "??" };
     case "BOOK":
       return { bg: "bg-[#a88b58] text-white font-bold", text: "text-[#a88b58]", label: "📖" };
+    case "FORCED":
+      return { bg: "bg-[#96af8b] text-white font-bold", text: "text-[#96af8b]", label: "→" };
     case "EXCELLENT":
       return { bg: "bg-[#81b64c]/85 text-white", text: "text-[#81b64c]", label: "👍" };
     case "MISS":

@@ -369,31 +369,30 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Prominent Free Board Analysis Action */}
+        {/* Prominent Free Board Analysis Card with real MiniBoard */}
         <Link
           href="/analyse"
-          className="rounded-2xl border border-[#3f4a36] bg-gradient-to-r from-[#232b1f] via-[#242320] to-[#201f1c] hover:border-[#81b64c] p-3.5 sm:p-4 flex items-center justify-between gap-3.5 transition-all group shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+          className="rounded-2xl border border-[#3f4a36] bg-gradient-to-br from-[#232b1f] via-[#22211e] to-[#1a1916] hover:border-[#81b64c] p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-5 transition-all group shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
         >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="size-11 sm:size-12 rounded-xl bg-[#81b64c]/15 border border-[#81b64c]/35 grid place-items-center shrink-0 text-[#a5ce76]">
-              <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="3" />
-                <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
-              </svg>
-            </div>
+          <div className="w-[88px] sm:w-[112px] lg:w-[124px] shrink-0 rounded-xl overflow-hidden bg-[#1b1a17] ring-1 ring-[#3b3e34] group-hover:ring-[#81b64c] transition-all">
+            <MiniBoard fen="r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3" />
+          </div>
+          <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-extrabold text-white group-hover:text-[#a5ce76] transition-colors truncate">
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#a5ce76]">
+                Analysis Board
+              </span>
+              <h2 className="text-base sm:text-lg font-extrabold text-white group-hover:text-[#a5ce76] transition-colors leading-snug mt-0.5">
                 Free Board Analysis
               </h2>
-              <p className="text-xs text-[#b4b1a9] mt-0.5">
-                <span className="sm:hidden">Analyze any position live</span>
-                <span className="hidden sm:inline">Analyze any PGN, FEN, or live variation with Stockfish &amp; AI coach.</span>
+              <p className="text-xs sm:text-[13px] text-[#b4b1a9] mt-0.5 line-clamp-2">
+                Analyze any PGN, FEN, or live variation with Stockfish &amp; AI coach.
               </p>
             </div>
+            <span className="w-fit shrink-0 min-h-[40px] inline-flex items-center rounded-xl bg-[#81b64c] group-hover:bg-[#72a342] px-4 sm:px-5 text-xs sm:text-sm font-extrabold text-[#1d2817] transition-colors whitespace-nowrap">
+              Open Board →
+            </span>
           </div>
-          <span className="shrink-0 min-h-[38px] inline-flex items-center rounded-xl bg-[#81b64c] group-hover:bg-[#72a342] px-3.5 sm:px-4 text-xs font-extrabold text-[#1d2817] transition-colors whitespace-nowrap">
-            Open Board →
-          </span>
         </Link>
 
         {/* Opening Repertoire Preview */}

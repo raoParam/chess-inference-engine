@@ -3,7 +3,7 @@
 Layer: Layer 3 — Classification
 Responsibility: Combines engine evaluation shifts, position facts (PositionDelta),
 and inferred chess concepts (ConceptMatch) into authoritative move classifications
-(BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, BOOK, INACCURACY, MISS, MISTAKE, BLUNDER)
+(BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, BOOK, FORCED, INACCURACY, MISS, MISTAKE, BLUNDER)
 based on expected points (win probability).
 """
 
@@ -182,6 +182,10 @@ def classify_move(
                 legal_moves_count = 2
         else:
             legal_moves_count = 2
+
+    # Forced move: only one legal move exists in the position.
+    if legal_moves_count == 1:
+        return "FORCED", "The only legal move in this position."
 
     # Brilliant requires a real legal offer and a sound result. The second
     # choice matters when the best move is already overwhelmingly winning.

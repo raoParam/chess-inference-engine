@@ -10,6 +10,22 @@ import {
 } from "@/lib/shareGame";
 import { useChessTheme } from "@/lib/ChessThemeContext";
 import { getCustomAvatar } from "@/lib/avatars";
+import { Capacitor } from "@capacitor/core";
+import { Share } from "@capacitor/share";
+import { Directory, Filesystem } from "@capacitor/filesystem";
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image data."));
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
 
 async function normalizeAvatarForOg(avatar?: string | null): Promise<string | null> {
   if (!avatar) return null;
@@ -271,9 +287,46 @@ export default function ShareGameModal({
     if (!shareUrl) return;
     setBusy("share");
     try {
+      // Native Android APK path: use Capacitor Share + Filesystem so WhatsApp/LinkedIn/X
+      // receive BOTH the PNG preview image and the promotional message + link.
+      if (Capacitor.isNativePlatform()) {
+        const cachedFile = cachedImageFileRef.current;
+        if (cachedFile) {
+          try {
+            const base64Data = await blobToBase64(cachedFile);
+            const saved = await Filesystem.writeFile({
+              path: cachedFile.name,
+              data: base64Data,
+              directory: Directory.Cache,
+            });
+            await Share.share({
+              title: "Chesslysis Game Review",
+              text: fullShareMessage,
+              files: [saved.uri],
+              dialogTitle: "Share game review",
+            });
+            flash("ok", "Shared!");
+            return;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : "";
+            if (/cancel/i.test(msg)) return;
+            // Fall through to link+text native share
+          }
+        }
+
+        await Share.share({
+          title: "Chesslysis Game Review",
+          text: promoText,
+          url: shareUrl,
+          dialogTitle: "Share game review",
+        });
+        flash("ok", "Shared!");
+        return;
+      }
+
       if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        // Use the preloaded File synchronously inside the tap gesture so Android/iOS
-        // preserves transient user activation and opens WhatsApp/LinkedIn/X share sheet.
+        // Use the preloaded File synchronously inside the tap gesture so mobile browsers
+        // preserve transient user activation and open the native share sheet.
         const file = cachedImageFileRef.current;
         if (file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
           try {
@@ -304,6 +357,8 @@ export default function ShareGameModal({
       flash("ok", "Share message & link copied!");
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
+      const msg = err instanceof Error ? err.message : "";
+      if (/cancel/i.test(msg)) return;
       try {
         await navigator.clipboard.writeText(fullShareMessage);
         flash("ok", "Share message & link copied!");

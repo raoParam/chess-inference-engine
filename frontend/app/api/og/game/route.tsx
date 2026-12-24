@@ -29,6 +29,7 @@ const TINT_BY_GRADE: Record<string, string> = {
   EXCELLENT: "rgba(150, 188, 75, 0.55)",
   GOOD: "rgba(149, 183, 118, 0.52)",
   BOOK: "rgba(213, 164, 125, 0.55)",
+  FORCED: "rgba(150, 175, 139, 0.55)",
   INACCURACY: "rgba(247, 198, 49, 0.55)",
   MISS: "rgba(255, 119, 105, 0.55)",
   MISTAKE: "rgba(230, 145, 44, 0.58)",
@@ -170,6 +171,13 @@ function ClassificationSvgIcon({ grade, size }: { grade: string; size: number })
         <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="#ffffff">
           <path d="M3 10.5C3 9.67 3.67 9 4.5 9H6.5C7.05 9 7.5 9.45 7.5 10V20C7.5 20.55 7.05 21 6.5 21H4.5C3.67 21 3 20.33 3 19.5V10.5Z" />
           <path d="M9.5 10.2L12.6 4.1C13.05 3.25 14.1 2.9 14.95 3.35C15.55 3.67 15.88 4.33 15.77 5L15.1 9H19.4C20.68 9 21.65 10.17 21.4 11.42L20.1 18.42C19.89 19.49 18.95 20.25 17.86 20.25H10.5C9.67 20.25 9 19.58 9 18.75V11.1C9 10.78 9.2 10.45 9.5 10.2Z" />
+        </svg>
+      );
+    case "FORCED":
+      return (
+        <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12h14" />
+          <path d="M13 6l6 6-6 6" />
         </svg>
       );
     case "BOOK":
