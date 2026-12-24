@@ -13,11 +13,11 @@ import { LAST_MOVE_TINT } from "@/lib/constants/chessTokens";
 import type { DecodedShareGame } from "@/lib/shareGame";
 
 interface SharedGameViewerProps {
-  token: string;
+  shareId: string;
   game: DecodedShareGame;
 }
 
-export default function SharedGameViewer({ token, game }: SharedGameViewerProps) {
+export default function SharedGameViewer({ shareId, game }: SharedGameViewerProps) {
   const router = useRouter();
   const moves = game.analysis.moves;
   const fens = game.fens;
@@ -158,8 +158,18 @@ export default function SharedGameViewer({ token, game }: SharedGameViewerProps)
             color={boardOrientation === "white" ? "black" : "white"}
             player={boardOrientation === "white" ? game.black : game.white}
           />
+          <div className="lg:hidden w-full">
+            <EvalBar
+              orientation="horizontal"
+              boardOrientation={boardOrientation}
+              evalBefore={currentMove?.eval_before}
+              evalAfter={currentMove?.eval_after ?? 0}
+              classification={currentMove?.classification}
+              fen={liveFen}
+            />
+          </div>
           <div className="flex items-stretch gap-2 w-full">
-            <div className="shrink-0">
+            <div className="hidden lg:flex shrink-0">
               <EvalBar
                 orientation="vertical"
                 boardOrientation={boardOrientation}
@@ -239,7 +249,7 @@ export default function SharedGameViewer({ token, game }: SharedGameViewerProps)
         black={game.black}
         openingName={game.openingName}
         result={game.result}
-        precomputedToken={token}
+        precomputedShareId={shareId}
       />
     </div>
   );

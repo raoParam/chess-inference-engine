@@ -6,10 +6,10 @@ import { Chess } from "chess.js";
 import {
   BOARD_THEME_PALETTE,
   buildEvalGraphPolyline,
-  decodeShareToken,
   hydrateShareGame,
   PIECE_THEME_DIR,
 } from "@/lib/shareGame";
+import { getSharedGamesCollection, isMongoConfigured } from "@/lib/mongodb";
 import { REPORT_COLORS } from "@/lib/gameReport";
 
 export const runtime = "nodejs";
@@ -105,11 +105,13 @@ async function getPieceDataUrl(code: string, pieceTheme: string): Promise<string
   return "";
 }
 
-async function getLocalAvatarDataUrl(relativePath?: string | null): Promise<string | null> {
-  if (!relativePath || !/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(relativePath)) return null;
-  if (avatarCache.has(relativePath)) return avatarCache.get(relativePath) ?? null;
+async function getAvatarDataUrl(src?: string | null): Promise<string | null> {
+  if (!src) return null;
+  if (src.startsWith("data:image/")) return src;
+  if (!/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(src)) return null;
+  if (avatarCache.has(src)) return avatarCache.get(src) ?? null;
   try {
-    const safePath = path.normalize(relativePath).replace(/^(\.\.(\/|\\|$))+/, "");
+    const safePath = path.normalize(src).replace(/^(\.\.(\/|\\|$))+/, "");
     const absPath = path.join(process.cwd(), "public", safePath);
     const data = await readFile(absPath);
     const ext = path.extname(absPath).toLowerCase();
@@ -124,14 +126,14 @@ async function getLocalAvatarDataUrl(relativePath?: string | null): Promise<stri
               ? "image/svg+xml"
               : null;
     if (!mime) {
-      avatarCache.set(relativePath, null);
+      avatarCache.set(src, null);
       return null;
     }
     const url = `data:${mime};base64,${data.toString("base64")}`;
-    avatarCache.set(relativePath, url);
+    avatarCache.set(src, url);
     return url;
   } catch {
-    avatarCache.set(relativePath, null);
+    avatarCache.set(src, null);
     return null;
   }
 }
@@ -218,13 +220,17 @@ function ClassificationSvgIcon({ grade, size }: { grade: string; size: number })
 }
 
 export async function GET(req: NextRequest) {
-  const token = req.nextUrl.searchParams.get("d") || "";
-  const [payload, fonts, logoUrl] = await Promise.all([
-    decodeShareToken(token),
+  const id = req.nextUrl.searchParams.get("id") || "";
+  const [doc, fonts, logoUrl] = await Promise.all([
+    /^[A-Za-z0-9_-]{4,24}$/.test(id) && isMongoConfigured()
+      ? getSharedGamesCollection()
+          .then((col) => col.findOne({ _id: id, expiresAt: { $gt: new Date() } }))
+          .catch(() => null)
+      : Promise.resolve(null),
     getFonts(),
     getLogoDataUrl().catch(() => ""),
   ]);
-  const game = payload ? hydrateShareGame(payload) : null;
+  const game = doc?.payload ? hydrateShareGame(doc.payload) : null;
   const fontFamily = fonts.length ? "Inter" : "sans-serif";
 
   if (!game || !game.featured) {
@@ -284,8 +290,8 @@ export async function GET(req: NextRequest) {
   );
 
   const [whiteAvatarUrl, blackAvatarUrl] = await Promise.all([
-    getLocalAvatarDataUrl(white.avatar),
-    getLocalAvatarDataUrl(black.avatar),
+    getAvatarDataUrl(white.avatar),
+    getAvatarDataUrl(black.avatar),
   ]);
 
   const badgeColor = REPORT_COLORS[featured.classification] || "#81b64c";

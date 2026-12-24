@@ -6,7 +6,6 @@ import type { AnalysisPlayer } from "@/components/AnalysisWorkspace";
 import {
   buildExportPgn,
   createSharePayload,
-  encodeSharePayload,
   pickFeaturedPosition,
 } from "@/lib/shareGame";
 import { useChessTheme } from "@/lib/ChessThemeContext";
@@ -23,7 +22,7 @@ interface ShareGameModalProps {
   openingName?: string;
   openingEco?: string;
   result?: string;
-  precomputedToken?: string;
+  precomputedShareId?: string;
 }
 
 export default function ShareGameModal({
@@ -37,10 +36,12 @@ export default function ShareGameModal({
   openingName,
   openingEco,
   result,
-  precomputedToken,
+  precomputedShareId,
 }: ShareGameModalProps) {
   const { boardTheme, pieceTheme } = useChessTheme();
-  const [token, setToken] = useState<string>(precomputedToken || "");
+  const [shareId, setShareId] = useState<string>(precomputedShareId || "");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -55,20 +56,22 @@ export default function ShareGameModal({
     if (!open) return;
     let cancelled = false;
     setFeedback(null);
+    setCreateError(null);
     setImageLoaded(false);
 
-    if (precomputedToken) {
-      setToken(precomputedToken);
+    if (precomputedShareId) {
+      setShareId(precomputedShareId);
       return;
     }
 
+    setShareId("");
+    setCreating(true);
     const resolvedWhiteAvatar = white?.avatar || getCustomAvatar(white?.name);
     const resolvedBlackAvatar = black?.avatar || getCustomAvatar(black?.name);
 
     const payload = createSharePayload({
       pgn,
       moves,
-      fens,
       white: white ? { ...white, avatar: resolvedWhiteAvatar } : undefined,
       black: black ? { ...black, avatar: resolvedBlackAvatar } : undefined,
       openingName,
@@ -76,13 +79,38 @@ export default function ShareGameModal({
       boardTheme,
       pieceTheme,
     });
-    void encodeSharePayload(payload).then((encoded) => {
-      if (!cancelled) setToken(encoded);
-    });
+
+    fetch("/api/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.id) {
+          throw new Error(
+            typeof data?.detail === "string"
+              ? data.detail
+              : "Unable to create share link right now. Please try again."
+          );
+        }
+        if (!cancelled) setShareId(String(data.id));
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setCreateError(
+            err instanceof Error ? err.message : "Unable to create share link right now."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCreating(false);
+      });
+
     return () => {
       cancelled = true;
     };
-  }, [open, precomputedToken, pgn, moves, fens, white, black, openingName, result, boardTheme, pieceTheme]);
+  }, [open, precomputedShareId, pgn, moves, white, black, openingName, result, boardTheme, pieceTheme]);
 
   useEffect(() => {
     if (!open) return;
@@ -95,12 +123,12 @@ export default function ShareGameModal({
 
   if (!open) return null;
 
-  const sharePath = token ? `/share?d=${encodeURIComponent(token)}` : "";
+  const sharePath = shareId ? `/share/${encodeURIComponent(shareId)}` : "";
   const shareUrl =
     typeof window !== "undefined" && sharePath
       ? `${window.location.origin}${sharePath}`
       : sharePath;
-  const ogImageUrl = token ? `/api/og/game?d=${encodeURIComponent(token)}` : "";
+  const ogImageUrl = shareId ? `/api/og/game?id=${encodeURIComponent(shareId)}` : "";
 
   const slug = `${(white?.name || "white").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-vs-${(black?.name || "black").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
@@ -223,9 +251,9 @@ export default function ShareGameModal({
             <p className="text-xs text-[#a8a6a2] mt-0.5">
               {featured
                 ? featured.isBrilliant
-                  ? `Featuring brilliant move ${featured.san}!! with full review card`
-                  : `Featuring final move ${featured.san} with full review card`
-                : "Share your analyzed game without creating an account"}
+                  ? `Featuring brilliant move ${featured.san}!! · Link expires in 3 days`
+                  : `Featuring final move ${featured.san} · Link expires in 3 days`
+                : "Share links stay active for 3 days"}
             </p>
           </div>
           <button
@@ -242,12 +270,17 @@ export default function ShareGameModal({
 
         {/* Share card preview */}
         <div className="relative w-full aspect-[1104/624] rounded-xl overflow-hidden bg-[#262522] border border-[#383630]">
-          {(!token || !imageLoaded) && (
-            <div className="absolute inset-0 flex items-center justify-center text-xs text-[#a8a6a2] motion-safe:animate-pulse">
-              Generating preview card…
+          {createError ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center gap-2">
+              <p className="text-sm font-semibold text-red-300">{createError}</p>
+              <p className="text-xs text-[#a8a6a2]">You can still copy or export the PGN below.</p>
             </div>
-          )}
-          {token && (
+          ) : (!shareId || creating || !imageLoaded) ? (
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-[#a8a6a2] motion-safe:animate-pulse">
+              {creating ? "Creating short share link…" : "Generating preview card…"}
+            </div>
+          ) : null}
+          {shareId && !createError && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={ogImageUrl}
@@ -277,7 +310,7 @@ export default function ShareGameModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button
             type="button"
-            disabled={!token || busy === "share"}
+            disabled={!shareId || busy === "share"}
             onClick={() => void handleNativeShare()}
             className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-4 text-sm font-extrabold text-[#1d2817] transition-colors"
           >
@@ -289,7 +322,7 @@ export default function ShareGameModal({
 
           <button
             type="button"
-            disabled={!token}
+            disabled={!shareId}
             onClick={() => void handleCopyLink()}
             className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#46433d] bg-[#2a2824] hover:bg-[#34322d] disabled:opacity-50 px-4 text-sm font-bold text-white transition-colors"
           >
@@ -304,7 +337,7 @@ export default function ShareGameModal({
         <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
-            disabled={!token || busy === "download-img"}
+            disabled={!shareId || busy === "download-img"}
             onClick={() => void handleDownloadImage()}
             className="min-h-[42px] rounded-xl border border-[#3c3a35] bg-[#262522] hover:bg-[#312f2a] disabled:opacity-50 px-2.5 text-xs font-bold text-[#e0deda] transition-colors"
           >

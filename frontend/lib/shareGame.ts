@@ -20,30 +20,6 @@ export const SHARE_CODE_TO_GRADE: Record<string, string> = Object.fromEntries(
   Object.entries(SHARE_GRADE_TO_CODE).map(([grade, code]) => [code, grade])
 );
 
-export const BOARD_THEME_TO_CODE: Record<string, string> = {
-  forest: "f",
-  walnut: "w",
-  slate: "s",
-  graphite: "g",
-};
-export const CODE_TO_BOARD_THEME: Record<string, string> = Object.fromEntries(
-  Object.entries(BOARD_THEME_TO_CODE).map(([k, v]) => [v, k])
-);
-
-export const PIECE_THEME_TO_CODE: Record<string, string> = {
-  maestro: "m",
-  wood: "w",
-  glass: "g",
-  merida: "r",
-  staunty: "s",
-  sahne: "h",
-  chessnut: "c",
-  minimal: "n",
-};
-export const CODE_TO_PIECE_THEME: Record<string, string> = Object.fromEntries(
-  Object.entries(PIECE_THEME_TO_CODE).map(([k, v]) => [v, k])
-);
-
 export const BOARD_THEME_PALETTE: Record<string, { light: string; dark: string }> = {
   forest: { light: "#e9edcf", dark: "#769653" },
   walnut: { light: "#efdab4", dark: "#a77956" },
@@ -62,16 +38,18 @@ export const PIECE_THEME_DIR: Record<string, string> = {
   minimal: "",
 };
 
+const MAX_DATA_AVATAR_LEN = 45_000;
+
 export interface CompactSharePayload {
   v: 1;
-  /** Compact movetext PGN (space-separated SAN without move numbers) */
+  /** Space-separated SAN movetext */
   p: string;
-  /** [name, rating, compactAvatarOrNull] */
+  /** [name, rating, avatarUrlOrDataUriOrNull] */
   w: [string, number | null, string | null];
   b: [string, number | null, string | null];
   /** Per-ply 1-char classification codes */
   c: string;
-  /** Per-ply eval_after in tenths of a pawn (rounded integer) */
+  /** Per-ply eval_after in tenths of a pawn */
   e: number[];
   /** Starting position eval in tenths of a pawn */
   e0?: number;
@@ -79,9 +57,9 @@ export interface CompactSharePayload {
   o?: string;
   /** Result string: "1-0" | "0-1" | "1/2-1/2" | "*" */
   r?: string;
-  /** 1-char board theme code */
+  /** User's board theme key */
   bt?: string;
-  /** 1-char piece theme code */
+  /** User's piece theme key */
   pt?: string;
 }
 
@@ -93,7 +71,6 @@ export interface FeaturedPosition {
   san: string;
   classification: string;
   isBrilliant: boolean;
-  flipped: boolean;
 }
 
 export interface DecodedShareGame {
@@ -111,70 +88,27 @@ export interface DecodedShareGame {
   pieceTheme: string;
 }
 
-function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  const base64 =
-    typeof btoa === "function"
-      ? btoa(binary)
-      : Buffer.from(bytes).toString("base64");
-  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function base64UrlToBytes(input: string): Uint8Array {
-  const padded = input.replace(/-/g, "+").replace(/_/g, "/");
-  const padLen = (4 - (padded.length % 4)) % 4;
-  const base64 = padded + "=".repeat(padLen);
-  if (typeof atob === "function") {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  }
-  return new Uint8Array(Buffer.from(base64, "base64"));
-}
-
-async function deflateBytes(input: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([input as BlobPart]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function inflateBytes(input: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([input as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
 function parseNumericRating(value?: string | number | null): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = typeof value === "number" ? value : Number(String(value).trim());
   return Number.isFinite(n) && n > 0 && n <= 4000 ? Math.round(n) : null;
 }
 
-function sanitizeAvatarForShare(avatar?: string | null): string | null {
-  if (!avatar) return null;
-  const presetMatch = avatar.match(/^\/avatars\/avatar-(\d{3})\.svg$/);
-  if (presetMatch) return `a${Number(presetMatch[1])}`;
-  if (/^a\d{1,3}$/.test(avatar)) return avatar;
-  if (/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(avatar) && avatar.length <= 80) {
+export function sanitizeAvatarForStorage(avatar?: string | null): string | null {
+  if (!avatar || typeof avatar !== "string") return null;
+  if (/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(avatar) && avatar.length <= 100) {
+    return avatar;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(avatar) && avatar.length <= MAX_DATA_AVATAR_LEN) {
     return avatar;
   }
   return null;
 }
 
-export function resolveShareAvatarPath(name: string, compactOrPath?: string | null): string {
-  if (compactOrPath) {
-    const shortMatch = compactOrPath.match(/^a(\d{1,3})$/);
-    if (shortMatch) {
-      const idx = Math.max(0, Math.min(255, Number(shortMatch[1])));
-      return `/avatars/avatar-${String(idx).padStart(3, "0")}.svg`;
-    }
-    if (/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(compactOrPath)) {
-      return compactOrPath;
-    }
-  }
-  // Exact same deterministic FNV-1a fallback as frontend/lib/avatars.ts
+export function resolveShareAvatarSrc(name: string, stored?: string | null): string {
+  const safe = sanitizeAvatarForStorage(stored);
+  if (safe) return safe;
+  // Deterministic FNV-1a fallback matching frontend/lib/avatars.ts
   const clean = (name || "player").trim().toLowerCase() || "player";
   let hash = 2166136261;
   for (let i = 0; i < clean.length; i++) {
@@ -189,9 +123,6 @@ function clampEvalTenths(value?: number): number {
   return Math.max(-999, Math.min(999, Math.round(value * 10)));
 }
 
-/**
- * Strip headers, clock comments, and excess whitespace from a PGN to keep share URLs tiny.
- */
 export function extractCompactMovetext(pgn: string): string {
   try {
     const chess = new Chess();
@@ -219,14 +150,12 @@ export function buildExportPgn(options: {
   const movetext = (() => {
     try {
       const chess = new Chess();
-      chess.loadPgn(pgn);
-      const history = chess.history();
-      const tokens: string[] = [];
-      for (let i = 0; i < history.length; i++) {
-        if (i % 2 === 0) tokens.push(`${Math.floor(i / 2) + 1}. ${history[i]}`);
-        else tokens.push(history[i]);
-      }
-      return tokens.join(" ");
+      const raw = pgn.trim();
+      const numbered = /\d+\./.test(raw) || raw.includes("[")
+        ? raw
+        : raw.split(/\s+/).filter(Boolean).map((san, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ${san}` : san)).join(" ");
+      chess.loadPgn(numbered);
+      return chess.history().map((san, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ${san}` : san)).join(" ");
     } catch {
       return pgn.replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
     }
@@ -261,7 +190,6 @@ export function buildExportPgn(options: {
 export function createSharePayload(options: {
   pgn: string;
   moves: MoveAnalysis[];
-  fens: string[];
   white?: AnalysisPlayer;
   black?: AnalysisPlayer;
   openingName?: string;
@@ -276,81 +204,61 @@ export function createSharePayload(options: {
     .join("");
   const evals = moves.map((m) => clampEvalTenths(m.eval_after));
   const e0 = moves.length ? clampEvalTenths(moves[0].eval_before) : 0;
-  const bt = boardTheme ? BOARD_THEME_TO_CODE[boardTheme] : undefined;
-  const pt = pieceTheme ? PIECE_THEME_TO_CODE[pieceTheme] : undefined;
 
   return {
     v: 1,
     p: extractCompactMovetext(pgn),
     w: [
-      (white?.name || "White").slice(0, 32),
+      (white?.name || "White").slice(0, 40),
       parseNumericRating(white?.rating),
-      sanitizeAvatarForShare(white?.avatar),
+      sanitizeAvatarForStorage(white?.avatar),
     ],
     b: [
-      (black?.name || "Black").slice(0, 32),
+      (black?.name || "Black").slice(0, 40),
       parseNumericRating(black?.rating),
-      sanitizeAvatarForShare(black?.avatar),
+      sanitizeAvatarForStorage(black?.avatar),
     ],
     c: codes,
     e: evals,
     ...(e0 !== 0 ? { e0 } : {}),
-    ...(openingName ? { o: openingName.slice(0, 60) } : {}),
+    ...(openingName ? { o: openingName.slice(0, 80) } : {}),
     ...(result && ["1-0", "0-1", "1/2-1/2"].includes(result) ? { r: result } : {}),
-    ...(bt ? { bt } : {}),
-    ...(pt ? { pt } : {}),
+    bt: boardTheme && Object.hasOwn(BOARD_THEME_PALETTE, boardTheme) ? boardTheme : "walnut",
+    pt: pieceTheme && Object.hasOwn(PIECE_THEME_DIR, pieceTheme) ? pieceTheme : "merida",
   };
 }
 
-export async function encodeSharePayload(payload: CompactSharePayload): Promise<string> {
-  const json = JSON.stringify(payload);
-  const bytes = new TextEncoder().encode(json);
-  try {
-    if (typeof CompressionStream !== "undefined") {
-      const compressed = await deflateBytes(bytes);
-      return `v1.${bytesToBase64Url(compressed)}`;
-    }
-  } catch {
-    // Fallback to uncompressed base64url below
-  }
-  return `j1.${bytesToBase64Url(bytes)}`;
-}
-
-export async function decodeShareToken(token: string): Promise<CompactSharePayload | null> {
-  try {
-    if (!token || token.length > 16000) return null;
-    let json: string;
-    if (token.startsWith("v1.")) {
-      if (typeof DecompressionStream === "undefined") return null;
-      const bytes = base64UrlToBytes(token.slice(3));
-      const inflated = await inflateBytes(bytes);
-      json = new TextDecoder().decode(inflated);
-    } else if (token.startsWith("j1.")) {
-      const bytes = base64UrlToBytes(token.slice(3));
-      json = new TextDecoder().decode(bytes);
-    } else {
-      return null;
-    }
-    const parsed = JSON.parse(json) as Partial<CompactSharePayload>;
-    if (parsed?.v !== 1 || typeof parsed.p !== "string" || !Array.isArray(parsed.w) || !Array.isArray(parsed.b)) {
-      return null;
-    }
-    return {
-      v: 1,
-      p: parsed.p,
-      w: [String(parsed.w[0] || "White"), parsed.w[1] ?? null, sanitizeAvatarForShare(parsed.w[2])],
-      b: [String(parsed.b[0] || "Black"), parsed.b[1] ?? null, sanitizeAvatarForShare(parsed.b[2])],
-      c: typeof parsed.c === "string" ? parsed.c : "",
-      e: Array.isArray(parsed.e) ? parsed.e.map((n) => (Number.isFinite(Number(n)) ? Number(n) : 0)) : [],
-      e0: typeof parsed.e0 === "number" ? parsed.e0 : 0,
-      o: typeof parsed.o === "string" ? parsed.o : undefined,
-      r: typeof parsed.r === "string" ? parsed.r : undefined,
-      bt: typeof parsed.bt === "string" ? parsed.bt : undefined,
-      pt: typeof parsed.pt === "string" ? parsed.pt : undefined,
-    };
-  } catch {
+export function validateSharePayload(raw: unknown): CompactSharePayload | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Partial<CompactSharePayload>;
+  if (
+    p.v !== 1 ||
+    typeof p.p !== "string" ||
+    p.p.length < 1 ||
+    p.p.length > 8000 ||
+    !Array.isArray(p.w) ||
+    !Array.isArray(p.b) ||
+    typeof p.c !== "string" ||
+    p.c.length > 600 ||
+    !Array.isArray(p.e) ||
+    p.e.length > 600
+  ) {
     return null;
   }
+
+  return {
+    v: 1,
+    p: p.p.trim(),
+    w: [String(p.w[0] || "White").slice(0, 40), parseNumericRating(p.w[1]), sanitizeAvatarForStorage(p.w[2])],
+    b: [String(p.b[0] || "Black").slice(0, 40), parseNumericRating(p.b[1]), sanitizeAvatarForStorage(p.b[2])],
+    c: p.c.replace(/[^RTKBEGISML_]/g, "_"),
+    e: p.e.map((n) => (typeof n === "number" && Number.isFinite(n) ? Math.max(-999, Math.min(999, Math.round(n))) : 0)),
+    ...(typeof p.e0 === "number" && Number.isFinite(p.e0) ? { e0: Math.max(-999, Math.min(999, Math.round(p.e0))) } : {}),
+    ...(typeof p.o === "string" && p.o.trim() ? { o: p.o.trim().slice(0, 80) } : {}),
+    ...(typeof p.r === "string" && ["1-0", "0-1", "1/2-1/2"].includes(p.r) ? { r: p.r } : {}),
+    bt: typeof p.bt === "string" && Object.hasOwn(BOARD_THEME_PALETTE, p.bt) ? p.bt : "walnut",
+    pt: typeof p.pt === "string" && Object.hasOwn(PIECE_THEME_DIR, p.pt) ? p.pt : "merida",
+  };
 }
 
 export function pickFeaturedPosition(
@@ -362,40 +270,27 @@ export function pickFeaturedPosition(
   const index = brilliantIndex >= 0 ? brilliantIndex : moves.length - 1;
   const move = moves[index];
   const uci = move.move_uci || "";
-  const from = uci.length >= 4 ? uci.slice(0, 2) : "";
-  const to = uci.length >= 4 ? uci.slice(2, 4) : "";
-  const fen = fens[index + 1] || fens[fens.length - 1];
-  const classification = (move.classification || "GOOD").toUpperCase();
-
   return {
     index,
-    fen,
-    from,
-    to,
+    fen: fens[index + 1] || fens[fens.length - 1],
+    from: uci.length >= 4 ? uci.slice(0, 2) : "",
+    to: uci.length >= 4 ? uci.slice(2, 4) : "",
     san: move.move_san,
-    classification,
+    classification: (move.classification || "GOOD").toUpperCase(),
     isBrilliant: brilliantIndex >= 0,
-    flipped: false,
   };
 }
 
 export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame | null {
   try {
     const chess = new Chess();
-    const verboseMoves = (() => {
-      // Support both compact space-separated SAN ("e4 e5 Nf3") and full PGN movetext
-      const raw = payload.p.trim();
-      if (!raw) return [];
-      const numbered = /\d+\./.test(raw)
-        ? raw
-        : raw
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((san, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}.${san}` : san))
-            .join(" ");
-      chess.loadPgn(numbered);
-      return chess.history({ verbose: true });
-    })();
+    const raw = payload.p.trim();
+    if (!raw) return null;
+    const numbered = /\d+\./.test(raw)
+      ? raw
+      : raw.split(/\s+/).filter(Boolean).map((san, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}.${san}` : san)).join(" ");
+    chess.loadPgn(numbered);
+    const verboseMoves = chess.history({ verbose: true });
     if (!verboseMoves.length) return null;
 
     const replay = new Chess();
@@ -409,8 +304,7 @@ export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame
       const fenAfter = replay.fen();
       fens.push(fenAfter);
 
-      const code = payload.c[i] || "_";
-      const classification = SHARE_CODE_TO_GRADE[code] || "";
+      const classification = SHARE_CODE_TO_GRADE[payload.c[i] || "_"] || "";
       if (classification === "BLUNDER") blunders++;
       else if (classification === "MISTAKE") mistakes++;
       else if (classification === "INACCURACY") inaccuracies++;
@@ -480,12 +374,12 @@ export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame
     const white: AnalysisPlayer = {
       name: whiteName,
       rating: payload.w[1] ?? undefined,
-      avatar: resolveShareAvatarPath(whiteName, payload.w[2]),
+      avatar: resolveShareAvatarSrc(whiteName, payload.w[2]),
     };
     const black: AnalysisPlayer = {
       name: blackName,
       rating: payload.b[1] ?? undefined,
-      avatar: resolveShareAvatarPath(blackName, payload.b[2]),
+      avatar: resolveShareAvatarSrc(blackName, payload.b[2]),
     };
 
     const result =
@@ -498,18 +392,9 @@ export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame
           ? "1/2-1/2"
           : "*");
 
-    const report = calculateGameReport(moves, fens, {
-      white: white.rating,
-      black: black.rating,
-    });
+    const report = calculateGameReport(moves, fens, { white: white.rating, black: black.rating });
     const featured = pickFeaturedPosition(fens, moves);
-    const fullPgn = buildExportPgn({
-      pgn: payload.p,
-      white,
-      black,
-      openingName: payload.o,
-      result,
-    });
+    const fullPgn = buildExportPgn({ pgn: payload.p, white, black, openingName: payload.o, result });
 
     return {
       payload,
@@ -532,8 +417,8 @@ export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame
       report,
       result,
       openingName: payload.o,
-      boardTheme: (payload.bt && CODE_TO_BOARD_THEME[payload.bt]) || "walnut",
-      pieceTheme: (payload.pt && CODE_TO_PIECE_THEME[payload.pt]) || "merida",
+      boardTheme: payload.bt && Object.hasOwn(BOARD_THEME_PALETTE, payload.bt) ? payload.bt : "walnut",
+      pieceTheme: payload.pt && Object.hasOwn(PIECE_THEME_DIR, payload.pt) ? payload.pt : "merida",
     };
   } catch {
     return null;
@@ -550,10 +435,9 @@ export function buildEvalGraphPolyline(moves: MoveAnalysis[], width: number, hei
     return { areaPath: `M 0 ${midY} L ${width} ${midY} L ${width} ${height} L 0 ${height} Z`, midY, dots: [] };
   }
   const DOT_GRADES = new Set(["BRILLIANT", "GREAT", "INACCURACY", "MISTAKE", "MISS", "BLUNDER"]);
-  const points: string[] = [];
+  const points: string[] = [`0,${(height - (whiteWinChance(moves[0].eval_before ?? 0) / 100) * height).toFixed(1)}`];
   const dots: Array<{ x: number; y: number; grade: string }> = [];
-  const startChance = whiteWinChance(moves[0].eval_before ?? 0);
-  points.push(`0,${(height - (startChance / 100) * height).toFixed(1)}`);
+
   moves.forEach((m, i) => {
     const chance = whiteWinChance(m.eval_after ?? 0);
     const xNum = ((i + 1) / moves.length) * width;
@@ -564,6 +448,7 @@ export function buildEvalGraphPolyline(moves: MoveAnalysis[], width: number, hei
       dots.push({ x: Math.max(4, Math.min(width - 4, xNum)), y: Math.max(4, Math.min(height - 4, yNum)), grade });
     }
   });
+
   return {
     areaPath: `M ${points.join(" L ")} L ${width},${height} L 0,${height} Z`,
     midY,

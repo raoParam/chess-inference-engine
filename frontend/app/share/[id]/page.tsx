@@ -2,22 +2,38 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import NavigationShell from "@/components/NavigationShell";
 import SharedGameViewer from "@/components/SharedGameViewer";
-import { decodeShareToken, hydrateShareGame } from "@/lib/shareGame";
+import { getSharedGamesCollection, isMongoConfigured } from "@/lib/mongodb";
+import { hydrateShareGame } from "@/lib/shareGame";
 
-interface SharePageProps {
-  searchParams: Promise<{ d?: string }>;
+interface ShareIdPageProps {
+  params: Promise<{ id: string }>;
 }
 
-export async function generateMetadata({ searchParams }: SharePageProps): Promise<Metadata> {
-  const { d } = await searchParams;
-  const token = typeof d === "string" ? d : "";
-  const payload = token ? await decodeShareToken(token) : null;
-  const game = payload ? hydrateShareGame(payload) : null;
+const VALID_ID = /^[A-Za-z0-9_-]{4,24}$/;
+
+async function loadSharedGame(id: string) {
+  if (!VALID_ID.test(id) || !isMongoConfigured()) return null;
+  try {
+    const col = await getSharedGamesCollection();
+    const doc = await col.findOne({ _id: id, expiresAt: { $gt: new Date() } });
+    if (!doc?.payload) return null;
+    return hydrateShareGame(doc.payload);
+  } catch (err) {
+    if (process.env.NODE_ENV === "development") {
+      console.error("[/share/[id]]", err);
+    }
+    return null;
+  }
+}
+
+export async function generateMetadata({ params }: ShareIdPageProps): Promise<Metadata> {
+  const { id } = await params;
+  const game = await loadSharedGame(id);
 
   if (!game) {
     return {
-      title: "Shared Game Review | Chesslysis",
-      description: "Open a shared chess game review with move classifications and accuracy.",
+      title: "Shared Game Expired | Chesslysis",
+      description: "Shared game links stay active for 3 days.",
     };
   }
 
@@ -30,7 +46,7 @@ export async function generateMetadata({ searchParams }: SharePageProps): Promis
   if (game.featured?.isBrilliant) parts.push(`Brilliant ${game.featured.san}!!`);
   if (game.openingName) parts.push(game.openingName);
   const description = parts.join(" · ");
-  const ogUrl = `/api/og/game?d=${encodeURIComponent(token)}`;
+  const ogUrl = `/api/og/game?id=${encodeURIComponent(id)}`;
 
   return {
     title,
@@ -57,21 +73,19 @@ export async function generateMetadata({ searchParams }: SharePageProps): Promis
   };
 }
 
-export default async function SharePage({ searchParams }: SharePageProps) {
-  const { d } = await searchParams;
-  const token = typeof d === "string" ? d : "";
-  const payload = token ? await decodeShareToken(token) : null;
-  const game = payload ? hydrateShareGame(payload) : null;
+export default async function ShareIdPage({ params }: ShareIdPageProps) {
+  const { id } = await params;
+  const game = await loadSharedGame(id);
 
   return (
     <NavigationShell>
-      {game && token ? (
-        <SharedGameViewer token={token} game={game} />
+      {game ? (
+        <SharedGameViewer shareId={id} game={game} />
       ) : (
         <div className="mx-auto max-w-md p-8 text-center space-y-4">
-          <h1 className="text-xl font-bold text-white">Invalid or expired share link</h1>
+          <h1 className="text-xl font-bold text-white">Share link expired or not found</h1>
           <p className="text-sm text-[#a8a6a2]">
-            This game review link could not be decoded. Ask the sender to copy a fresh share link from Chesslysis.
+            Shared game reviews are automatically removed after 3 days. Ask the sender to share a new link from Chesslysis.
           </p>
           <Link
             href="/"
