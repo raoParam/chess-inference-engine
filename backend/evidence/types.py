@@ -6,12 +6,35 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
 
+ScoreKind = Literal["CP", "MATE", "TERMINAL", "UNKNOWN"]
+CausalStatus = Literal[
+    "OBSERVED", "SUPPORTED_CAUSAL", "PREEXISTING", "ENABLED",
+    "PREVENTED", "EXPOSED", "INCIDENTAL", "REFUTED", "UNKNOWN",
+]
+ValidationStatus = Literal["VERIFIED", "UNVERIFIED", "REJECTED"]
+
+
+@dataclass(frozen=True)
+class NormalizedScore:
+    """Explicit White-centric evaluation without fabricated neutral 0.0 values."""
+    kind: ScoreKind
+    cp: int | None = None
+    mate: int | None = None
+    terminal: Literal["checkmate_white", "checkmate_black", "draw"] | None = None
+    depth: int = 0
+    source: str = "client"
+    pv_complete: bool = True
+    proof_status: Literal["VERIFIED", "REPORTED", "TRUNCATED", "UNVERIFIED", "MISSING"] = "VERIFIED"
+
+
 @dataclass
 class Line:
     cp: int | None
     mate: int | None
     depth: int
     pv: list[str]
+    mate_verified: bool = False
+    pv_complete: bool = True
 
     @property
     def score_kind(self) -> Literal["MATE", "CP", "UNKNOWN"]:
@@ -252,19 +275,23 @@ class ChessClaim:
     claim_id: str
     kind: str
     relation: str
-    subjects: list[dict[str, str]]
+    roles: dict[str, dict[str, str]]
     event_fen: str
     root_fen: str
+    position_index: int
     ply_index: int
     line: Literal["played", "best", "threat"]
     temporal_scope: Literal["preexisting", "immediate", "delayed", "not_observed"]
-    causal_role: Literal[
-        "CAUSES", "ENABLES", "ALLOWS", "PREVENTS",
-        "FAILS_TO_PREVENT", "PREEXISTS", "OBSERVED_ONLY", "UNPROVEN",
-    ]
-    evidence_refs: list[str]
-    certainty: float
+    causal_role: CausalStatus
+    move_san: str = ""
+    move_uci: str = ""
+    provenance: dict[str, Any] = field(default_factory=dict)
+    evidence_refs: list[str] = field(default_factory=list)
+    certainty: float = 0.0
+    validation_status: ValidationStatus = "UNVERIFIED"
+    validation_reason: str = ""
     validated: bool = False
+    fact: str = ""
 
 
 @dataclass
@@ -272,14 +299,18 @@ class CausalComparison:
     root_fen: str
     played_move_uci: str
     best_move_uci: str | None
-    primary_relation: Literal[
-        "CAUSES", "ENABLES", "ALLOWS", "PREVENTS",
-        "FAILS_TO_PREVENT", "PREEXISTS", "OBSERVED_ONLY", "UNPROVEN",
-    ]
+    primary_relation: CausalStatus
     summary: str
     played_ply_index: int = 0
     trigger_move_san: str | None = None
     evidence_status: Literal["FULL", "PARTIAL", "INVALID"] = "FULL"
+    existed_before: bool = False
+    in_played: bool = False
+    in_best: bool = False
+    incidental_claim_ids: list[str] = field(default_factory=list)
+    prevented_claim_ids: list[str] = field(default_factory=list)
+    exposed_claim_ids: list[str] = field(default_factory=list)
+    limitations: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -292,7 +323,14 @@ class CoachingPlan:
     proof_line_san: list[str]
     evidence_status: Literal["FULL", "PARTIAL", "INVALID"]
     limitations: list[str]
-    cache_version: str = "v2"
+    headline: str = ""
+    lesson: str = ""
+    classification: str = ""
+    mover: Literal["white", "black"] = "white"
+    played_san: str = ""
+    opening_name: str | None = None
+    named_line: str | None = None
+    cache_version: str = "v3"
 
 
 @dataclass

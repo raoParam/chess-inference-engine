@@ -16,7 +16,7 @@ import uuid
 import chess
 from fastapi import HTTPException, status
 
-from backend.config import EXPLAIN_MAX_PER_HOUR, MATE_EVAL_MAX
+from backend.config import EXPLAIN_MAX_PER_HOUR
 from backend.engine.opening_book import (
     classify_game_opening_sequence,
     lookup_opening,
@@ -26,14 +26,13 @@ from backend.engine.position_parser import parse_fen, parse_pgn, pv_to_san
 from backend.evidence.debug import build_debug, redact_debug
 from backend.evidence.judge import build_story
 from backend.evidence.knowledge import finding_id
-from backend.evidence.types import EvidencePack, Line, MotifEvidence
+from backend.evidence.types import EvidencePack, MotifEvidence
 from backend.evidence.verify import verify_pack
 from backend.explanation.compose import compose_from_story, explain_story
 from backend.explanation.llm_generator import get_explanation
 from backend.inference.classifier import classify_with_loss, missed_opportunity
 from backend.models import (
     AnalysisEvidenceSchema,
-    ClientLine,
     ClientPositionEval,
     ConceptMatchSchema,
     ExplanationResponseSchema,
@@ -42,149 +41,16 @@ from backend.models import (
     MoveAnalysisSchema,
     MoveExplanationItemSchema,
     PositionDeltaSchema,
-    PositionEvalEvidenceSchema,
     StockfishResult,
+)
+from backend.services.scoring import (
+    position_eval_to_stockfish_result,
+    verified_lines_to_stockfish_result,
 )
 
 logger = logging.getLogger(__name__)
 
 _EXPLAIN_RATE_LIMIT: Dict[str, List[float]] = {}
-
-
-def _mate_to_eval(mate_in: int) -> float:
-    dist = min(99, abs(mate_in))
-    sign = 1.0 if mate_in > 0 else -1.0
-    return sign * (MATE_EVAL_MAX - dist)
-
-
-def _line_to_eval(score_cp: Optional[int], mate_in: Optional[int]) -> float:
-    if mate_in is not None and mate_in != 0:
-        return _mate_to_eval(mate_in)
-    return round((score_cp if score_cp is not None else 0) / 100.0, 2)
-
-
-def position_eval_to_stockfish_result(
-    pos: Optional[Union[PositionEvalEvidenceSchema, ClientPositionEval]],
-    board: chess.Board,
-) -> StockfishResult:
-    """Canonical converter from either client evaluation schema to StockfishResult.
-
-    Replaces the previously duplicated `evidence_eval_to_stockfish_result` and
-    `client_eval_to_stockfish_result` functions.
-    """
-    if pos is None:
-        if board.is_checkmate():
-            eval_val = -MATE_EVAL_MAX if board.turn == chess.WHITE else MATE_EVAL_MAX
-            mate_in: Optional[int] = 0
-        else:
-            eval_val = 0.0
-            mate_in = None
-        return StockfishResult(eval=eval_val, best_move="", pv=[], depth=0, mate_in=mate_in)
-
-    if isinstance(pos, PositionEvalEvidenceSchema):
-        raw_best = pos.best_move_uci or ""
-        raw_san = pos.best_move_san or ""
-        raw_cp = pos.score_cp
-        raw_mate = pos.mate_in
-        raw_pv = list(pos.pv)
-        raw_depth = pos.depth
-        alt_lines = pos.alt_lines or []
-        played_line = pos.played_line
-    else:
-        raw_best = pos.best_move or ""
-        raw_san = ""
-        raw_cp = pos.cp
-        raw_mate = pos.mate
-        raw_pv = list(pos.pv)
-        raw_depth = pos.depth
-        alt_lines = pos.lines[1:] if pos.lines and len(pos.lines) > 1 else []
-        played_line = None
-
-    best_uci = raw_best.strip()
-    if not best_uci and raw_pv:
-        best_uci = raw_pv[0].strip()
-
-    best_move_san = raw_san
-    if not best_move_san and best_uci:
-        try:
-            best_move_san = board.san(chess.Move.from_uci(best_uci))
-        except Exception:
-            best_move_san = best_uci
-
-    if raw_mate is not None and raw_mate != 0:
-        mate_in = raw_mate
-        eval_val = _mate_to_eval(raw_mate)
-    elif board.is_checkmate():
-        mate_in = 0
-        eval_val = -MATE_EVAL_MAX if board.turn == chess.WHITE else MATE_EVAL_MAX
-    elif board.is_stalemate() or board.is_insufficient_material():
-        mate_in = None
-        eval_val = 0.0
-    else:
-        mate_in = None
-        eval_val = round((raw_cp if raw_cp is not None else 0) / 100.0, 2)
-
-    alt_evals: List[float] = []
-    candidate_evals: Dict[str, float] = {}
-    for line in alt_lines:
-        if isinstance(line, PositionEvalEvidenceSchema):
-            l_cp, l_mate, l_depth, l_uci = line.score_cp, line.mate_in, line.depth, line.best_move_uci
-        else:
-            l_cp, l_mate, l_depth = line.cp, line.mate, line.depth
-            l_uci = line.pv[0] if line.pv else ""
-        alt_val = _line_to_eval(l_cp, l_mate)
-        if l_depth >= raw_depth - 1:
-            alt_evals.append(alt_val)
-        if l_uci:
-            candidate_evals[l_uci] = alt_val
-
-    if played_line and played_line.best_move_uci:
-        if played_line.mate_in is not None and played_line.mate_in != 0:
-            score: Optional[float] = _mate_to_eval(played_line.mate_in)
-        elif played_line.score_cp is not None:
-            score = played_line.score_cp / 100.0
-        else:
-            score = None
-        if score is not None:
-            try:
-                candidate = chess.Move.from_uci(played_line.best_move_uci)
-                if candidate in board.legal_moves:
-                    candidate_evals[played_line.best_move_uci] = score
-            except ValueError:
-                pass
-
-    return StockfishResult(
-        eval=eval_val,
-        best_move=best_move_san,
-        pv=raw_pv,
-        depth=raw_depth,
-        mate_in=mate_in,
-        alt_evals=alt_evals,
-        candidate_evals=candidate_evals,
-    )
-
-
-def verified_lines_to_stockfish_result(
-    board: chess.Board,
-    lines: List[Line],
-    depth: int,
-) -> StockfishResult:
-    """Convert verified internal `Line` objects to StockfishResult via canonical path."""
-    if not lines:
-        return position_eval_to_stockfish_result(None, board)
-    primary = lines[0]
-    position = ClientPositionEval(
-        fen=board.fen(),
-        cp=primary.cp,
-        mate=primary.mate,
-        depth=min(depth, primary.depth),
-        pv=primary.pv,
-        lines=[
-            ClientLine(multipv=index + 1, cp=line.cp, mate=line.mate, depth=line.depth, pv=line.pv)
-            for index, line in enumerate(lines)
-        ],
-    )
-    return position_eval_to_stockfish_result(position, board)
 
 
 def move_identity(before: chess.Board, move: chess.Move, after: chess.Board) -> PositionDeltaSchema:

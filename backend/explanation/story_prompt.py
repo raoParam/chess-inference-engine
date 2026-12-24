@@ -22,7 +22,23 @@ def build_story_prompt(story: Story, level: str = "intermediate", *, repair: boo
     facts.pop("move_uci")
     facts.pop("claims", None)
     facts.pop("causal", None)
+    plan = story.coaching_plan
     facts.pop("coaching_plan", None)
+    if plan is not None and plan.primary_claim is not None:
+        facts["coaching_plan"] = {
+            "cache_version": plan.cache_version,
+            "evidence_status": plan.evidence_status,
+            "primary_claim": {
+                "claim_id": plan.primary_claim.claim_id,
+                "relation": plan.primary_claim.relation,
+                "roles": plan.primary_claim.roles,
+                "temporal_scope": plan.primary_claim.temporal_scope,
+                "causal_role": plan.primary_claim.causal_role,
+                "validation_status": plan.primary_claim.validation_status,
+                "trigger_san": plan.primary_claim.move_san,
+            },
+            "limitations": list(plan.limitations),
+        }
     for note in facts["key_line"]:
         note.pop("uci", None)
     facts["allowed_moves"] = sorted(set(story.allowed_moves.values()))

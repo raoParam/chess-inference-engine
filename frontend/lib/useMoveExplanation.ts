@@ -11,6 +11,7 @@ import {
 } from "@/lib/api";
 import type { AnalysisEvidence, MoveEvidence, PositionEvalEvidence, MoveExplanationItem } from "@/lib/types/evidence";
 import { cacheMoveExplanation, fingerprintPgn } from "@/lib/analysisStorage";
+import { MATE_EVAL_MAX } from "@/lib/engine/format";
 
 export type MoveExplanationState = "idle" | "loading" | "completed" | "error";
 
@@ -24,11 +25,10 @@ interface Options {
   userProvider?: string;
 }
 
-const MATE_SENTINEL_THRESHOLD = 900;
-const MATE_EVAL_MAX = 1000;
+const MATE_SENTINEL_THRESHOLD = MATE_EVAL_MAX - 100;
 const MAX_CP_CLAMP = 10000;
 
-function decodeEvalScore(raw: number | null | undefined): { score_cp: number | null; mate_in: number | null } {
+export function decodeEvalScore(raw: number | null | undefined): { score_cp: number | null; mate_in: number | null } {
   if (raw === null || raw === undefined || !Number.isFinite(raw)) {
     return { score_cp: null, mate_in: null };
   }
@@ -74,7 +74,6 @@ function evidenceForMove(
       const afterScore = decodeEvalScore(moves[index].eval_after);
       const beforePv = moves[index].continuation?.slice(0, 12) || [];
       const bestUci = beforePv[0] || "";
-      const afterContinuation = moves[index + 1]?.continuation?.slice(0, 12) || [];
       const evalBefore = {
         score_cp: beforeScore.score_cp,
         mate_in: beforeScore.mate_in,
@@ -84,12 +83,13 @@ function evidenceForMove(
         pv: beforePv,
         alt_lines: [],
       } satisfies PositionEvalEvidence;
+      // Do NOT invent after-PV from the next move's continuation; keep fallback honestly partial.
       const evalAfter = {
         score_cp: afterScore.score_cp,
         mate_in: afterScore.mate_in,
         depth: moves[index].analysis_depth || 0,
-        best_move_uci: afterContinuation[0] || "",
-        pv: afterContinuation,
+        best_move_uci: "",
+        pv: [],
         alt_lines: [],
       } satisfies PositionEvalEvidence;
       return {

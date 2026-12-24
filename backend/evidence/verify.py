@@ -91,7 +91,15 @@ def _verify_line(root: chess.Board, line: Line, location: str, warnings: list[st
 
     if line.depth < MIN_DEPTH:
         warnings.append("shallow")
-    return replace(line, cp=cp, mate=mate, pv=valid_pv), mate_verified
+    pv_complete = not truncated and (mate is None or mate_verified)
+    return replace(
+        line,
+        cp=cp,
+        mate=mate,
+        pv=valid_pv,
+        mate_verified=mate_verified,
+        pv_complete=pv_complete,
+    ), mate_verified
 
 
 def verify_pack(pack: EvidencePack) -> VerifiedPack:

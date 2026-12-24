@@ -174,16 +174,15 @@ def promotion_threat(ctx: LineContext, trace=None) -> MotifEvidence | None:
             and promote.from_square == move.to_square
             and bool(promote.promotion)
         )
-        # Also detect preexisting 7th/2nd-rank passed pawns that promote within the line
-        # after a supporting move such as 33...Kg7 34.Rc8 Ra7 35.d8=Q.
-        is_supported_preexisting_promotion = (
+        is_preexisting_pawn = (
             bool(promote.promotion)
+            and before.piece_at(promote.from_square) == chess.Piece(chess.PAWN, actor)
             and after.piece_at(promote.from_square) == chess.Piece(chess.PAWN, actor)
             and chess.square_rank(promote.from_square) == (6 if actor else 1)
         )
-        if not is_push_to_seventh and not is_supported_preexisting_promotion:
+        if not is_push_to_seventh and not is_preexisting_pawn:
             if trace is not None:
-                ctx.reject(trace, 'promotion_threat', 'move neither pushes a pawn to the promotion rank nor precedes a supported promotion', ply_index=index)
+                ctx.reject(trace, 'promotion_threat', 'move neither pushes a pawn to the promotion rank nor precedes promotion of a preexisting 7th/2nd-rank pawn', ply_index=index)
             continue
         final = ctx.boards[index + 3]
         if final.piece_type_at(promote.to_square) != promote.promotion:
@@ -193,19 +192,36 @@ def promotion_threat(ctx: LineContext, trace=None) -> MotifEvidence | None:
         pawn = promote.from_square
         destination = promote.to_square
         check = promotion_defence(pawn)
-        if is_supported_preexisting_promotion and not is_push_to_seventh:
-            support_san = before.san(move)
+        if is_preexisting_pawn and not is_push_to_seventh:
+            # Verify whether `move` ACTUALLY added support to the promotion square or pawn
+            # rather than assuming temporal adjacency means causation!
+            defenders_before = len(before.attackers(actor, destination)) + len(before.attackers(actor, pawn))
+            defenders_after = len(after.attackers(actor, destination)) + len(after.attackers(actor, pawn))
+            move_san = before.san(move)
             promo_san = ctx.timeline.plies[index + 2].san
+            if defenders_after > defenders_before:
+                return ctx.evidence(
+                    "supports_promotion", actor, index, [move.to_square, pawn, destination],
+                    [ctx.timeline.plies[index].piece, "pawn", chess.piece_name(promote.promotion)],
+                    {"pawn": name(pawn), "promotion_square": name(destination),
+                     "supporter": name(move.to_square), "support_move": move_san, "preexisting": True},
+                    [f"The pawn on {name(pawn)} is already one step from {name(destination)}.",
+                     f"{move_san} adds protection for promotion, and {promo_san} promotes."],
+                    [responses(after, "block the promotion square", lambda candidate: candidate.to_square == destination, check),
+                     responses(after, "capture the pawn", lambda candidate: candidate.to_square == pawn and after.is_capture(candidate), check),
+                     responses(after, "counter-check", after.gives_check, check)],
+                    f"{move_san} adds support for the {name(pawn)} pawn promoting on {name(destination)} with {promo_san}.",
+                )
             return ctx.evidence(
-                "promotion_threat", actor, index, [move.to_square, pawn, destination],
-                [ctx.timeline.plies[index].piece, "pawn", chess.piece_name(promote.promotion)],
-                {"pawn": name(pawn), "promotion_square": name(destination), "support_move": support_san, "preexisting": True},
-                [f"The pawn on {name(pawn)} is one step from promoting on {name(destination)}.",
-                 f"{support_san} prepares promotion, and {promo_san} promotes."],
+                "preexisting_promotion_threat", actor, index, [pawn, destination],
+                ["pawn", chess.piece_name(promote.promotion)],
+                {"pawn": name(pawn), "promotion_square": name(destination), "preexisting": True},
+                [f"The pawn on {name(pawn)} was already threatening to promote on {name(destination)}.",
+                 f"{promo_san} promotes if the square is not blockaded."],
                 [responses(after, "block the promotion square", lambda candidate: candidate.to_square == destination, check),
                  responses(after, "capture the pawn", lambda candidate: candidate.to_square == pawn and after.is_capture(candidate), check),
                  responses(after, "counter-check", after.gives_check, check)],
-                f"{support_san} supports the {name(pawn)} pawn promoting on {name(destination)} with {promo_san}.",
+                f"The {name(pawn)} pawn already threatens promotion on {name(destination)} ({promo_san}).",
             )
         return ctx.evidence(
             "promotion_threat", actor, index, [pawn, destination], ["pawn", chess.piece_name(promote.promotion)],

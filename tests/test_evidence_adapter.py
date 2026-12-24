@@ -56,6 +56,10 @@ def test_explanation_endpoints_share_verified_story():
     legacy_pack = asdict(pack)
     for key in ("history_uci", "player_rating", "player_level"):
         legacy_pack.pop(key)
+    for group in ("before_lines", "after_lines"):
+        for line in legacy_pack[group]:
+            line.pop("mate_verified", None)
+            line.pop("pv_complete", None)
     with patch("backend.api.routes.analyze.get_explanation", return_value=None):
         client = TestClient(app)
         structured = client.post("/analyze/evidence/explain", json={"move_evidence": data, "classification_override": "BLUNDER"})

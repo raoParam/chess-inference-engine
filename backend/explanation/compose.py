@@ -10,13 +10,13 @@ from typing import Callable
 from backend.evidence.annotate import narrate_line
 from backend.evidence.knowledge import finding_id, terms_for
 from backend.evidence.requirements import mate_escapes, POSITIVE
-from backend.evidence.types import MotifEvidence, MoveEffect, Story
+from backend.evidence.types import CoachingPlan, MotifEvidence, MoveEffect, Story
 from backend.explanation.guard import failure_class, guard_verdict, only_immediate_mate_defence, normalise_moves, parse_json_object
 from backend.explanation.llm_generator import get_explanation, LAST_ATTEMPTS, ATTEMPT_VALIDATOR
 from backend.explanation.story_prompt import build_story_prompt
 
 CACHE_LIMIT = 512
-CACHE_VERSION = "v2"
+CACHE_VERSION = "v3"
 _cache: OrderedDict = OrderedDict()
 _lock = Lock()
 
@@ -94,7 +94,59 @@ def _better_move(story: Story) -> str:
     return ""
 
 
+def compose_from_plan(plan: CoachingPlan, *, story: Story | None = None) -> dict[str, str]:
+    """Authoritative renderer consuming CoachingPlan primary_claim & causal_comparison."""
+    primary = plan.primary_claim
+    if primary is not None and primary.validated and primary.relation == "blocks_promotion":
+        negative = plan.classification in {"INACCURACY", "MISTAKE", "BLUNDER", "MISS"}
+        promo_sq = primary.roles.get("pawn", {}).get("square", "")
+        headline = "Missed promotion blockade" if negative else "Blockades promotion square"
+        exposed_note = ""
+        if plan.supporting_claims:
+            promo_claim = next(
+                (c for c in plan.supporting_claims if c.kind in ("supports_promotion", "preexisting_promotion_threat", "promotion_threat")),
+                None,
+            )
+            if promo_claim and promo_claim.fact:
+                exposed_note = f"After {plan.played_san}, {promo_claim.fact} " if negative else ""
+        because = f"{exposed_note}Better was {plan.preferred_san}: {primary.fact}" if negative and plan.preferred_san else primary.fact
+        if not promo_sq:
+            lesson = "Blockade dangerous passed pawns on their promotion square."
+        else:
+            lesson = "Stop advanced passed pawns by occupying the promotion square."
+        return {
+            "headline": headline,
+            "because": because.strip(),
+            "line": " ".join(plan.proof_line_san),
+            "lesson": lesson,
+        }
+    if story is None:
+        if primary is None or primary.causal_role in ("UNKNOWN", "OBSERVED"):
+            return {
+                "headline": "This move needs a closer look",
+                "because": f"{plan.mover.title()} played {plan.played_san}. The reason may be a few moves deep.",
+                "line": " ".join(plan.proof_line_san),
+                "lesson": "Compare the strongest replies before choosing a move.",
+            }
+        return {
+            "headline": "Verified tactical reason",
+            "because": primary.fact,
+            "line": " ".join(plan.proof_line_san),
+            "lesson": "Verify the key threat before choosing your move.",
+        }
+    return _compose_from_story_legacy(story)
+
+
 def compose_from_story(story: Story) -> dict[str, str]:
+    """Delegate to plan-driven composition when a verified CoachingPlan is present."""
+    if story.coaching_plan is not None:
+        plan_primary = story.coaching_plan.primary_claim
+        if plan_primary is not None and plan_primary.validated and plan_primary.relation == "blocks_promotion":
+            return compose_from_plan(story.coaching_plan, story=story)
+    return _compose_from_story_legacy(story)
+
+
+def _compose_from_story_legacy(story: Story) -> dict[str, str]:
     """Give a verified coaching explanation and, for a mistake, an alternative."""
     term = next((term for term in terms_for(story) if term["id"] == finding_id(story.main)), None)
     color = story.mover.title()
@@ -203,7 +255,8 @@ def explain_story(story: Story, level: str = "intermediate", *, use_llm: bool = 
         if trace is not None:
             trace["guard"] = {"passed": None, "reason": "Deterministic explanation; no LLM call"}
         return draft, "template"
-    key = (CACHE_VERSION, story.fen_before, story.move_uci, story.type, finding_id(story.main), level)
+    plan_id = story.coaching_plan.plan_id if story.coaching_plan else ""
+    key = (CACHE_VERSION, plan_id, story.fen_before, story.move_uci, story.type, finding_id(story.main), level, user_provider or "")
     fingerprint = json.dumps(asdict(story), sort_keys=True, ensure_ascii=False)
     with _lock:
         cached = _cache.get(key)
