@@ -9,6 +9,8 @@ import {
   encodeSharePayload,
   pickFeaturedPosition,
 } from "@/lib/shareGame";
+import { useChessTheme } from "@/lib/ChessThemeContext";
+import { getCustomAvatar } from "@/lib/avatars";
 
 interface ShareGameModalProps {
   open: boolean;
@@ -37,6 +39,7 @@ export default function ShareGameModal({
   result,
   precomputedToken,
 }: ShareGameModalProps) {
+  const { boardTheme, pieceTheme } = useChessTheme();
   const [token, setToken] = useState<string>(precomputedToken || "");
   const [imageLoaded, setImageLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,14 +62,19 @@ export default function ShareGameModal({
       return;
     }
 
+    const resolvedWhiteAvatar = white?.avatar || getCustomAvatar(white?.name);
+    const resolvedBlackAvatar = black?.avatar || getCustomAvatar(black?.name);
+
     const payload = createSharePayload({
       pgn,
       moves,
       fens,
-      white,
-      black,
+      white: white ? { ...white, avatar: resolvedWhiteAvatar } : undefined,
+      black: black ? { ...black, avatar: resolvedBlackAvatar } : undefined,
       openingName,
       result,
+      boardTheme,
+      pieceTheme,
     });
     void encodeSharePayload(payload).then((encoded) => {
       if (!cancelled) setToken(encoded);
@@ -74,7 +82,7 @@ export default function ShareGameModal({
     return () => {
       cancelled = true;
     };
-  }, [open, precomputedToken, pgn, moves, fens, white, black, openingName, result]);
+  }, [open, precomputedToken, pgn, moves, fens, white, black, openingName, result, boardTheme, pieceTheme]);
 
   useEffect(() => {
     if (!open) return;

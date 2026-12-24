@@ -20,11 +20,53 @@ export const SHARE_CODE_TO_GRADE: Record<string, string> = Object.fromEntries(
   Object.entries(SHARE_GRADE_TO_CODE).map(([grade, code]) => [code, grade])
 );
 
+export const BOARD_THEME_TO_CODE: Record<string, string> = {
+  forest: "f",
+  walnut: "w",
+  slate: "s",
+  graphite: "g",
+};
+export const CODE_TO_BOARD_THEME: Record<string, string> = Object.fromEntries(
+  Object.entries(BOARD_THEME_TO_CODE).map(([k, v]) => [v, k])
+);
+
+export const PIECE_THEME_TO_CODE: Record<string, string> = {
+  maestro: "m",
+  wood: "w",
+  glass: "g",
+  merida: "r",
+  staunty: "s",
+  sahne: "h",
+  chessnut: "c",
+  minimal: "n",
+};
+export const CODE_TO_PIECE_THEME: Record<string, string> = Object.fromEntries(
+  Object.entries(PIECE_THEME_TO_CODE).map(([k, v]) => [v, k])
+);
+
+export const BOARD_THEME_PALETTE: Record<string, { light: string; dark: string }> = {
+  forest: { light: "#e9edcf", dark: "#769653" },
+  walnut: { light: "#efdab4", dark: "#a77956" },
+  slate: { light: "#e1e8ed", dark: "#688499" },
+  graphite: { light: "#e1ded8", dark: "#777b80" },
+};
+
+export const PIECE_THEME_DIR: Record<string, string> = {
+  maestro: "maestro",
+  wood: "wood",
+  glass: "glass",
+  merida: "merida",
+  staunty: "staunty",
+  sahne: "sahne",
+  chessnut: "chessnut",
+  minimal: "",
+};
+
 export interface CompactSharePayload {
   v: 1;
-  /** Compact movetext PGN (stripped of clock comments & bulky headers) */
+  /** Compact movetext PGN (space-separated SAN without move numbers) */
   p: string;
-  /** [name, rating, localAvatarOrNull] */
+  /** [name, rating, compactAvatarOrNull] */
   w: [string, number | null, string | null];
   b: [string, number | null, string | null];
   /** Per-ply 1-char classification codes */
@@ -37,10 +79,10 @@ export interface CompactSharePayload {
   o?: string;
   /** Result string: "1-0" | "0-1" | "1/2-1/2" | "*" */
   r?: string;
-  /** Accuracy [white, black] rounded to 0.1 */
-  a?: [number | null, number | null];
-  /** Estimated game rating [white, black] */
-  g?: [number | null, number | null];
+  /** 1-char board theme code */
+  bt?: string;
+  /** 1-char piece theme code */
+  pt?: string;
 }
 
 export interface FeaturedPosition {
@@ -65,6 +107,8 @@ export interface DecodedShareGame {
   report: ReturnType<typeof calculateGameReport>;
   result: string;
   openingName?: string;
+  boardTheme: string;
+  pieceTheme: string;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -110,11 +154,34 @@ function parseNumericRating(value?: string | number | null): number | null {
 
 function sanitizeAvatarForShare(avatar?: string | null): string | null {
   if (!avatar) return null;
-  // Only allow short relative asset paths so share URLs stay compact and safe.
+  const presetMatch = avatar.match(/^\/avatars\/avatar-(\d{3})\.svg$/);
+  if (presetMatch) return `a${Number(presetMatch[1])}`;
+  if (/^a\d{1,3}$/.test(avatar)) return avatar;
   if (/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(avatar) && avatar.length <= 80) {
     return avatar;
   }
   return null;
+}
+
+export function resolveShareAvatarPath(name: string, compactOrPath?: string | null): string {
+  if (compactOrPath) {
+    const shortMatch = compactOrPath.match(/^a(\d{1,3})$/);
+    if (shortMatch) {
+      const idx = Math.max(0, Math.min(255, Number(shortMatch[1])));
+      return `/avatars/avatar-${String(idx).padStart(3, "0")}.svg`;
+    }
+    if (/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(compactOrPath)) {
+      return compactOrPath;
+    }
+  }
+  // Exact same deterministic FNV-1a fallback as frontend/lib/avatars.ts
+  const clean = (name || "player").trim().toLowerCase() || "player";
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    hash = Math.imul(hash ^ clean.charCodeAt(i), 16777619);
+  }
+  const index = String((hash >>> 0) % 256).padStart(3, "0");
+  return `/avatars/avatar-${index}.svg`;
 }
 
 function clampEvalTenths(value?: number): number {
@@ -129,17 +196,12 @@ export function extractCompactMovetext(pgn: string): string {
   try {
     const chess = new Chess();
     chess.loadPgn(pgn);
-    const history = chess.history();
-    const parts: string[] = [];
-    for (let i = 0; i < history.length; i++) {
-      if (i % 2 === 0) parts.push(`${Math.floor(i / 2) + 1}.${history[i]}`);
-      else parts.push(history[i]);
-    }
-    return parts.join(" ");
+    return chess.history().join(" ");
   } catch {
     return pgn
       .replace(/\[[^\]]*\]/g, " ")
       .replace(/\{[^}]*\}/g, " ")
+      .replace(/\d+\.+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -204,18 +266,18 @@ export function createSharePayload(options: {
   black?: AnalysisPlayer;
   openingName?: string;
   result?: string;
+  boardTheme?: string;
+  pieceTheme?: string;
 }): CompactSharePayload {
-  const { pgn, moves, fens, white, black, openingName, result } = options;
-  const report = calculateGameReport(moves, fens, {
-    white: white?.rating,
-    black: black?.rating,
-  });
+  const { pgn, moves, white, black, openingName, result, boardTheme, pieceTheme } = options;
 
   const codes = moves
     .map((m) => SHARE_GRADE_TO_CODE[m.classification?.toUpperCase() || ""] || "_")
     .join("");
   const evals = moves.map((m) => clampEvalTenths(m.eval_after));
   const e0 = moves.length ? clampEvalTenths(moves[0].eval_before) : 0;
+  const bt = boardTheme ? BOARD_THEME_TO_CODE[boardTheme] : undefined;
+  const pt = pieceTheme ? PIECE_THEME_TO_CODE[pieceTheme] : undefined;
 
   return {
     v: 1,
@@ -235,11 +297,8 @@ export function createSharePayload(options: {
     ...(e0 !== 0 ? { e0 } : {}),
     ...(openingName ? { o: openingName.slice(0, 60) } : {}),
     ...(result && ["1-0", "0-1", "1/2-1/2"].includes(result) ? { r: result } : {}),
-    a: [
-      report.white.accuracy !== null ? Math.round(report.white.accuracy * 10) / 10 : null,
-      report.black.accuracy !== null ? Math.round(report.black.accuracy * 10) / 10 : null,
-    ],
-    g: [report.white.rating, report.black.rating],
+    ...(bt ? { bt } : {}),
+    ...(pt ? { pt } : {}),
   };
 }
 
@@ -286,8 +345,8 @@ export async function decodeShareToken(token: string): Promise<CompactSharePaylo
       e0: typeof parsed.e0 === "number" ? parsed.e0 : 0,
       o: typeof parsed.o === "string" ? parsed.o : undefined,
       r: typeof parsed.r === "string" ? parsed.r : undefined,
-      a: Array.isArray(parsed.a) ? [parsed.a[0] ?? null, parsed.a[1] ?? null] : undefined,
-      g: Array.isArray(parsed.g) ? [parsed.g[0] ?? null, parsed.g[1] ?? null] : undefined,
+      bt: typeof parsed.bt === "string" ? parsed.bt : undefined,
+      pt: typeof parsed.pt === "string" ? parsed.pt : undefined,
     };
   } catch {
     return null;
@@ -323,8 +382,20 @@ export function pickFeaturedPosition(
 export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame | null {
   try {
     const chess = new Chess();
-    chess.loadPgn(payload.p);
-    const verboseMoves = chess.history({ verbose: true });
+    const verboseMoves = (() => {
+      // Support both compact space-separated SAN ("e4 e5 Nf3") and full PGN movetext
+      const raw = payload.p.trim();
+      if (!raw) return [];
+      const numbered = /\d+\./.test(raw)
+        ? raw
+        : raw
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((san, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}.${san}` : san))
+            .join(" ");
+      chess.loadPgn(numbered);
+      return chess.history({ verbose: true });
+    })();
     if (!verboseMoves.length) return null;
 
     const replay = new Chess();
@@ -404,15 +475,17 @@ export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame
       };
     });
 
+    const whiteName = payload.w[0] || "White";
+    const blackName = payload.b[0] || "Black";
     const white: AnalysisPlayer = {
-      name: payload.w[0] || "White",
+      name: whiteName,
       rating: payload.w[1] ?? undefined,
-      avatar: payload.w[2] ?? undefined,
+      avatar: resolveShareAvatarPath(whiteName, payload.w[2]),
     };
     const black: AnalysisPlayer = {
-      name: payload.b[0] || "Black",
+      name: blackName,
       rating: payload.b[1] ?? undefined,
-      avatar: payload.b[2] ?? undefined,
+      avatar: resolveShareAvatarPath(blackName, payload.b[2]),
     };
 
     const result =
@@ -459,6 +532,8 @@ export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame
       report,
       result,
       openingName: payload.o,
+      boardTheme: (payload.bt && CODE_TO_BOARD_THEME[payload.bt]) || "walnut",
+      pieceTheme: (payload.pt && CODE_TO_PIECE_THEME[payload.pt]) || "merida",
     };
   } catch {
     return null;
@@ -468,22 +543,30 @@ export function hydrateShareGame(payload: CompactSharePayload): DecodedShareGame
 export function buildEvalGraphPolyline(moves: MoveAnalysis[], width: number, height: number): {
   areaPath: string;
   midY: number;
+  dots: Array<{ x: number; y: number; grade: string }>;
 } {
   const midY = height / 2;
   if (!moves.length) {
-    return { areaPath: `M 0 ${midY} L ${width} ${midY} L ${width} ${height} L 0 ${height} Z`, midY };
+    return { areaPath: `M 0 ${midY} L ${width} ${midY} L ${width} ${height} L 0 ${height} Z`, midY, dots: [] };
   }
+  const DOT_GRADES = new Set(["BRILLIANT", "GREAT", "INACCURACY", "MISTAKE", "MISS", "BLUNDER"]);
   const points: string[] = [];
+  const dots: Array<{ x: number; y: number; grade: string }> = [];
   const startChance = whiteWinChance(moves[0].eval_before ?? 0);
   points.push(`0,${(height - (startChance / 100) * height).toFixed(1)}`);
   moves.forEach((m, i) => {
     const chance = whiteWinChance(m.eval_after ?? 0);
-    const x = (((i + 1) / moves.length) * width).toFixed(1);
-    const y = (height - (chance / 100) * height).toFixed(1);
-    points.push(`${x},${y}`);
+    const xNum = ((i + 1) / moves.length) * width;
+    const yNum = height - (chance / 100) * height;
+    points.push(`${xNum.toFixed(1)},${yNum.toFixed(1)}`);
+    const grade = (m.classification || "").toUpperCase();
+    if (DOT_GRADES.has(grade)) {
+      dots.push({ x: Math.max(4, Math.min(width - 4, xNum)), y: Math.max(4, Math.min(height - 4, yNum)), grade });
+    }
   });
   return {
     areaPath: `M ${points.join(" L ")} L ${width},${height} L 0,${height} Z`,
     midY,
+    dots,
   };
 }
