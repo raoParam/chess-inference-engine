@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { MoveAnalysis } from "@/lib/api";
 import type { AnalysisPlayer } from "@/components/AnalysisWorkspace";
 import {
@@ -43,8 +43,16 @@ export default function ShareGameModal({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageError, setImageError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const requestedRef = useRef(false);
+
+  // Keep latest props in a ref so object reference churn in parent never re-triggers POST /api/share
+  const latestDataRef = useRef({ pgn, moves, white, black, openingName, result, boardTheme, pieceTheme });
+  useEffect(() => {
+    latestDataRef.current = { pgn, moves, white, black, openingName, result, boardTheme, pieceTheme };
+  });
 
   const featured = useMemo(() => pickFeaturedPosition(fens, moves), [fens, moves]);
   const exportPgn = useMemo(
@@ -53,31 +61,40 @@ export default function ShareGameModal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      requestedRef.current = false;
+      return;
+    }
+    if (requestedRef.current) return;
+    requestedRef.current = true;
+
     let cancelled = false;
     setFeedback(null);
     setCreateError(null);
     setImageLoaded(false);
+    setImageError(false);
 
     if (precomputedShareId) {
       setShareId(precomputedShareId);
+      setCreating(false);
       return;
     }
 
     setShareId("");
     setCreating(true);
-    const resolvedWhiteAvatar = white?.avatar || getCustomAvatar(white?.name);
-    const resolvedBlackAvatar = black?.avatar || getCustomAvatar(black?.name);
+    const snap = latestDataRef.current;
+    const resolvedWhiteAvatar = snap.white?.avatar || getCustomAvatar(snap.white?.name);
+    const resolvedBlackAvatar = snap.black?.avatar || getCustomAvatar(snap.black?.name);
 
     const payload = createSharePayload({
-      pgn,
-      moves,
-      white: white ? { ...white, avatar: resolvedWhiteAvatar } : undefined,
-      black: black ? { ...black, avatar: resolvedBlackAvatar } : undefined,
-      openingName,
-      result,
-      boardTheme,
-      pieceTheme,
+      pgn: snap.pgn,
+      moves: snap.moves,
+      white: snap.white ? { ...snap.white, avatar: resolvedWhiteAvatar } : undefined,
+      black: snap.black ? { ...snap.black, avatar: resolvedBlackAvatar } : undefined,
+      openingName: snap.openingName,
+      result: snap.result,
+      boardTheme: snap.boardTheme,
+      pieceTheme: snap.pieceTheme,
     });
 
     fetch("/api/share", {
@@ -110,7 +127,7 @@ export default function ShareGameModal({
     return () => {
       cancelled = true;
     };
-  }, [open, precomputedShareId, pgn, moves, white, black, openingName, result, boardTheme, pieceTheme]);
+  }, [open, precomputedShareId]);
 
   useEffect(() => {
     if (!open) return;
@@ -275,17 +292,23 @@ export default function ShareGameModal({
               <p className="text-sm font-semibold text-red-300">{createError}</p>
               <p className="text-xs text-[#a8a6a2]">You can still copy or export the PGN below.</p>
             </div>
+          ) : imageError ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center gap-2">
+              <p className="text-sm font-semibold text-[#e0deda]">Preview image could not load</p>
+              <p className="text-xs text-[#a8a6a2]">Your share link and PGN export still work below.</p>
+            </div>
           ) : (!shareId || creating || !imageLoaded) ? (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-[#a8a6a2] motion-safe:animate-pulse">
               {creating ? "Creating short share link…" : "Generating preview card…"}
             </div>
           ) : null}
-          {shareId && !createError && (
+          {shareId && !createError && !imageError && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={ogImageUrl}
               alt="Game review share card preview"
               onLoad={() => setImageLoaded(true)}
+              onError={() => setImageError(true)}
               className={`w-full h-full object-cover transition-opacity duration-200 ${
                 imageLoaded ? "opacity-100" : "opacity-0"
               }`}

@@ -100,12 +100,24 @@ export default function ProfilePage(): React.JSX.Element {
                     type="button"
                     onClick={() => setAvatarPickerOpen(true)}
                     aria-label="Change avatar"
-                    className="relative size-14 rounded-2xl overflow-hidden bg-[#1b1a17] border border-[#484541] hover:border-[#81b64c] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+                    title="Change avatar"
+                    className="group relative size-14 shrink-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
                   >
-                    {activeAvatar && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={activeAvatar} alt="Your avatar" className="size-full object-cover" />
-                    )}
+                    <span className="block size-full rounded-2xl overflow-hidden bg-[#1b1a17] border border-[#484541] group-hover:border-[#81b64c] transition-colors">
+                      {activeAvatar && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={activeAvatar} alt="Your avatar" className="size-full object-cover" />
+                      )}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-1 -right-1 size-6 grid place-items-center rounded-full bg-[#81b64c] text-[#1d2817] ring-2 ring-[#262522] shadow-md group-hover:bg-[#95c95f] transition-colors"
+                    >
+                      <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                      </svg>
+                    </span>
                   </button>
                   <div className="min-w-0">
                     <h2 className="text-sm font-bold text-white">Avatar</h2>
@@ -308,17 +320,25 @@ export default function ProfilePage(): React.JSX.Element {
                 type="button"
                 onClick={() => setAvatarPickerOpen(true)}
                 aria-label="Change avatar"
-                title="Click to pick or upload an avatar"
-                className="group relative w-20 h-20 rounded-2xl overflow-hidden bg-[#1b1a17] border border-[#363430] hover:border-[#81b64c] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+                title="Change avatar"
+                className="group relative w-20 h-20 rounded-2xl shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={activeAvatar || getFallbackAvatarUrl(username)}
-                  alt=""
-                  className="w-full h-full object-cover"
-                />
-                <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[10px] font-bold text-white py-0.5 text-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  Edit
+                <span className="block w-full h-full rounded-2xl overflow-hidden bg-[#1b1a17] border border-[#363430] group-hover:border-[#81b64c] transition-colors">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={activeAvatar || getFallbackAvatarUrl(username)}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1 -right-1 size-7 grid place-items-center rounded-full bg-[#81b64c] text-[#1d2817] ring-2 ring-[#262522] shadow-md group-hover:bg-[#95c95f] transition-colors"
+                >
+                  <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
                 </span>
               </button>
               <div className="flex-1 min-w-0 text-center sm:text-left">

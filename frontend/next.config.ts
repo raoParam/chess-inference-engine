@@ -1,5 +1,13 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  outputFileTracingIncludes: {
+    "/api/og/game": [
+      "./public/pieces/**/*",
+      "./public/avatars/**/*",
+      "./public/bots/**/*",
+      "./public/icon.png",
+    ],
+  },
   async redirects() {
     return [
       {
