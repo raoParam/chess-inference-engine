@@ -25,11 +25,11 @@ export const metadata = {
   },
   icons: {
     icon: [
+      { url: "/fevicon.png", type: "image/png" },
       { url: "/icon.png", type: "image/png" },
-      { url: "/favicon.ico" },
     ],
-    shortcut: "/icon.png",
-    apple: "/icon.png",
+    shortcut: "/fevicon.png",
+    apple: "/fevicon.png",
   },
 };
 
