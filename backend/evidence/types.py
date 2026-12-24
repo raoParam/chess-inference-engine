@@ -13,6 +13,14 @@ class Line:
     depth: int
     pv: list[str]
 
+    @property
+    def score_kind(self) -> Literal["MATE", "CP", "UNKNOWN"]:
+        if self.mate is not None:
+            return "MATE"
+        if self.cp is not None:
+            return "CP"
+        return "UNKNOWN"
+
 
 @dataclass
 class Threat:
@@ -46,6 +54,8 @@ class VerifiedPack:
     eval_basis: str = "after_lines[0]"
     compensation: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    evidence_status: Literal["FULL", "PARTIAL", "INVALID"] = "FULL"
+    mate_verified: bool = False
 
 
 @dataclass
@@ -238,6 +248,54 @@ class RequiredFact:
 
 
 @dataclass
+class ChessClaim:
+    claim_id: str
+    kind: str
+    relation: str
+    subjects: list[dict[str, str]]
+    event_fen: str
+    root_fen: str
+    ply_index: int
+    line: Literal["played", "best", "threat"]
+    temporal_scope: Literal["preexisting", "immediate", "delayed", "not_observed"]
+    causal_role: Literal[
+        "CAUSES", "ENABLES", "ALLOWS", "PREVENTS",
+        "FAILS_TO_PREVENT", "PREEXISTS", "OBSERVED_ONLY", "UNPROVEN",
+    ]
+    evidence_refs: list[str]
+    certainty: float
+    validated: bool = False
+
+
+@dataclass
+class CausalComparison:
+    root_fen: str
+    played_move_uci: str
+    best_move_uci: str | None
+    primary_relation: Literal[
+        "CAUSES", "ENABLES", "ALLOWS", "PREVENTS",
+        "FAILS_TO_PREVENT", "PREEXISTS", "OBSERVED_ONLY", "UNPROVEN",
+    ]
+    summary: str
+    played_ply_index: int = 0
+    trigger_move_san: str | None = None
+    evidence_status: Literal["FULL", "PARTIAL", "INVALID"] = "FULL"
+
+
+@dataclass
+class CoachingPlan:
+    plan_id: str
+    primary_claim: ChessClaim | None
+    supporting_claims: list[ChessClaim]
+    causal_comparison: CausalComparison | None
+    preferred_san: str
+    proof_line_san: list[str]
+    evidence_status: Literal["FULL", "PARTIAL", "INVALID"]
+    limitations: list[str]
+    cache_version: str = "v2"
+
+
+@dataclass
 class Story:
     type: Literal["TACTICAL", "STATIC", "UNEXPLAINED", "NONE"]
     main: MotifEvidence | StaticFinding | MoveEffect | None
@@ -261,3 +319,6 @@ class Story:
     named_line: str | None = None
     opening_name: str | None = None
     material_swing: int = 0
+    claims: list[ChessClaim] = field(default_factory=list)
+    causal: CausalComparison | None = None
+    coaching_plan: CoachingPlan | None = None

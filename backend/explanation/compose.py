@@ -16,6 +16,7 @@ from backend.explanation.llm_generator import get_explanation, LAST_ATTEMPTS, AT
 from backend.explanation.story_prompt import build_story_prompt
 
 CACHE_LIMIT = 512
+CACHE_VERSION = "v2"
 _cache: OrderedDict = OrderedDict()
 _lock = Lock()
 
@@ -114,13 +115,17 @@ def compose_from_story(story: Story) -> dict[str, str]:
                 label = label.lower()
             mating = story.proof_line_san[-1]
             winner = color if finding.side == "mover" else ("Black" if color == "White" else "White")
-            headline = f"{winner} delivers checkmate" if finding.side == "mover" else f"{color} allows checkmate"
-            if negative and finding.line == "best":
-                headline = "Missed checkmate"
-                because = f"{mating} is {label}, which {story.played_san} misses. " + _escape_text(finding)
+            if story.classification == "FORCED" and finding.side != "mover":
+                headline = "Only legal move"
+                because = f"{story.played_san} is forced; {mating} is {label}. " + _escape_text(finding)
             else:
-                after = f"After {story.played_san}, " if negative and mating != story.played_san else ""
-                because = f"{after}{mating} is {label}. " + _escape_text(finding)
+                headline = f"{winner} delivers checkmate" if finding.side == "mover" else f"{color} allows checkmate"
+                if negative and finding.line == "best":
+                    headline = "Missed checkmate"
+                    because = f"{mating} is {label}, which {story.played_san} misses. " + _escape_text(finding)
+                else:
+                    after = f"After {story.played_san}, " if negative and mating != story.played_san else ""
+                    because = f"{after}{mating} is {label}. " + _escape_text(finding)
         elif finding.motif_id == "hanging_piece":
             owner = color if finding.side == "mover" else ("Black" if color == "White" else "White")
             headline = f"{owner} hangs the {finding.pieces[0]}"
@@ -198,7 +203,7 @@ def explain_story(story: Story, level: str = "intermediate", *, use_llm: bool = 
         if trace is not None:
             trace["guard"] = {"passed": None, "reason": "Deterministic explanation; no LLM call"}
         return draft, "template"
-    key = (story.fen_before, story.move_uci, story.type, finding_id(story.main), level)
+    key = (CACHE_VERSION, story.fen_before, story.move_uci, story.type, finding_id(story.main), level)
     fingerprint = json.dumps(asdict(story), sort_keys=True, ensure_ascii=False)
     with _lock:
         cached = _cache.get(key)

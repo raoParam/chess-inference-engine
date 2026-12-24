@@ -17,7 +17,9 @@ from backend.evidence.ledger import build_ledger
 from backend.evidence.static.effects import describe_move_effects
 from backend.evidence.static.finder import find_static
 from backend.evidence.timeline import replay
-from backend.evidence.types import MotifEvidence, MoveEffect, Story, VerifiedPack
+from backend.evidence.types import (
+    CausalComparison, ChessClaim, CoachingPlan, MotifEvidence, MoveEffect, Story, VerifiedPack,
+)
 from backend.evidence.requirements import required_facts_for
 from backend.inference.classifier import verified_classification
 
@@ -140,6 +142,7 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
     eligible = _dedupe(eligible)
     eligible.sort(key=lambda item: (
         item.impact.mate_in is None,
+        item.motif_id != "promotion_threat",
         item.motif_id not in {"forcing_attack", "sacrificial_fork"},
         item.motif_id not in ATTACK_MOTIFS,
         -max(abs(item.impact.material_swing) / 9, abs(impact)),
@@ -239,6 +242,85 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         story.proof_pieces = sorted(set(story.proof_pieces))
         story.proof_squares = sorted(set(story.proof_squares))
     story.required_facts = required_facts_for(story)
+    # Build typed ChessClaim records, CausalComparison, and CoachingPlan (Phase C2/C3/C5).
+    claims: list[ChessClaim] = []
+    for idx, item in enumerate([story.main, *story.support]):
+        if item is None:
+            continue
+        if isinstance(item, MotifEvidence):
+            ply_idx = item.ply_index
+            temporal = "immediate" if ply_idx <= 1 else "delayed"
+            if ply_idx == 0:
+                causal_role = "CAUSES"
+            elif item.line == "played" and item.side == "opponent":
+                causal_role = "ALLOWS"
+            elif item.line == "best" and item.side == "mover":
+                causal_role = "PREVENTS"
+            elif ply_idx >= 2:
+                causal_role = "ENABLES"
+            else:
+                causal_role = "OBSERVED_ONLY"
+            trigger_san = (
+                story.key_line[ply_idx].san
+                if story.key_line and 0 <= ply_idx < len(story.key_line)
+                else None
+            )
+            subjects = [
+                {"piece": piece, "square": item.squares[p_i] if p_i < len(item.squares) else ""}
+                for p_i, piece in enumerate(item.pieces)
+            ]
+            if item.motif_id == "pin" and item.roles.get("pinner"):
+                relation = "pins"
+            elif item.motif_id == "fork":
+                relation = "forks"
+            elif item.motif_id == "promotion_threat":
+                relation = "promotes"
+            elif item.impact.mate_in is not None:
+                relation = "mates"
+            else:
+                relation = item.motif_id
+            claims.append(ChessClaim(
+                claim_id=f"{item.motif_id}:{item.line}:{ply_idx}:{idx}",
+                kind=item.motif_id,
+                relation=relation,
+                subjects=subjects,
+                event_fen=verified.pack.fen_before,
+                root_fen=verified.pack.fen_before,
+                ply_index=ply_idx,
+                line=item.line,
+                temporal_scope=temporal,
+                causal_role=causal_role,
+                evidence_refs=[trigger_san] if trigger_san else [],
+                certainty=item.certainty,
+                validated=True,
+            ))
+    story.claims = claims
+    primary_claim = claims[0] if claims else None
+    story.causal = CausalComparison(
+        root_fen=verified.pack.fen_before,
+        played_move_uci=verified.pack.move_uci,
+        best_move_uci=verified.best_line[0] if verified.best_line else None,
+        primary_relation=primary_claim.causal_role if primary_claim else "OBSERVED_ONLY",
+        summary=story.main.fact if story.main else "",
+        played_ply_index=primary_claim.ply_index if primary_claim else 0,
+        trigger_move_san=(
+            story.key_line[primary_claim.ply_index].san
+            if primary_claim and story.key_line and 0 <= primary_claim.ply_index < len(story.key_line)
+            else None
+        ),
+        evidence_status=verified.evidence_status,
+    )
+    story.coaching_plan = CoachingPlan(
+        plan_id=f"plan:{verified.pack.fen_before[:16]}:{verified.pack.move_uci}:{story.type}",
+        primary_claim=primary_claim,
+        supporting_claims=claims[1:],
+        causal_comparison=story.causal,
+        preferred_san=story.preferred_san,
+        proof_line_san=list(story.proof_line_san),
+        evidence_status=verified.evidence_status,
+        limitations=list(verified.warnings),
+        cache_version="v2",
+    )
     if trace is not None:
         trace["router"].append(f"Selected {story.type} ({getattr(story.main, 'motif_id', getattr(story.main, 'effect_id', getattr(story.main, 'feature_id', None)))}) for {line_name} line.")
     return story

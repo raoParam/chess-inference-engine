@@ -24,6 +24,26 @@ interface Options {
   userProvider?: string;
 }
 
+const MATE_SENTINEL_THRESHOLD = 900;
+const MATE_EVAL_MAX = 1000;
+const MAX_CP_CLAMP = 10000;
+
+function decodeEvalScore(raw: number | null | undefined): { score_cp: number | null; mate_in: number | null } {
+  if (raw === null || raw === undefined || !Number.isFinite(raw)) {
+    return { score_cp: null, mate_in: null };
+  }
+  if (Math.abs(raw) >= MATE_SENTINEL_THRESHOLD) {
+    const sign = raw > 0 ? 1 : -1;
+    const dist = Math.max(0, Math.round(MATE_EVAL_MAX - Math.abs(raw)));
+    return { score_cp: null, mate_in: dist === 0 ? 0 : sign * dist };
+  }
+  const cp = Math.round(raw * 100);
+  return {
+    score_cp: Math.max(-MAX_CP_CLAMP, Math.min(MAX_CP_CLAMP, cp)),
+    mate_in: null,
+  };
+}
+
 function evidenceForMove(
   pgn: string,
   moves: MoveAnalysis[],
@@ -50,20 +70,26 @@ function evidenceForMove(
       const before = replay.fen();
       const played = replay.move(history[i].san);
       if (!played) return null;
+      const beforeScore = decodeEvalScore(moves[index].eval_before);
+      const afterScore = decodeEvalScore(moves[index].eval_after);
+      const beforePv = moves[index].continuation?.slice(0, 12) || [];
+      const bestUci = beforePv[0] || "";
+      const afterContinuation = moves[index + 1]?.continuation?.slice(0, 12) || [];
       const evalBefore = {
-        score_cp: Math.round((moves[index].eval_before || 0) * 100),
-        mate_in: null,
+        score_cp: beforeScore.score_cp,
+        mate_in: beforeScore.mate_in,
         depth: moves[index].analysis_depth || 0,
-        best_move_uci: moves[index].best_move || "",
-        pv: moves[index].continuation?.slice(0, 20) || [],
+        best_move_uci: bestUci,
+        best_move_san: moves[index].best_move || undefined,
+        pv: beforePv,
         alt_lines: [],
       } satisfies PositionEvalEvidence;
       const evalAfter = {
-        score_cp: Math.round((moves[index].eval_after || 0) * 100),
-        mate_in: null,
+        score_cp: afterScore.score_cp,
+        mate_in: afterScore.mate_in,
         depth: moves[index].analysis_depth || 0,
-        best_move_uci: "",
-        pv: [],
+        best_move_uci: afterContinuation[0] || "",
+        pv: afterContinuation,
         alt_lines: [],
       } satisfies PositionEvalEvidence;
       return {
@@ -76,6 +102,7 @@ function evidenceForMove(
         eval_before: evalBefore,
         eval_after: evalAfter,
         stage: moves[index].analysis_stage === 2 ? 2 : 1,
+        history_uci: history.slice(0, index).map((h) => `${h.from}${h.to}${h.promotion || ""}`),
       };
     }
     replay.move(history[i].san);

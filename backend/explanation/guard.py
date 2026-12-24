@@ -287,6 +287,34 @@ def guard_verdict(output: str | dict | None, story: Story, *, check_copy: bool =
         if not re.search(r"\b(?:deeper line|few moves deep|several moves deep|moves deeper)\b", data["because"], re.I):
             return False, "unexplained story lacks deeper-line wording"
     if isinstance(story.main, MotifEvidence):
+        # Relationship-aware pin role check: prevent attributing the pin to the piece behind
+        # (e.g., claiming White's rook on a1 pins White's pawn on c3 when Black's bishop on e5 pins it).
+        if story.main.motif_id == "pin":
+            pinner_sq = (story.main.roles.get("pinner") or "").lower()
+            behind_sq = (story.main.roles.get("behind") or "").lower()
+            pinned_sq = (story.main.roles.get("pinned") or "").lower()
+            if pinner_sq and behind_sq:
+                for subject_sq, verb, target_sq in re.findall(
+                    r"\b(?:king|queen|rook|bishop|knight|pawn)\s+(?:on\s+)?([a-h][1-8])\s+(pins?|is\s+pinning)\s+(?:the\s+|white'?s?\s+|black'?s?\s+)?(?:king|queen|rook|bishop|knight|pawn)(?:\s+on\s+([a-h][1-8]))?",
+                    prose_text,
+                    re.I,
+                ):
+                    if subject_sq.lower() == behind_sq or (subject_sq.lower() != pinner_sq):
+                        return False, "incorrect pin role attribution"
+                    if target_sq and pinned_sq and target_sq.lower() != pinned_sq:
+                        return False, "incorrect pin target attribution"
+                for target_sq, pinner_claim in re.findall(
+                    r"\b(?:king|queen|rook|bishop|knight|pawn)\s+(?:on\s+)?([a-h][1-8])\s+is\s+pinned\s+by\s+(?:the\s+|white'?s?\s+|black'?s?\s+)?(?:king|queen|rook|bishop|knight|pawn)\s+(?:on\s+)?([a-h][1-8])",
+                    prose_text,
+                    re.I,
+                ):
+                    if pinner_claim.lower() != pinner_sq or (pinned_sq and target_sq.lower() != pinned_sq):
+                        return False, "incorrect pin role attribution"
+        # Temporal attribution check: a delayed discovered check/attack at ply >= 2
+        # must not be falsely described as immediately happening on ply 0 ("The move uncovers...").
+        if story.main.motif_id in {"discovered_check", "discovered_attack"} and story.main.ply_index >= 2:
+            if re.search(r"\bthe move uncovers\b", prose_text, re.I):
+                return False, "delayed tactic attributed directly to ply 0"
         headline = required_capture_headline(story)
         if headline:
             owner = headline.split()[0].lower()

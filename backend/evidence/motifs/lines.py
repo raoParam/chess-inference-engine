@@ -96,15 +96,18 @@ def discovered_attack(ctx: LineContext, trace=None) -> MotifEvidence | None:
                 continue
             slider_name = chess.piece_name(after.piece_type_at(slider))
             target_name = chess.piece_name(after.piece_type_at(target))
+            trigger_san = before.san(move)
+            lead = f"Later, {trigger_san}" if index > 0 else trigger_san
             return ctx.evidence(
                 "discovered_attack", actor, index, [move.from_square, slider, target],
                 [ctx.timeline.plies[index].piece, slider_name, target_name],
-                {"slider": name(slider), "target": name(target), "vacated": name(move.from_square)},
+                {"slider": name(slider), "target": name(target), "vacated": name(move.from_square),
+                 "trigger_san": trigger_san, "delayed": index > 0},
                 ["Moving the piece opens the attack.",
                  "The target was shielded before the move.",
                  f"{reply.san(capture)} wins the exposed piece."],
                 _ray_counters(after, slider, target, material_defence(after, [target])),
-                f"The move uncovers the {slider_name}'s attack on the {target_name} on {name(target)}, which is then captured.",
+                f"{lead} uncovers the {slider_name}'s attack on the {target_name} on {name(target)}, which is then captured.",
             )
     return None
 
@@ -125,14 +128,17 @@ def discovered_check(ctx: LineContext, trace=None) -> MotifEvidence | None:
                     ctx.reject(trace, 'discovered_check', 'target != king or slider not in after.checkers()', ply_index=index)
                 continue
             piece = chess.piece_name(after.piece_type_at(slider))
+            trigger_san = ply.san
+            lead = f"Later, {trigger_san}" if index > 0 else trigger_san
             return ctx.evidence(
                 "discovered_check", before.turn, index, [move.from_square, slider, king],
                 [ply.piece, piece, "king"],
-                {"checker": name(slider), "king": name(king), "vacated": name(move.from_square)},
+                {"checker": name(slider), "king": name(king), "vacated": name(move.from_square),
+                 "trigger_san": trigger_san, "delayed": index > 0},
                 ["The stationary slider was blocked by the moved piece.",
                  "Once the piece moves, the hidden attack becomes check."],
                 _ray_counters(after, slider, king, mate_defence),
-                f"The move uncovers check from the {piece} on {name(slider)}.",
+                f"{lead} uncovers check from the {piece} on {name(slider)}.",
             )
     return None
 

@@ -20,6 +20,9 @@ def build_story_prompt(story: Story, level: str = "intermediate", *, repair: boo
     facts.pop("notes")
     facts.pop("ep_loss")
     facts.pop("move_uci")
+    facts.pop("claims", None)
+    facts.pop("causal", None)
+    facts.pop("coaching_plan", None)
     for note in facts["key_line"]:
         note.pop("uci", None)
     facts["allowed_moves"] = sorted(set(story.allowed_moves.values()))

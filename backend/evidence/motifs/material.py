@@ -168,22 +168,45 @@ def promotion_threat(ctx: LineContext, trace=None) -> MotifEvidence | None:
         actor = before.turn
         move = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         promote = chess.Move.from_uci(ctx.timeline.plies[index + 2].uci)
-        if before.piece_type_at(move.from_square) != chess.PAWN or chess.square_rank(move.to_square) != (6 if actor else 1):
+        is_push_to_seventh = (
+            before.piece_type_at(move.from_square) == chess.PAWN
+            and chess.square_rank(move.to_square) == (6 if actor else 1)
+            and promote.from_square == move.to_square
+            and bool(promote.promotion)
+        )
+        # Also detect preexisting 7th/2nd-rank passed pawns that promote within the line
+        # after a supporting move such as 33...Kg7 34.Rc8 Ra7 35.d8=Q.
+        is_supported_preexisting_promotion = (
+            bool(promote.promotion)
+            and after.piece_at(promote.from_square) == chess.Piece(chess.PAWN, actor)
+            and chess.square_rank(promote.from_square) == (6 if actor else 1)
+        )
+        if not is_push_to_seventh and not is_supported_preexisting_promotion:
             if trace is not None:
-                ctx.reject(trace, 'promotion_threat', 'before.piece_type_at(move.from_square) != chess.PAWN or chess.square_rank(move.to_square) != (6 if actor else 1)', ply_index=index)
-            continue
-        if promote.from_square != move.to_square or not promote.promotion:
-            if trace is not None:
-                ctx.reject(trace, 'promotion_threat', 'promote.from_square != move.to_square or not promote.promotion', ply_index=index)
+                ctx.reject(trace, 'promotion_threat', 'move neither pushes a pawn to the promotion rank nor precedes a supported promotion', ply_index=index)
             continue
         final = ctx.boards[index + 3]
         if final.piece_type_at(promote.to_square) != promote.promotion:
             if trace is not None:
                 ctx.reject(trace, 'promotion_threat', 'final.piece_type_at(promote.to_square) != promote.promotion', ply_index=index)
             continue
-        pawn = move.to_square
+        pawn = promote.from_square
         destination = promote.to_square
         check = promotion_defence(pawn)
+        if is_supported_preexisting_promotion and not is_push_to_seventh:
+            support_san = before.san(move)
+            promo_san = ctx.timeline.plies[index + 2].san
+            return ctx.evidence(
+                "promotion_threat", actor, index, [move.to_square, pawn, destination],
+                [ctx.timeline.plies[index].piece, "pawn", chess.piece_name(promote.promotion)],
+                {"pawn": name(pawn), "promotion_square": name(destination), "support_move": support_san, "preexisting": True},
+                [f"The pawn on {name(pawn)} is one step from promoting on {name(destination)}.",
+                 f"{support_san} prepares promotion, and {promo_san} promotes."],
+                [responses(after, "block the promotion square", lambda candidate: candidate.to_square == destination, check),
+                 responses(after, "capture the pawn", lambda candidate: candidate.to_square == pawn and after.is_capture(candidate), check),
+                 responses(after, "counter-check", after.gives_check, check)],
+                f"{support_san} supports the {name(pawn)} pawn promoting on {name(destination)} with {promo_san}.",
+            )
         return ctx.evidence(
             "promotion_threat", actor, index, [pawn, destination], ["pawn", chess.piece_name(promote.promotion)],
             {"pawn": name(pawn), "promotion_square": name(destination)},

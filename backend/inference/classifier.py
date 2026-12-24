@@ -318,26 +318,62 @@ def verified_classification(verified, opening_book_hit=False):
     delta = PositionDeltaSchema(move_uci=move.uci(), move_san=board.san(move),
                                 **extract_piece_movement(board, move, after))
 
-    def score(line, position):
+    def score(line, position) -> float | None:
         if position.is_checkmate():
             return MATE_EVAL_MAX if not position.turn else -MATE_EVAL_MAX
         if position.is_stalemate() or position.is_insufficient_material():
             return 0.0
         if line and line.mate:
             return (1 if line.mate > 0 else -1) * (MATE_EVAL_MAX - min(99, abs(line.mate)))
-        return (line.cp or 0) / 100 if line else 0.0
+        if line and line.cp is not None:
+            return line.cp / 100
+        return None
 
     root = pack.before_lines[0] if pack.before_lines else None
     played = verified.played_eval
-    before_result = StockfishResult(score(root, board), verified.best_line[0] if verified.best_line else "",
-                                    verified.best_line, root.depth if root else 0,
-                                    alt_evals=[score(line, board) for line in pack.before_lines[1:] if root and line.depth >= root.depth - 1],
-                                    candidate_evals={line.pv[0]: score(line, board) for line in pack.before_lines if line.pv})
+    raw_before = score(root, board)
+    raw_after = score(played, after)
+    before_score = raw_before if raw_before is not None else 0.0
+    after_score = raw_after if raw_after is not None else before_score
+    before_result = StockfishResult(
+        before_score,
+        verified.best_line[0] if verified.best_line else "",
+        verified.best_line,
+        root.depth if root else 0,
+        alt_evals=[
+            val for line in pack.before_lines[1:]
+            if root and line.depth >= root.depth - 1 and (val := score(line, board)) is not None
+        ],
+        candidate_evals={
+            line.pv[0]: val for line in pack.before_lines
+            if line.pv and (val := score(line, board)) is not None
+        },
+    )
     # The verifier already chose the score basis; its depth must not trigger a second selection.
-    after_result = StockfishResult(score(played, after), "", verified.reply_line,
-                                   played.depth if played else 0)
+    after_result = StockfishResult(
+        after_score,
+        "",
+        verified.reply_line,
+        played.depth if played else 0,
+    )
+    # If after score is genuinely unknown on a non-terminal position, avoid manufacturing a blunder.
+    if raw_after is None:
+        return classify_with_loss(
+            delta,
+            before_result,
+            after_result,
+            points=(expected_points(before_score, board.turn, pack.player_rating),
+                    expected_points(before_score, board.turn, pack.player_rating)),
+            fen_before=pack.fen_before,
+            player_rating=pack.player_rating,
+            player_level=pack.player_level,
+            opening_book_hit=opening_book_hit,
+        )
     # Use the selected score directly, including a shallower unmatched search.
-    points = (expected_points(before_result.eval, board.turn, pack.player_rating), expected_points(after_result.eval, board.turn, pack.player_rating))
+    points = (
+        expected_points(before_result.eval, board.turn, pack.player_rating),
+        expected_points(after_result.eval, board.turn, pack.player_rating),
+    )
     return classify_with_loss(delta, before_result, after_result, points=points, fen_before=pack.fen_before,
                               player_rating=pack.player_rating, player_level=pack.player_level,
                               opening_book_hit=opening_book_hit)

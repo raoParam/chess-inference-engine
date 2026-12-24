@@ -11,10 +11,16 @@ venv/
 env/
 ENV/
 
-# Environment variables
+# Environment variables & secrets
 .env
 .env.*
+*.env
 !.env.example
+!*.env.example
+*.pem
+*.key
+*.jks
+*.keystore
 
 # Python tooling
 .pytest_cache/
@@ -58,10 +64,21 @@ build/
 # Temporary files
 *.tmp
 *.temp
+playwright-*.png
 backend_audit_dump.txt
 frontend_dump.txt
 *_dump.txt
 backend/scripts/
+
+# Android build artifacts
+*.apk
+*.aab
+
+# Local reference / untracked design assets
+/public/
+frontend/public/chesslysis/
+frontend/public/desktop/
+frontend/public/fevicon-2.png
 
 # Local development
 .local/
@@ -73,3 +90,8 @@ frontend/CLAUDE.md
 # Local puzzle dataset and validation reports
 /data/
 /reports/
+
+# Private execution specification and local reports
+/TASKS.md
+/IMPLEMENTATION_REPORT.md
+/VALIDATION_REPORT.md
