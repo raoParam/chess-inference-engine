@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import {
   explainEvidenceMove,
+  toUserFriendlyError,
+  UserFacingError,
   withMoveExplanation,
   type MoveAnalysis,
 } from "@/lib/api";
@@ -150,7 +152,7 @@ export function useMoveExplanation({
         undefined,
         moves[index].classification
       );
-      if (!result.explanation) throw new Error("The coaching service returned no explanation.");
+      if (!result.explanation) throw new UserFacingError("No coaching explanation is available for this move yet.");
 
       const base = moves[index];
       const updated: MoveAnalysis = {
@@ -167,7 +169,7 @@ export function useMoveExplanation({
       }
       return true;
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not generate coaching explanation.";
+      const message = toUserFriendlyError(err, "Could not generate a coaching explanation right now. Please try again.");
       setStates((current) => ({ ...current, [index]: "error" }));
       setErrors((current) => ({ ...current, [index]: message }));
       return false;

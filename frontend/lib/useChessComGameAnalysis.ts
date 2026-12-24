@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parsePgn, scanGame, FAST_PRESET, buildAnalysisEvidence, type PositionEval, type ScanProgress } from "@/lib/engine/gameAnalysis";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
-import { analyzeGameWithEvals, normalizeMoveAnalysis, type GameAnalysisResponse } from "@/lib/api";
+import { analyzeGameWithEvals, normalizeMoveAnalysis, toUserFriendlyError, type GameAnalysisResponse } from "@/lib/api";
 import {
   ANALYSIS_SCHEMA_VERSION,
   fingerprintPgn,
@@ -169,7 +169,7 @@ export function useChessComGameAnalysis(
       return result;
     } catch (err) {
       if (controller.signal.aborted) return null;
-      const message = err instanceof Error ? err.message : "Analysis failed.";
+      const message = toUserFriendlyError(err, "Analysis couldn't be completed right now. Please try again.");
       if (cachedBefore?.status === "completed" && cachedBefore.analysis) {
         await putAnalysis(cachedBefore);
       } else {

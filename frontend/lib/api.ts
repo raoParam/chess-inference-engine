@@ -1,3 +1,43 @@
+export class UserFacingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UserFacingError";
+  }
+}
+
+const INTERNAL_ERROR_PATTERN =
+  /localhost|127\.0\.0\.1|:\d{4,5}|https?:\/\/|backend|uvicorn|econnrefused|enotfound|failed to fetch|networkerror|traceback|syntaxerror|typeerror/i;
+
+export function toUserFriendlyError(err: unknown, fallback = "Something went wrong. Please try again."): string {
+  if (err instanceof UserFacingError) return err.message;
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  if (/abort|timeout|timed out|failed to fetch|networkerror|econnrefused|load failed/i.test(raw)) {
+    return "The service is temporarily unavailable. Please try again in a moment.";
+  }
+  if (process.env.NODE_ENV === "development" && raw) {
+    console.error("[Chesslysis API]", err);
+  }
+  return fallback;
+}
+
+async function readSafeError(res: Response, fallback: string): Promise<UserFacingError> {
+  if (res.status === 400 || res.status === 404 || res.status === 422) {
+    try {
+      const data = await res.json();
+      const detail = typeof data?.detail === "string" ? data.detail.trim() : "";
+      if (detail && detail.length <= 180 && !INTERNAL_ERROR_PATTERN.test(detail)) {
+        return new UserFacingError(detail);
+      }
+    } catch {
+      // Ignore malformed JSON bodies
+    }
+  }
+  if (res.status === 429) {
+    return new UserFacingError("Too many requests right now. Please wait a moment and try again.");
+  }
+  return new UserFacingError(fallback);
+}
+
 /**
  * API Client for Chess Inferential Engine
  */
@@ -370,14 +410,16 @@ async function requestWithRetry(
     }
   }
 
-  // Friendly error message if backend is spinning up
+  if (process.env.NODE_ENV === "development" && lastError) {
+    console.error("[Chesslysis API] request failed:", lastError);
+  }
   const errStr = lastError instanceof Error ? lastError.message : String(lastError);
-  if (errStr.includes("abort") || errStr.includes("Failed to fetch") || errStr.includes("NetworkError")) {
-    throw new Error(
-      "Cannot connect to analysis backend server. If using cloud backend, it may be waking up (please retry in a few seconds), or ensure the local backend server is running on http://localhost:8000."
+  if (/abort|timeout|failed to fetch|networkerror|load failed|econnrefused/i.test(errStr)) {
+    throw new UserFacingError(
+      "The service is temporarily unavailable. Please try again in a moment."
     );
   }
-  throw lastError || new Error("Failed to communicate with analysis server");
+  throw new UserFacingError("Unable to reach the service right now. Please try again.");
 }
 
 export function toClientPosition(e: EngineEval, stage: 1 | 2) {
@@ -403,12 +445,7 @@ export async function analyzeEvidenceGame(
   );
 
   if (!res.ok) {
-    let detail = "Failed to analyze game evidence";
-    try {
-      const data = await res.json();
-      detail = data.detail || detail;
-    } catch {}
-    throw new Error(detail);
+    throw await readSafeError(res, "Unable to analyze this game right now. Please try again.");
   }
 
   return res.json();
@@ -440,8 +477,7 @@ export async function analyzeEvidenceMove(
   );
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || "Failed to analyze move evidence");
+    throw await readSafeError(res, "Unable to analyze this move right now. Please try again.");
   }
 
   return res.json();
@@ -479,8 +515,7 @@ export async function explainEvidenceMove(
   );
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || "Failed to explain move evidence");
+    throw await readSafeError(res, "Unable to generate a coaching explanation right now. Please try again.");
   }
 
   return res.json();
@@ -530,12 +565,7 @@ export async function analyzeGameWithEvals(
     );
 
     if (!res.ok) {
-      let detail = "Failed to analyze game with evals";
-      try {
-        const data = await res.json();
-        detail = data.detail || detail;
-      } catch {}
-      throw new Error(detail);
+      throw await readSafeError(res, "Unable to analyze this game right now. Please try again.");
     }
 
     const fallback = await res.json();
@@ -558,7 +588,7 @@ export async function streamGame(
     onEvent({ type: "done", moves: res.moves, summary: res.summary });
   } catch (err: unknown) {
     if (signal?.aborted) return;
-    onEvent({ type: "error", message: err instanceof Error ? err.message : "Analysis failed" });
+    onEvent({ type: "error", message: toUserFriendlyError(err, "Analysis couldn't be completed. Please try again.") });
   }
 }
 
@@ -609,8 +639,7 @@ export async function explainMove(
   );
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || "Failed to explain move");
+    throw await readSafeError(res, "Unable to generate a coaching explanation right now. Please try again.");
   }
 
   return res.json();
@@ -639,8 +668,7 @@ export async function analyzeGame(
   );
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(errorData.detail || "Failed to analyze game");
+    throw await readSafeError(res, "Unable to analyze this game right now. Please try again.");
   }
 
   return res.json();
