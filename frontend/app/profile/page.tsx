@@ -7,6 +7,7 @@ import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import AppearanceSettings from "@/components/AppearanceSettings";
 import AvatarPickerModal from "@/components/AvatarPickerModal";
+import QuickGuideModal from "@/components/QuickGuideModal";
 import ProfileStatistics from "@/components/ProfileStatistics";
 import LearningStreakCard from "@/components/LearningStreakCard";
 import { useChessCom } from "@/lib/ChessComContext";
@@ -21,6 +22,7 @@ export default function ProfilePage(): React.JSX.Element {
   const [newAccountInput, setNewAccountInput] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [favouriteError, setFavouriteError] = useState("");
   const activeAvatar = useUserAvatar(username || "guest");
   const [analysisMode, setAnalysisMode] = useState<"none" | "setup" | "import">("none");
@@ -134,6 +136,21 @@ export default function ProfilePage(): React.JSX.Element {
               </div>
               <AppearanceSettings />
             </div>
+            <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-white">User guide &amp; move legend</h2>
+                <p className="mt-0.5 text-xs sm:text-sm text-[#b9b6af]">
+                  See what Brilliant, Great, Best, Miss, and Blunder badges mean, plus quick tips.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuideOpen(true)}
+                className="shrink-0 min-h-[42px] rounded-xl border border-[#484541] bg-[#1b1a17] hover:border-[#81b64c] hover:text-[#a5ce76] px-4 py-2 text-xs font-bold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+              >
+                Open Guide
+              </button>
+            </section>
             <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6">
               <h2 className="text-base font-bold text-white">Favourite games</h2>
               {favourites.length === 0 ? <p className="mt-3 text-sm text-[#b9b6af]">Save a game from its review to find it here.</p> :
@@ -619,6 +636,7 @@ export default function ProfilePage(): React.JSX.Element {
         onClose={() => setAvatarPickerOpen(false)}
         accountKey={username || "guest"}
       />
+      <QuickGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </NavigationShell>
   );
 }

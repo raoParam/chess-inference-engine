@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import NavigationShell from "@/components/NavigationShell";
 import BotAvatar from "@/components/BotAvatar";
 import { MiniBoard } from "@/components/MiniBoard";
+import QuickGuideModal, { hasSeenGuide } from "@/components/QuickGuideModal";
 import { useChessCom } from "@/lib/ChessComContext";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { BOTS } from "@/lib/bots/botConfig";
@@ -107,7 +108,15 @@ export default function HomePage() {
   const [analysisStatuses, setAnalysisStatuses] = useState<Record<string, StoredAnalysisStatus>>({});
   const [openError, setOpenError] = useState<string | null>(null);
   const [currentStreak, setCurrentStreak] = useState<number>(0);
+  const [guideOpen, setGuideOpen] = useState(false);
   const openingGamesRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      if (!hasSeenGuide()) setGuideOpen(true);
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setBotGames(loadBotGames()));
@@ -214,6 +223,19 @@ export default function HomePage() {
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              aria-label="Open quick guide"
+              title="Quick guide & move legend"
+              className="min-h-[44px] min-w-[44px] grid place-items-center rounded-xl text-[#a8a6a2] hover:text-white hover:bg-[#262522] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+            >
+              <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9.5 9.25a2.5 2.5 0 1 1 3.7 2.2c-.8.45-1.2.95-1.2 1.8v.25" />
+                <circle cx="12" cy="16.75" r="0.8" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
             <Link
               href="/profile#streak"
               title={`Learning streak: ${currentStreak} ${currentStreak === 1 ? "day" : "days"}`}
@@ -347,15 +369,29 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Compact Horizontal Free Board Analysis Action */}
+        {/* Prominent Free Board Analysis Action */}
         <Link
           href="/analyse"
-          className="rounded-xl bg-[#262522] sm:border sm:border-[#363430] hover:bg-[#2f2d28] sm:hover:border-[#81b64c] px-4 min-h-[44px] py-2.5 flex items-center justify-between gap-3 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+          className="rounded-2xl border border-[#3f4a36] bg-gradient-to-r from-[#232b1f] via-[#242320] to-[#201f1c] hover:border-[#81b64c] p-3.5 sm:p-4 flex items-center justify-between gap-3.5 transition-all group shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
         >
-          <span className="text-xs sm:text-sm font-bold text-white group-hover:text-[#a5ce76]">
-            Free Board Analysis
-          </span>
-          <span className="text-xs font-extrabold text-[#a5ce76] shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="size-11 sm:size-12 rounded-xl bg-[#81b64c]/15 border border-[#81b64c]/35 grid place-items-center shrink-0 text-[#a5ce76]">
+              <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-white group-hover:text-[#a5ce76] transition-colors truncate">
+                Free Board Analysis
+              </h2>
+              <p className="text-xs text-[#b4b1a9] mt-0.5">
+                <span className="sm:hidden">Analyze any position live</span>
+                <span className="hidden sm:inline">Analyze any PGN, FEN, or live variation with Stockfish &amp; AI coach.</span>
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 min-h-[38px] inline-flex items-center rounded-xl bg-[#81b64c] group-hover:bg-[#72a342] px-3.5 sm:px-4 text-xs font-extrabold text-[#1d2817] transition-colors whitespace-nowrap">
             Open Board →
           </span>
         </Link>
@@ -497,6 +533,7 @@ export default function HomePage() {
           )}
         </section>
       </div>
+      <QuickGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </NavigationShell>
   );
 }

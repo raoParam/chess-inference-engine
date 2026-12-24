@@ -72,6 +72,7 @@ export default function ShareGameModal({
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const requestedRef = useRef(false);
+  const cachedImageFileRef = useRef<File | null>(null);
 
   // Keep latest props in a ref so object reference churn in parent never re-triggers POST /api/share
   const latestDataRef = useRef({ pgn, moves, white, black, openingName, result, boardTheme, pieceTheme });
@@ -167,6 +168,31 @@ export default function ShareGameModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (!open || !shareId || !imageLoaded) {
+      cachedImageFileRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    const url = `/api/og/game?id=${encodeURIComponent(shareId)}`;
+    const fileSlug = `${(white?.name || "white").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-vs-${(black?.name || "black").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+    fetch(url)
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!cancelled && blob) {
+          cachedImageFileRef.current = new File([blob], `chesslysis-${fileSlug}.png`, {
+            type: "image/png",
+          });
+        }
+      })
+      .catch(() => {
+        // Non-fatal: share falls back to link + promo text
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, shareId, imageLoaded, white?.name, black?.name]);
+
   if (!open) return null;
 
   const sharePath = shareId ? `/share/${encodeURIComponent(shareId)}` : "";
@@ -175,6 +201,10 @@ export default function ShareGameModal({
       ? `${window.location.origin}${sharePath}`
       : sharePath;
   const ogImageUrl = shareId ? `/api/og/game?id=${encodeURIComponent(shareId)}` : "";
+  const promoText = featured?.isBrilliant
+    ? `I found a brilliant move (${featured.san}!!) — review my game on Chesslysis!`
+    : "Review my game on Chesslysis!";
+  const fullShareMessage = shareUrl ? `${promoText}\n${shareUrl}` : promoText;
 
   const slug = `${(white?.name || "white").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-vs-${(black?.name || "black").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
@@ -185,8 +215,8 @@ export default function ShareGameModal({
   const handleCopyLink = async () => {
     if (!shareUrl) return;
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      flash("ok", "Share link copied!");
+      await navigator.clipboard.writeText(fullShareMessage);
+      flash("ok", "Share message & link copied!");
     } catch {
       flash("err", "Could not copy link.");
     }
@@ -238,41 +268,48 @@ export default function ShareGameModal({
   };
 
   const handleNativeShare = async () => {
-    if (!shareUrl || !ogImageUrl) return;
+    if (!shareUrl) return;
     setBusy("share");
     try {
       if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        // Try sharing the rendered PNG image + just the link in text.
-        try {
-          const res = await fetch(ogImageUrl);
-          if (res.ok) {
-            const blob = await res.blob();
-            const file = new File([blob], `chesslysis-${slug}.png`, { type: "image/png" });
-            if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-              await navigator.share({
-                files: [file],
-                text: shareUrl,
-              });
-              flash("ok", "Shared!");
-              return;
-            }
+        // Use the preloaded File synchronously inside the tap gesture so Android/iOS
+        // preserves transient user activation and opens WhatsApp/LinkedIn/X share sheet.
+        const file = cachedImageFileRef.current;
+        if (file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: "Chesslysis Game Review",
+              text: fullShareMessage,
+            });
+            flash("ok", "Shared!");
+            return;
+          } catch (err) {
+            if (err instanceof DOMException && err.name === "AbortError") return;
+            // Fall through to link + text share
           }
-        } catch (err) {
-          if (err instanceof DOMException && err.name === "AbortError") return;
-          // Fall through to link-only share
         }
 
-        await navigator.share({ url: shareUrl });
+        await navigator.share({
+          title: "Chesslysis Game Review",
+          text: promoText,
+          url: shareUrl,
+        });
         flash("ok", "Shared!");
         return;
       }
 
-      // Desktop fallback: copy link
-      await navigator.clipboard.writeText(shareUrl);
-      flash("ok", "Share link copied!");
+      // Desktop fallback: copy promo message + link
+      await navigator.clipboard.writeText(fullShareMessage);
+      flash("ok", "Share message & link copied!");
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      flash("err", "Could not share right now.");
+      try {
+        await navigator.clipboard.writeText(fullShareMessage);
+        flash("ok", "Share message & link copied!");
+      } catch {
+        flash("err", "Could not share right now.");
+      }
     } finally {
       setBusy(null);
     }
@@ -280,7 +317,7 @@ export default function ShareGameModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
