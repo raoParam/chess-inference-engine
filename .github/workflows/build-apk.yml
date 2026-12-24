@@ -1,5 +1,8 @@
 name: Build Android APK
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -89,3 +92,19 @@ jobs:
           name: chesslysis-android-apk
           path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+      - name: Prepare stable APK filename
+        run: cp frontend/android/app/build/outputs/apk/debug/app-debug.apk chesslysis.apk
+
+      - name: Publish latest GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Chesslysis Android APK (Latest)
+          body: |
+            Latest Capacitor Android APK pointing to https://chesslysis.vercel.app.
+
+            Normal website updates appear automatically inside the app. Reinstall only when native Android features, plugins, or app icons change.
+          files: chesslysis.apk
+          make_latest: true
