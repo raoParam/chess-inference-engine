@@ -284,48 +284,61 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Daily Puzzle */}
-          <div className="rounded-2xl bg-[#262522] sm:border sm:border-[#363430] p-3.5 flex items-center gap-3.5">
-            <div className="w-[88px] sm:w-28 shrink-0 rounded-xl overflow-hidden bg-[#1b1a17]">
+          {/* Daily Puzzle (Chess.com / History-card inspired layout) */}
+          <div className="rounded-2xl border border-[#373b30] bg-gradient-to-br from-[#242320] to-[#1a1916] hover:border-[#80976a]/70 transition-colors p-3.5 sm:p-4 flex flex-col min-[380px]:flex-row items-stretch gap-3.5 sm:gap-4 shadow-sm">
+            <Link
+              href="/puzzles"
+              aria-label="Open daily puzzle"
+              className="w-full max-w-[240px] mx-auto min-[380px]:mx-0 min-[380px]:w-[144px] sm:w-[168px] lg:w-[176px] shrink-0 rounded-xl overflow-hidden bg-[#1b1a17] ring-1 ring-[#3b3e34] hover:ring-[#81b64c] transition-all self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+            >
               {puzzleLoading ? (
                 <div className="aspect-square motion-safe:animate-pulse bg-[#1b1a17]" />
               ) : dailyPuzzle ? (
                 <MiniBoard fen={dailyPuzzle.initialFen} flipped={dailyPuzzle.playerColor === "black"} />
               ) : (
-                <div className="aspect-square grid place-items-center p-2 text-center text-[11px] text-[#9e9b94]">
+                <div className="aspect-square grid place-items-center p-3 text-center text-xs text-[#9e9b94]">
                   Puzzle offline
                 </div>
               )}
-            </div>
-            <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base font-bold text-white">Daily Puzzle</h2>
+            </Link>
+            <div className="min-w-0 flex-1 flex flex-col justify-between gap-3 py-0.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#a5ce76]">
+                    Daily Puzzle
+                  </span>
                   {dailyPuzzle && (
-                    <span className="text-xs font-mono font-bold text-[#a5ce76] bg-[#1b1a17] px-2 py-0.5 rounded">
+                    <span className="text-xs font-mono font-bold text-[#f0f1e9] bg-[#161512] border border-[#373b30] px-2.5 py-0.5 rounded-md tabular-nums">
                       {dailyPuzzle.rating}
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#a8a6a2] mt-0.5 line-clamp-1">
+                <h2 className="text-base sm:text-lg font-extrabold text-white leading-snug">
+                  {dailyPuzzle
+                    ? `${dailyPuzzle.playerColor === "white" ? "White" : "Black"} to move`
+                    : puzzleError
+                      ? "Puzzle unavailable"
+                      : "Loading puzzle…"}
+                </h2>
+                <p className="text-xs sm:text-[13px] text-[#b4b1a9] leading-relaxed line-clamp-2">
                   {puzzleError
-                    ? "Unavailable right now"
+                    ? "Check your connection and try again shortly."
                     : dailyPuzzle
                       ? puzzleProgress?.status === "solved" || puzzleProgress?.status === "assisted"
-                        ? `${dailyPuzzle.playerColor === "white" ? "White" : "Black"} · ${dailyPuzzle.themes.slice(0, 2).map(formatPuzzleTheme).join(", ")}`
-                        : `${dailyPuzzle.playerColor === "white" ? "White" : "Black"} to move`
-                      : "Loading…"}
+                        ? dailyPuzzle.themes.slice(0, 3).map(formatPuzzleTheme).join(" · ")
+                        : "Find the best tactical move in today’s featured position."
+                      : "Preparing today’s tactic…"}
                 </p>
                 {puzzleProgress && puzzleProgress.status !== "unattempted" && (
-                  <span className="inline-block mt-1 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#81b64c]/15 text-[#a5ce76]">
+                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#81b64c]/20 text-[#b7e88e]">
                     {puzzleProgress.status}
                   </span>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 pt-1">
                 <Link
                   href="/puzzles"
-                  className="min-h-[38px] inline-flex items-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-1.5 text-xs font-extrabold text-[#1d2817] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+                  className="w-full min-[380px]:w-auto min-h-[42px] inline-flex items-center justify-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-5 py-2 text-sm font-extrabold text-[#1d2817] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
                 >
                   {puzzleProgress?.status === "solved" ? "Review Puzzle" : "Solve Puzzle"}
                 </Link>

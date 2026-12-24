@@ -29,6 +29,7 @@ import { useExploreMode } from "@/lib/hooks/useExploreMode";
 import { useBestMoveArrow } from "@/lib/hooks/useBestMoveArrow";
 import { useChessComGameAnalysis } from "@/lib/useChessComGameAnalysis";
 import AnalysisProgressModal from "@/components/AnalysisProgressModal";
+import ShareGameModal from "@/components/ShareGameModal";
 import { useMoveExplanation } from "@/lib/useMoveExplanation";
 
 const EMPTY_ANALYSIS: GameAnalysisResponse = {
@@ -129,6 +130,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const chessComGameUuid: string | null = meta?.chessComGameUuid || null;
 
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">("white");
+  const [shareOpen, setShareOpen] = useState(false);
   const toggleOrientation = () => setBoardOrientation((prev) => (prev === "white" ? "black" : "white"));
 
   // Centralized engine settings
@@ -386,12 +388,14 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   return (
     <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-4 lg:px-4 lg:py-2 max-w-7xl lg:max-w-[1440px] mx-auto w-full gap-3 lg:gap-2">
       <AnalysisHeader showControls={analysisActive}
+        onShare={meta?.pgn && moves.length ? () => setShareOpen(true) : undefined}
         onSettings={() => setShowSettings(true)} onFlipBoard={toggleOrientation} />
 
       <AnalysisWorkspace
         review={{ started: analysisStarted, onChange: setAnalysisStarted }}
         evalPlacement={evalPlacement}
         report={<GameReviewCard moves={moves} fens={mainFens} white={whitePlayer} black={blackPlayer}
+          onShare={meta?.pgn && moves.length ? () => setShareOpen(true) : undefined}
           favourite={{
             id: meta.gameId || chessComGameUuid, pgn: meta.pgn,
             white: { username: whitePlayer.name, rating: whitePlayer.rating },
@@ -534,6 +538,20 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
         loaderAnimation={loaderAnimation}
         onLoaderAnimationChange={setLoaderAnimation}
       />
+
+      {meta?.pgn && (
+        <ShareGameModal
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          pgn={meta.pgn}
+          moves={moves}
+          fens={mainFens}
+          white={whitePlayer}
+          black={blackPlayer}
+          openingName={opening?.name || meta.openingName}
+          openingEco={meta.openingEco}
+        />
+      )}
     </div>
   );
 }

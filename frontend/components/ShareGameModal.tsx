@@ -1,0 +1,323 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import type { MoveAnalysis } from "@/lib/api";
+import type { AnalysisPlayer } from "@/components/AnalysisWorkspace";
+import {
+  buildExportPgn,
+  createSharePayload,
+  encodeSharePayload,
+  pickFeaturedPosition,
+} from "@/lib/shareGame";
+
+interface ShareGameModalProps {
+  open: boolean;
+  onClose: () => void;
+  pgn: string;
+  moves: MoveAnalysis[];
+  fens: string[];
+  white?: AnalysisPlayer;
+  black?: AnalysisPlayer;
+  openingName?: string;
+  openingEco?: string;
+  result?: string;
+  precomputedToken?: string;
+}
+
+export default function ShareGameModal({
+  open,
+  onClose,
+  pgn,
+  moves,
+  fens,
+  white,
+  black,
+  openingName,
+  openingEco,
+  result,
+  precomputedToken,
+}: ShareGameModalProps) {
+  const [token, setToken] = useState<string>(precomputedToken || "");
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const featured = useMemo(() => pickFeaturedPosition(fens, moves), [fens, moves]);
+  const exportPgn = useMemo(
+    () => buildExportPgn({ pgn, white, black, openingName, openingEco, result }),
+    [pgn, white, black, openingName, openingEco, result]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setFeedback(null);
+    setImageLoaded(false);
+
+    if (precomputedToken) {
+      setToken(precomputedToken);
+      return;
+    }
+
+    const payload = createSharePayload({
+      pgn,
+      moves,
+      fens,
+      white,
+      black,
+      openingName,
+      result,
+    });
+    void encodeSharePayload(payload).then((encoded) => {
+      if (!cancelled) setToken(encoded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, precomputedToken, pgn, moves, fens, white, black, openingName, result]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const sharePath = token ? `/share?d=${encodeURIComponent(token)}` : "";
+  const shareUrl =
+    typeof window !== "undefined" && sharePath
+      ? `${window.location.origin}${sharePath}`
+      : sharePath;
+  const ogImageUrl = token ? `/api/og/game?d=${encodeURIComponent(token)}` : "";
+
+  const slug = `${(white?.name || "white").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-vs-${(black?.name || "black").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+
+  const flash = (kind: "ok" | "err", text: string) => {
+    setFeedback({ kind, text });
+  };
+
+  const handleCopyLink = async () => {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      flash("ok", "Share link copied!");
+    } catch {
+      flash("err", "Could not copy link.");
+    }
+  };
+
+  const handleCopyPgn = async () => {
+    try {
+      await navigator.clipboard.writeText(exportPgn);
+      flash("ok", "PGN copied to clipboard!");
+    } catch {
+      flash("err", "Could not copy PGN.");
+    }
+  };
+
+  const handleDownloadPgn = () => {
+    const blob = new Blob([exportPgn], { type: "application/x-chess-pgn;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${slug}.pgn`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    flash("ok", "PGN downloaded!");
+  };
+
+  const handleDownloadImage = async () => {
+    if (!ogImageUrl) return;
+    setBusy("download-img");
+    try {
+      const res = await fetch(ogImageUrl);
+      if (!res.ok) throw new Error("Failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `chesslysis-${slug}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      flash("ok", "Image downloaded!");
+    } catch {
+      flash("err", "Could not download image.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!shareUrl || !ogImageUrl) return;
+    setBusy("share");
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        // Try sharing the rendered PNG image + just the link in text.
+        try {
+          const res = await fetch(ogImageUrl);
+          if (res.ok) {
+            const blob = await res.blob();
+            const file = new File([blob], `chesslysis-${slug}.png`, { type: "image/png" });
+            if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                files: [file],
+                text: shareUrl,
+              });
+              flash("ok", "Shared!");
+              return;
+            }
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          // Fall through to link-only share
+        }
+
+        await navigator.share({ url: shareUrl });
+        flash("ok", "Shared!");
+        return;
+      }
+
+      // Desktop fallback: copy link
+      await navigator.clipboard.writeText(shareUrl);
+      flash("ok", "Share link copied!");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      flash("err", "Could not share right now.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="share-modal-title"
+    >
+      <div className="w-full max-w-2xl rounded-2xl border border-[#3c3a35] bg-[#1e1d1a] p-4 sm:p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="share-modal-title" className="text-base sm:text-lg font-extrabold text-white">
+              Share Game Review &amp; Export PGN
+            </h2>
+            <p className="text-xs text-[#a8a6a2] mt-0.5">
+              {featured
+                ? featured.isBrilliant
+                  ? `Featuring brilliant move ${featured.san}!! with full review card`
+                  : `Featuring final move ${featured.san} with full review card`
+                : "Share your analyzed game without creating an account"}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close share dialog"
+            className="size-9 grid place-items-center rounded-lg text-[#a8a6a2] hover:text-white hover:bg-[#2c2a26] transition-colors shrink-0"
+          >
+            <svg className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Share card preview */}
+        <div className="relative w-full aspect-[1104/624] rounded-xl overflow-hidden bg-[#262522] border border-[#383630]">
+          {(!token || !imageLoaded) && (
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-[#a8a6a2] motion-safe:animate-pulse">
+              Generating preview card…
+            </div>
+          )}
+          {token && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={ogImageUrl}
+              alt="Game review share card preview"
+              onLoad={() => setImageLoaded(true)}
+              className={`w-full h-full object-cover transition-opacity duration-200 ${
+                imageLoaded ? "opacity-100" : "opacity-0"
+              }`}
+            />
+          )}
+        </div>
+
+        {feedback && (
+          <div
+            role="status"
+            className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+              feedback.kind === "ok"
+                ? "bg-[#81b64c]/15 text-[#a5ce76] border border-[#81b64c]/30"
+                : "bg-red-500/15 text-red-300 border border-red-500/30"
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        {/* Primary Share Actions */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={!token || busy === "share"}
+            onClick={() => void handleNativeShare()}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#81b64c] hover:bg-[#72a342] disabled:opacity-50 px-4 text-sm font-extrabold text-[#1d2817] transition-colors"
+          >
+            <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4} aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+            </svg>
+            {busy === "share" ? "Preparing…" : "Share Image & Link"}
+          </button>
+
+          <button
+            type="button"
+            disabled={!token}
+            onClick={() => void handleCopyLink()}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#46433d] bg-[#2a2824] hover:bg-[#34322d] disabled:opacity-50 px-4 text-sm font-bold text-white transition-colors"
+          >
+            <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            Copy Share Link
+          </button>
+        </div>
+
+        {/* Download Image & Export PGN */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            disabled={!token || busy === "download-img"}
+            onClick={() => void handleDownloadImage()}
+            className="min-h-[42px] rounded-xl border border-[#3c3a35] bg-[#262522] hover:bg-[#312f2a] disabled:opacity-50 px-2.5 text-xs font-bold text-[#e0deda] transition-colors"
+          >
+            {busy === "download-img" ? "Saving…" : "Save Image"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyPgn()}
+            className="min-h-[42px] rounded-xl border border-[#3c3a35] bg-[#262522] hover:bg-[#312f2a] px-2.5 text-xs font-bold text-[#e0deda] transition-colors"
+          >
+            Copy PGN
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPgn}
+            className="min-h-[42px] rounded-xl border border-[#3c3a35] bg-[#262522] hover:bg-[#312f2a] px-2.5 text-xs font-bold text-[#e0deda] transition-colors"
+          >
+            Export .pgn
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

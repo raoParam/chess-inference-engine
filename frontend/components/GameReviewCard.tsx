@@ -13,9 +13,10 @@ interface GameReviewCardProps {
   white?: AnalysisPlayer;
   black?: AnalysisPlayer;
   favourite?: FavouriteGame;
+  onShare?: () => void;
 }
 
-export default function GameReviewCard({ moves, fens, white, black, favourite }: GameReviewCardProps) {
+export default function GameReviewCard({ moves, fens, white, black, favourite, onShare }: GameReviewCardProps) {
   const report = useMemo(
     () => calculateGameReport(moves, fens, { white: white?.rating, black: black?.rating }),
     [moves, fens, white?.rating, black?.rating]
@@ -35,6 +36,15 @@ export default function GameReviewCard({ moves, fens, white, black, favourite }:
     <section className="game-review-card" aria-label="Game review">
       <div className="review-card-heading">
         <div><h2>Game review</h2><p>{assessed} of {moves.length} moves analyzed</p></div>
+        <div className="flex items-center gap-1.5">
+        {onShare && <button
+          type="button" className="review-favourite" aria-label="Share game review or export PGN"
+          title="Share game review or export PGN" onClick={onShare}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+          </svg>
+          <span>Share</span>
+        </button>}
         {favourite && <button
           type="button" className="review-favourite" aria-pressed={saved} aria-label={saved ? "Remove from favourites" : "Save to favourites"}
           title={saved ? "Remove from favourites" : "Save to favourites"} onClick={() => {
@@ -46,6 +56,7 @@ export default function GameReviewCard({ moves, fens, white, black, favourite }:
           </svg>
           <span>{saved ? "Saved" : "Save"}</span>
         </button>}
+        </div>
       </div>
       {saveError && <p role="alert" className="text-sm text-red-300">{saveError}</p>}
       <div className="review-chart">
