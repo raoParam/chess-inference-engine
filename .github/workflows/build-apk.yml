@@ -13,13 +13,13 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -41,10 +41,37 @@ jobs:
         with:
           packages: "platform-tools"
 
-      - name: Install Android SDK platform 37
+      - name: Install Android SDK Platform 37 and Build-Tools
         run: |
+          set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+
+          # Find the exact API 37 platform package exposed by sdkmanager (e.g. platforms;android-37.0 or platforms;android-37)
+          PLATFORM_PKG=$(sdkmanager --list 2>/dev/null | awk '{print $1}' | grep -E '^platforms;android-37(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
+          if [ -z "${PLATFORM_PKG}" ]; then
+            echo "API 37 platform not found on stable channel; checking preview channel (--channel=1)..."
+            PLATFORM_PKG=$(sdkmanager --list --channel=1 2>/dev/null | awk '{print $1}' | grep -E '^platforms;android-37(\.[0-9]+)?$' | sort -V | tail -n 1 || true)
+            CHANNEL_ARG="--channel=1"
+          else
+            CHANNEL_ARG=""
+          fi
+
+          if [ -z "${PLATFORM_PKG}" ]; then
+            echo "Available recent platforms:"
+            sdkmanager --list --channel=1 2>/dev/null | awk '{print $1}' | grep '^platforms;android-' | sort -V | tail -n 20 || true
+            exit 1
+          fi
+
+          BUILD_TOOLS_PKG=$(sdkmanager --list ${CHANNEL_ARG} 2>/dev/null | awk '{print $1}' | grep -E '^build-tools;(37|36)\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -z "${BUILD_TOOLS_PKG}" ]; then
+            BUILD_TOOLS_PKG="build-tools;36.0.0"
+          fi
+
+          echo "Installing: ${PLATFORM_PKG} and ${BUILD_TOOLS_PKG}"
+          if [ -n "${CHANNEL_ARG}" ]; then
+            { yes || true; } | sdkmanager ${CHANNEL_ARG} --licenses >/dev/null || true
+          fi
+          { yes || true; } | sdkmanager ${CHANNEL_ARG} "${PLATFORM_PKG}" "${BUILD_TOOLS_PKG}"
 
       - name: Sync Capacitor Android project
         working-directory: frontend
