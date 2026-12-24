@@ -4,7 +4,7 @@ import chess
 
 from backend.evidence.motifs.base import LineContext, capture_gain, captures_square, material_defence, material_phrase, name, responses
 from backend.evidence.motifs.registry import motif
-from backend.evidence.timeline import see
+from backend.evidence.timeline import MATERIAL_VALUES, see
 from backend.evidence.types import MotifEvidence
 
 
@@ -65,9 +65,24 @@ def hanging_piece(ctx: LineContext, trace=None) -> MotifEvidence | None:
         attacker = chess.piece_name(after.piece_type_at(reply.from_square))
         check = material_defence(captured_board, [target], baseline=after)
         guard_roles, guard_facts, guard_pieces = _capture_guard(before, move, reply)
-        loss_fact = f"{before.san(move)} loses the {captured_name} for a {guard_roles['captured_piece']}." if guard_roles else (
-            f"The {attacker} on {name(reply.from_square)} can take the {captured_name} on {name(target)} for free."
-        )
+        if guard_roles:
+            before_victim = before.piece_at(move.to_square)
+            captured_val = MATERIAL_VALUES.get(before_victim.piece_type, 0) if before_victim else 0
+            lost_val = MATERIAL_VALUES.get(victim.piece_type, 0)
+            # An equal trade (e.g. Nxd6 Rxd6+, Bxf4 Qxf4, Nxd5) or winning recapture
+            # (e.g. dxe5 Qxe5 after Nxe5) is NOT a hanging piece lost by `move`.
+            if lost_val <= captured_val:
+                if trace is not None:
+                    ctx.reject(
+                        trace,
+                        "hanging_piece",
+                        f"equal or favorable recapture ({captured_name} val={lost_val} vs captured {guard_roles['captured_piece']} val={captured_val})",
+                        ply_index=index,
+                    )
+                continue
+            loss_fact = f"{before.san(move)} loses the {captured_name} for a {guard_roles['captured_piece']}."
+        else:
+            loss_fact = f"The {attacker} on {name(reply.from_square)} can take the {captured_name} on {name(target)} for free."
         return ctx.evidence(
             "hanging_piece", actor, index, [target, reply.from_square],
             list(dict.fromkeys([captured_name, attacker, *guard_pieces])),

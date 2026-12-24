@@ -244,8 +244,8 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         story.proof_pieces = sorted(set(story.proof_pieces))
         story.proof_squares = sorted(set(story.proof_squares))
     story.required_facts = required_facts_for(story)
-    # P0-1 / P0-2 / P0-3: Convert detected motifs to independently validated ChessClaims,
-    # run predicate-based paired-branch comparison, and select the authoritative CoachingPlan.
+    # Build coaching plan from independently validated ChessClaims, gated by
+    # _select()'s beneficiary/direction eligibility and exact proof-line consistency.
     raw_claims: list[ChessClaim] = []
     for idx, item in enumerate(motifs):
         raw_claims.append(motif_to_claim(item, verified, claim_index=idx))
@@ -253,21 +253,22 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
     story.claims = compared_claims
     story.causal = comparison
 
+    eligible_motif_keys = {
+        (item.motif_id, item.line, item.ply_index) for item in eligible
+    }
+
     from backend.evidence.annotate import narrate_line
     from backend.evidence.knowledge import finding_id, terms_for
     from backend.evidence.requirements import mate_escapes
     from backend.explanation.guard import only_immediate_mate_defence
 
     main_item = story.main
-    term = next((t for t in terms_for(story) if t["id"] == finding_id(main_item)), None)
-    tactic_headline = ""
-    verified_lesson = term["lesson"] if term else ""
-    escape_summary = ""
-    prior_defender_note = ""
-    weak_square_note = ""
-    better_move_note = ""
-    key_reply_text = narrate_line(story.key_line[1:]) if story.type == "UNEXPLAINED" and story.key_line else ""
-    fallback_fact = main_item.fact if main_item is not None else ""
+    key_reply_text = (
+        narrate_line(story.key_line[1:3])
+        if (story.classification in {"INACCURACY", "MISTAKE", "BLUNDER", "MISS"} and story.key_line and len(story.key_line) > 1)
+        else ""
+    )
+    fallback_fact = main_item.fact if (story.type == "STATIC" and main_item is not None) else ""
     has_positional_fact = story.type == "STATIC" and main_item is not None
     if has_positional_fact and isinstance(main_item, MoveEffect):
         played_effects = [e for e in [main_item, *story.support] if isinstance(e, MoveEffect)]
@@ -281,6 +282,8 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
                     parts.append("Key checks: " + " ".join(check_sans) + ".")
         if parts:
             fallback_fact = " ".join(parts)
+
+    better_move_note = ""
     if story.preferred_san and story.preferred_san != story.played_san:
         if isinstance(main_item, MotifEvidence) and only_immediate_mate_defence(main_item) == story.preferred_san:
             better_move_note = f"Better was {story.preferred_san}: the only move that avoided immediate mate."
@@ -290,37 +293,7 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         else:
             better_move_note = f"Better was {story.preferred_san}."
 
-    if isinstance(main_item, MotifEvidence):
-        tactic_headline = term["term"] if term else ""
-        if main_item.motif_id in {"hanging_piece", "bad_exchange"} and main_item.roles.get("capture_defence_fact"):
-            prior_defender_note = main_item.roles["capture_defence_fact"]
-        if main_item.roles.get("weak_square_cause"):
-            weak_square_note = main_item.roles["weak_square_cause"]
-        if main_item.motif_id == "hanging_piece":
-            owner = story.mover.title() if main_item.side == "mover" else ("Black" if story.mover == "white" else "White")
-            tactic_headline = f"{owner} hangs the {main_item.pieces[0]}"
-        elif main_item.motif_id == "missed_capture":
-            tactic_headline = "Missed capture"
-        elif main_item.motif_id == "fork":
-            tactic_headline = "A fork wins material"
-        elif main_item.motif_id in {"forcing_attack", "sacrificial_fork", "king_hunt"}:
-            tactic_headline = {"forcing_attack": "Forcing attack", "sacrificial_fork": "Sacrificial fork", "king_hunt": "King hunt"}[main_item.motif_id]
-            seq_sans = " ".join(n.san for n in story.key_line[1:5]) if story.key_line else ""
-            exposed = next((m for m in [main_item, *story.support] if isinstance(m, MotifEvidence) and m.motif_id in {"exposed_king", "king_hunt"}), None)
-            extra = exposed.fact if exposed else ""
-            if seq_sans or extra:
-                weak_square_note = " ".join(filter(None, [f"{seq_sans} chases the king." if seq_sans else "", extra]))
-        if main_item.impact.mate_in is not None and main_item.roles.get("king"):
-            escape_clauses = [
-                f"{sq} {rel} ({pieces[0]})"
-                for sq, rel, pieces in mate_escapes(main_item)
-                if pieces
-            ]
-            if escape_clauses:
-                escape_summary = "; ".join(escape_clauses) + "."
-            else:
-                escape_summary = f"The king on {main_item.roles['king']} has no escape."
-
+    proof_line_source = line_name if line_name in ("played", "best") else "played"
     story.coaching_plan = build_coaching_plan(
         verified,
         compared_claims,
@@ -333,14 +306,78 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         opening_name=story.opening_name,
         named_line=story.named_line,
         fallback_fact=fallback_fact,
+        better_move_note=better_move_note,
+        key_reply_text=key_reply_text,
+        has_positional_fact=has_positional_fact,
+        eligible_motif_keys=eligible_motif_keys,
+        proof_line_source=proof_line_source,
+        proof_line_uci=list(moves),
+    )
+
+    # Align headline, lesson, prior_defender_note, weak_square_note, and escape_summary
+    # strictly with the SELECTED CoachingPlan.primary_claim (never stale story.main).
+    selected_claim = story.coaching_plan.primary_claim
+    tactic_headline = ""
+    verified_lesson = ""
+    escape_summary = ""
+    prior_defender_note = ""
+    weak_square_note = ""
+
+    matched_motif = None
+    if selected_claim is not None:
+        matched_motif = next(
+            (
+                m for m in motifs
+                if m.motif_id == selected_claim.kind
+                and m.line == selected_claim.line
+                and m.ply_index == selected_claim.ply_index
+            ),
+            None,
+        )
+    elif has_positional_fact and main_item is not None:
+        term = next((t for t in terms_for(story) if t["id"] == finding_id(main_item)), None)
+        verified_lesson = term["lesson"] if term else ""
+
+    if matched_motif is not None:
+        term = next((t for t in terms_for(story) if t["id"] == finding_id(matched_motif)), None)
+        tactic_headline = term["term"] if term else ""
+        verified_lesson = term["lesson"] if term else ""
+        if matched_motif.motif_id in {"hanging_piece", "bad_exchange"} and matched_motif.roles.get("capture_defence_fact"):
+            prior_defender_note = matched_motif.roles["capture_defence_fact"]
+        if matched_motif.roles.get("weak_square_cause"):
+            weak_square_note = matched_motif.roles["weak_square_cause"]
+        if matched_motif.motif_id == "hanging_piece":
+            owner = story.mover.title() if matched_motif.side == "mover" else ("Black" if story.mover == "white" else "White")
+            tactic_headline = f"{owner} hangs the {matched_motif.pieces[0]}"
+        elif matched_motif.motif_id == "missed_capture":
+            tactic_headline = "Missed capture"
+        elif matched_motif.motif_id == "fork":
+            tactic_headline = "A fork wins material"
+        elif matched_motif.motif_id in {"forcing_attack", "sacrificial_fork", "king_hunt"}:
+            tactic_headline = {"forcing_attack": "Forcing attack", "sacrificial_fork": "Sacrificial fork", "king_hunt": "King hunt"}[matched_motif.motif_id]
+            seq_sans = " ".join(n.san for n in story.key_line[1:5]) if story.key_line else ""
+            exposed = next((m for m in [matched_motif, *story.support] if isinstance(m, MotifEvidence) and m.motif_id in {"exposed_king", "king_hunt"}), None)
+            extra = exposed.fact if exposed else ""
+            if seq_sans or extra:
+                weak_square_note = " ".join(filter(None, [f"{seq_sans} chases the king." if seq_sans else "", extra]))
+        if matched_motif.impact.mate_in is not None and matched_motif.roles.get("king"):
+            escape_clauses = [
+                f"{sq} {rel} ({pieces[0]})"
+                for sq, rel, pieces in mate_escapes(matched_motif)
+                if pieces
+            ]
+            if escape_clauses:
+                escape_summary = "; ".join(escape_clauses) + "."
+            else:
+                escape_summary = f"The king on {matched_motif.roles['king']} has no escape."
+
+    story.coaching_plan = replace(
+        story.coaching_plan,
         tactic_headline=tactic_headline,
         verified_lesson=verified_lesson,
         escape_summary=escape_summary,
         prior_defender_note=prior_defender_note,
         weak_square_note=weak_square_note,
-        better_move_note=better_move_note,
-        key_reply_text=key_reply_text,
-        has_positional_fact=has_positional_fact,
     )
     if trace is not None:
         trace["router"].append(f"Selected {story.type} ({getattr(story.main, 'motif_id', getattr(story.main, 'effect_id', getattr(story.main, 'feature_id', None)))}) for {line_name} line.")
@@ -430,10 +467,17 @@ def build_story(verified_pack: VerifiedPack, classification: str | None = None, 
     # Refresh CoachingPlan once weak_square_cause, best_move_story, and opening_name are finalized.
     if story.coaching_plan is not None:
         main_item = story.main
-        weak_square_note = (
-            main_item.roles.get("weak_square_cause", "")
-            if isinstance(main_item, MotifEvidence) else ""
-        ) or story.coaching_plan.weak_square_note
+        primary_claim = story.coaching_plan.primary_claim
+        weak_square_note = story.coaching_plan.weak_square_note
+        if (
+            primary_claim is not None
+            and isinstance(main_item, MotifEvidence)
+            and main_item.motif_id == primary_claim.kind
+            and main_item.line == primary_claim.line
+            and main_item.ply_index == primary_claim.ply_index
+            and main_item.roles.get("weak_square_cause")
+        ):
+            weak_square_note = main_item.roles["weak_square_cause"]
         better_move_note = story.coaching_plan.better_move_note
         if story.preferred_san and story.preferred_san != story.played_san:
             from backend.explanation.guard import only_immediate_mate_defence

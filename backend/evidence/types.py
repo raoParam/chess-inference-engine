@@ -375,6 +375,8 @@ class CoachingPlan:
     weak_square_note: str = ""
     better_move_note: str = ""
     key_reply_text: str = ""
+    proof_line_source: Literal["played", "best"] = "played"
+    proof_line_uci: list[str] = field(default_factory=list)
     cache_version: str = "v4"
 
 

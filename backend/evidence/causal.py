@@ -239,6 +239,15 @@ def _select_render_strategy(
             return "DIRECT_TACTIC"
         if primary.assertion_kind == "COUNTERFACTUAL" and primary.causal_proof_status == "SUPPORTED":
             return "COUNTERFACTUAL_DIFFERENCE"
+        if (
+            primary.causal_proof_status == "UNPROVEN"
+            and primary.validated
+            and primary.validation_status == "VERIFIED"
+            and classification in {"BEST", "GREAT", "BRILLIANT", "EXCELLENT", "GOOD"}
+            and primary.line == "played"
+            and primary.kind in {"fork", "skewer", "discovered_check", "discovered_attack", "double_check", "x_ray", "pin", "promotion_threat", "forcing_attack", "sacrificial_fork"}
+        ):
+            return "DIRECT_TACTIC"
     if has_positional_fact:
         return "POSITIONAL_OBSERVATION"
     return "EVIDENCE_INSUFFICIENT"
@@ -363,6 +372,125 @@ def compare_branches(
     return verified_claims, comparison
 
 
+def claim_matches_proof_line(
+    claim: ChessClaim,
+    root_fen: str,
+    proof_line_uci: list[str],
+    proof_line_source: str,
+) -> bool:
+    """Verify exact branch, ply_index, UCI move, and board state inside displayed proof line.
+
+    Never relies on SAN string matching alone.
+    """
+    if claim.relation == "blocks_promotion" and claim.source_kind == "COUNTERFACTUAL":
+        # Counterfactual blockade compares the played move against best_move at root.
+        return bool(proof_line_uci)
+    if claim.line != proof_line_source:
+        return False
+    if not proof_line_uci:
+        return False
+    if claim.event_side == "pre":
+        if not (0 <= claim.ply_index <= len(proof_line_uci)):
+            return False
+    else:
+        if not (0 <= claim.ply_index < len(proof_line_uci)):
+            return False
+    if claim.move_uci and claim.ply_index < len(proof_line_uci):
+        if proof_line_uci[claim.ply_index] != claim.move_uci:
+            return False
+    # Reconstruct exact board position at event ply and confirm EPD matches.
+    try:
+        board = chess.Board(root_fen)
+        event_board = chess.Board(claim.event_fen)
+    except ValueError:
+        return False
+    limit = claim.ply_index if claim.event_side == "pre" else claim.ply_index + 1
+    for uci in proof_line_uci[:limit]:
+        try:
+            mv = chess.Move.from_uci(uci)
+            if mv not in board.legal_moves:
+                return False
+        except ValueError:
+            return False
+        board.push(mv)
+    return board.epd() == event_board.epd()
+
+
+def _is_causally_relevant_for_plan(
+    claim: ChessClaim,
+    *,
+    classification: str,
+    eligible_motif_keys: set[tuple[str, str, int]] | None,
+    root_fen: str,
+    proof_line_uci: list[str] | None,
+    proof_line_source: str,
+    played_move_uci: str,
+) -> bool:
+    """Separate verified motif existence from evidence that the motif explains the reviewed move."""
+    if not claim.validated or claim.validation_status != "VERIFIED":
+        return False
+    if claim.causal_role in ("INCIDENTAL", "REFUTED"):
+        return False
+
+    # Check proof-line consistency whenever proof_line_uci is provided.
+    if proof_line_uci is not None:
+        if not claim_matches_proof_line(claim, root_fen, proof_line_uci, proof_line_source):
+            return False
+
+    # Proven direct outcomes (immediate mate or proven promotion blockade) are always relevant.
+    if claim.causal_proof_status == "PROVEN" and claim.relation in ("mates", "blocks_promotion"):
+        return True
+
+    # On positive moves where played_move == best_move, compare_branches leaves verified
+    # eligible tactics as UNPROVEN/OBSERVED because there is no distinct alternative branch.
+    is_positive_same_move_tactic = (
+        claim.causal_proof_status == "UNPROVEN"
+        and classification in {"BEST", "GREAT", "BRILLIANT", "EXCELLENT", "GOOD"}
+        and claim.line == "played"
+        and eligible_motif_keys is not None
+        and (claim.kind, claim.line, claim.ply_index) in eligible_motif_keys
+    )
+    if claim.causal_proof_status not in ("PROVEN", "SUPPORTED") and not is_positive_same_move_tactic:
+        return False
+
+    # Respect _select()'s beneficiary / EP-direction / significance eligibility filter when supplied.
+    if eligible_motif_keys is not None and claim.relation != "blocks_promotion":
+        if (claim.kind, claim.line, claim.ply_index) not in eligible_motif_keys:
+            return False
+
+    # Guard against incidental delayed geometric pins on distant PV moves.
+    if claim.kind == "pin" and claim.ply_index >= 3:
+        is_positive = classification in {"BOOK", "GOOD", "EXCELLENT", "BEST", "GREAT", "BRILLIANT"}
+        if is_positive:
+            return False
+        # On negative moves, allow a delayed pin only if it is inside a short forcing sequence
+        # (<= 4 plies) or actually involves a check on the path.
+        if claim.ply_index > 4:
+            if not proof_line_uci:
+                return False
+            try:
+                probe = chess.Board(root_fen)
+                saw_check = False
+                for i, uci in enumerate(proof_line_uci[: claim.ply_index + 1]):
+                    mv = chess.Move.from_uci(uci)
+                    if mv not in probe.legal_moves:
+                        break
+                    probe.push(mv)
+                    if i >= 1 and probe.is_check():
+                        saw_check = True
+                if not saw_check:
+                    return False
+            except ValueError:
+                return False
+
+    # On positive BOOK/GOOD moves, only keep genuinely immediate or high-impact tactics
+    # (never incidental delayed hanging pieces or quiet pins far down the line).
+    if classification == "BOOK" and claim.ply_index >= 2:
+        return False
+
+    return True
+
+
 def build_coaching_plan(
     verified: VerifiedPack,
     claims: list[ChessClaim],
@@ -384,14 +512,27 @@ def build_coaching_plan(
     better_move_note: str = "",
     key_reply_text: str = "",
     has_positional_fact: bool = False,
+    eligible_motif_keys: set[tuple[str, str, int]] | None = None,
+    proof_line_source: str = "played",
+    proof_line_uci: list[str] | None = None,
 ) -> CoachingPlan:
-    """Select the primary CoachingPlan strictly from verified claims and proof status."""
+    """Select the primary CoachingPlan strictly from verified, relevant, proof-line-consistent claims."""
     proof_rank = {"PROVEN": 0, "SUPPORTED": 1, "UNPROVEN": 2}
+    resolved_proof_uci = list(proof_line_uci) if proof_line_uci is not None else (
+        list(verified.best_line[:len(proof_line_san)]) if proof_line_source == "best"
+        else list(verified.played_line[:len(proof_line_san)])
+    )
     actionable = [
         c for c in claims
-        if c.validated
-        and c.causal_proof_status in ("PROVEN", "SUPPORTED")
-        and c.causal_role not in ("INCIDENTAL", "REFUTED")
+        if _is_causally_relevant_for_plan(
+            c,
+            classification=classification,
+            eligible_motif_keys=eligible_motif_keys,
+            root_fen=verified.pack.fen_before,
+            proof_line_uci=resolved_proof_uci if proof_line_uci is not None else None,
+            proof_line_source=proof_line_source,
+            played_move_uci=verified.pack.move_uci,
+        )
     ]
     actionable.sort(key=lambda c: (
         proof_rank[c.causal_proof_status],
@@ -403,6 +544,7 @@ def build_coaching_plan(
     primary = actionable[0] if actionable else None
     supporting = [c for c in actionable if c is not primary][:2]
     strategy = _select_render_strategy(primary, classification, has_positional_fact=has_positional_fact)
+    effective_source = primary.line if (primary is not None and primary.line in ("played", "best")) else proof_line_source
     return CoachingPlan(
         plan_id=f"plan:{verified.pack.fen_before[:16]}:{verified.pack.move_uci}:{primary.claim_id if primary else 'none'}:{strategy}",
         primary_claim=primary,
@@ -426,5 +568,7 @@ def build_coaching_plan(
         weak_square_note=weak_square_note,
         better_move_note=better_move_note,
         key_reply_text=key_reply_text,
+        proof_line_source=effective_source,  # type: ignore[arg-type]
+        proof_line_uci=resolved_proof_uci,
         cache_version="v4",
     )

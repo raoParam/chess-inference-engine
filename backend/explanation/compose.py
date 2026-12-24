@@ -23,6 +23,26 @@ _cache: OrderedDict = OrderedDict()
 _lock = Lock()
 
 NEGATIVE_GRADES = frozenset({"INACCURACY", "MISTAKE", "BLUNDER", "MISS"})
+POSITIVE_GRADES = frozenset({"BEST", "GREAT", "BRILLIANT", "EXCELLENT", "GOOD", "BOOK"})
+
+
+def _lower_lead(text: str) -> str:
+    """Lowercase leading prose word (e.g. 'The ') while preserving SAN moves (Nxe5, Rd1#, O-O)."""
+    if not text:
+        return text
+    first = text.split(" ", 1)[0]
+    if first in {"The", "After", "Later,", "This", "That", "In", "Moving", "Taking", "Nothing"}:
+        return text[0].lower() + text[1:]
+    return text
+
+
+def _clean_label(label: str) -> str:
+    """Remove internal detector terminology from user-facing prose."""
+    return (
+        label.replace("generic mate", "checkmate")
+        .replace("Generic mate", "Checkmate")
+        .replace("generic_mate", "checkmate")
+    )
 
 
 def _append_opening_suffix(because: str, plan: CoachingPlan) -> str:
@@ -46,6 +66,7 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
     primary = plan.primary_claim
     line_text = " ".join(plan.proof_line_san)
     negative = plan.classification in NEGATIVE_GRADES
+    positive = plan.classification in POSITIVE_GRADES
     color = plan.mover.title()
     strategy = plan.render_strategy
 
@@ -53,7 +74,12 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
     if strategy in {"MISSED_DEFENSE", "DIRECT_TACTIC", "COUNTERFACTUAL_DIFFERENCE"} and (
         primary is None or not primary.validated or primary.validation_status != "VERIFIED"
     ):
-        strategy = "EVIDENCE_INSUFFICIENT"
+        strategy = "POSITIONAL_OBSERVATION" if plan.fallback_fact else "EVIDENCE_INSUFFICIENT"
+    # Final exact proof-line consistency guard when UCI proof line is recorded.
+    if strategy in {"DIRECT_TACTIC", "COUNTERFACTUAL_DIFFERENCE"} and primary is not None and plan.proof_line_uci:
+        from backend.evidence.causal import claim_matches_proof_line
+        if not claim_matches_proof_line(primary, primary.root_fen, plan.proof_line_uci, plan.proof_line_source):
+            strategy = "POSITIONAL_OBSERVATION" if plan.fallback_fact else "EVIDENCE_INSUFFICIENT"
     # Never render an UNPROVEN causal claim as a definitive assertion.
     if strategy == "DIRECT_TACTIC" and primary is not None and primary.causal_proof_status == "UNPROVEN":
         strategy = "COUNTERFACTUAL_DIFFERENCE"
@@ -99,14 +125,15 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
             headline = f"{color} delivers checkmate" if primary.line == "played" and not negative else "Missed checkmate"
             lesson = plan.verified_lesson or "Check forcing checks and escape squares on every move."
         else:
-            headline = plan.tactic_headline or "Verified tactical sequence"
+            headline = _clean_label(plan.tactic_headline) or ("Strong tactic" if positive else "Verified tactical sequence")
             lesson = plan.verified_lesson or "Verify forcing lines and captures before choosing your move."
         if primary.relation == "mates" and plan.proof_line_san:
             mating = plan.proof_line_san[-1]
-            label = plan.tactic_headline.lower() if plan.tactic_headline and plan.tactic_headline != "Checkmate" else "mate"
+            raw_label = _clean_label(plan.tactic_headline).lower() if plan.tactic_headline else "mate"
+            label = raw_label if raw_label not in ("", "checkmate") else "mate"
             parts = [f"{mating} is {label}."]
         else:
-            parts = [primary.fact]
+            parts = [_clean_label(primary.fact)]
         if plan.escape_summary and plan.escape_summary not in primary.fact:
             parts.append(plan.escape_summary)
         if plan.weak_square_note and plan.weak_square_note not in " ".join(parts):
@@ -125,20 +152,28 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
     if strategy == "COUNTERFACTUAL_DIFFERENCE" and primary is not None and primary.validated:
         if primary.relation == "mates" and negative:
             headline = f"{color} allows checkmate"
+        elif plan.tactic_headline:
+            headline = _clean_label(plan.tactic_headline)
+        elif positive and plan.classification in {"BEST", "GREAT", "BRILLIANT"}:
+            headline = "Strong continuation"
         else:
-            headline = plan.tactic_headline or ("Key difference in the analyzed line" if negative else "Strong continuation")
+            headline = "Key difference in the analyzed line" if negative else "Strong continuation"
         parts = []
         if plan.prior_defender_note:
             parts.append(plan.prior_defender_note.rstrip(".") + ".")
-        fact = primary.fact
+        fact = _clean_label(primary.fact)
+        is_best_alt = negative and primary.line == "best" and bool(plan.preferred_san) and plan.preferred_san != plan.played_san
         # Preserve SAN casing (never lowercase Nxe5 / Bxe5 / Qxe5+).
         if primary.relation == "mates" and plan.proof_line_san:
             mating = plan.proof_line_san[-1]
-            label = plan.tactic_headline if plan.tactic_headline and plan.tactic_headline != "Checkmate" else "mate"
+            raw_label = _clean_label(plan.tactic_headline) if plan.tactic_headline else "mate"
+            label = raw_label if raw_label not in ("", "Checkmate", "checkmate") else "mate"
             prefix = f"After {plan.played_san}, " if negative and mating != plan.played_san else ""
             parts.append(f"{prefix}{mating} is {label}.")
+        elif is_best_alt and not fact.startswith(("In the better line", "Better was")):
+            parts.append(f"In the better line starting with {plan.preferred_san}, {_lower_lead(fact)}")
         elif fact and not fact.startswith(("In the analyzed line", "Later,", "After ")):
-            parts.append(f"In the analyzed line, {fact}")
+            parts.append(f"In the analyzed line, {_lower_lead(fact)}")
         else:
             parts.append(fact)
         if plan.escape_summary and plan.escape_summary not in " ".join(parts):
@@ -157,8 +192,8 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
 
     # 5. POSITIONAL_OBSERVATION — grounded positional/static observation.
     if strategy == "POSITIONAL_OBSERVATION" and plan.fallback_fact:
-        headline = plan.tactic_headline or ("A positional difference" if negative else "Solid move")
-        because = plan.fallback_fact
+        headline = _clean_label(plan.tactic_headline) or ("A positional difference" if negative else "Solid move")
+        because = _clean_label(plan.fallback_fact)
         if negative and plan.preferred_san and plan.preferred_san != plan.played_san and plan.preferred_san not in because:
             because += " " + (plan.better_move_note or f"Better was {plan.preferred_san}.")
         return {
@@ -169,12 +204,28 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
         }
 
     # 6. EVIDENCE_INSUFFICIENT — honest uncertainty (no invented reasons).
-    if plan.key_reply_text:
-        because = f"After {plan.played_san}, the strongest reply is {plan.key_reply_text}. The reason may be a few moves deep."
-    elif plan.fallback_fact and plan.classification in {"BEST", "GREAT", "BRILLIANT", "EXCELLENT", "GOOD", "BOOK"}:
-        because = plan.fallback_fact
+    if positive and plan.classification in {"BEST", "GREAT", "BRILLIANT", "EXCELLENT", "GOOD", "BOOK"}:
+        if plan.fallback_fact:
+            because = _clean_label(plan.fallback_fact)
+        else:
+            because = f"{plan.played_san} is well-rated, though the concrete tactical reason isn't established in the available line."
+        return {
+            "headline": "Strong move",
+            "because": _append_opening_suffix(because, plan),
+            "line": line_text,
+            "lesson": "Compare the strongest replies before choosing a move.",
+        }
+
+    if plan.preferred_san and plan.preferred_san != plan.played_san:
+        intro = f"{plan.played_san} is worse than {plan.preferred_san}."
+        if plan.key_reply_text:
+            because = f"{intro} A key continuation in the analyzed line is {plan.key_reply_text}. The exact tactical reason isn't established in the available line."
+        else:
+            because = f"{intro} The exact tactical reason isn't established in the available line."
+    elif plan.key_reply_text:
+        because = f"After {plan.played_san}, the strongest reply is {plan.key_reply_text}. The exact tactical reason isn't established in the available line."
     else:
-        because = f"{color} played {plan.played_san}. The reason may be a few moves deep."
+        because = f"{color} played {plan.played_san}. The exact tactical reason isn't established in the available line."
     return {
         "headline": "This move needs a closer look",
         "because": _append_opening_suffix(because, plan),
