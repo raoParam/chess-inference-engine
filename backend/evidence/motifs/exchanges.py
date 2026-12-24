@@ -148,9 +148,9 @@ def missed_capture(ctx: LineContext, trace=None) -> MotifEvidence | None:
         if trace is not None:
             ctx.reject(trace, 'missed_capture', "ctx.name != 'best' or ctx.verified.best_line[0] == ctx.verified.pack.move_uci")
         return None
-    if ctx.best.material_swing <= 0 or ctx.played.material_swing > 0 or ctx.boards[-1].is_checkmate():
+    if ctx.best.material_swing <= 0 or ctx.played.material_swing >= ctx.best.material_swing or ctx.boards[-1].is_checkmate():
         if trace is not None:
-            ctx.reject(trace, 'missed_capture', 'ctx.best.material_swing <= 0 or ctx.played.material_swing > 0 or ctx.boards[-1].is_checkmate()')
+            ctx.reject(trace, 'missed_capture', 'ctx.best.material_swing <= 0 or ctx.played.material_swing >= ctx.best.material_swing or ctx.boards[-1].is_checkmate()')
         return None
     board, after = ctx.boards[:2]
     move = chess.Move.from_uci(ctx.verified.best_line[0])
@@ -162,12 +162,17 @@ def missed_capture(ctx: LineContext, trace=None) -> MotifEvidence | None:
     ply = ctx.timeline.plies[0]
     check = material_defence(after, [move.to_square], baseline=board)
     captured = ply.captured or "pawn"
+    played_clause = (
+        f"while the played move wins {material_phrase(ctx.played.material_swing)}."
+        if ctx.played.material_swing > 0
+        else "while the played move gains nothing."
+    )
     return ctx.evidence(
         "missed_capture", board.turn, 0, [move.from_square, move.to_square],
         [ply.piece, ply.captured or "pawn"],
         {"capture": ply.san, "target": name(move.to_square)},
         [f"This capture wins {material_phrase(gain, [captured])}.",
-         f"The better move wins {material_phrase(ctx.best.material_swing, [captured])}, while the played move gains nothing."],
+         f"The better move wins {material_phrase(ctx.best.material_swing, [captured])}, {played_clause}"],
         [responses(after, "recapture", lambda candidate: candidate.to_square == move.to_square and after.is_capture(candidate), check),
          responses(after, "counter-check", after.gives_check, check)],
         f"{ply.san} would have won the {ply.captured or 'pawn'} on {name(move.to_square)}.",

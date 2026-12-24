@@ -459,29 +459,37 @@ def _is_causally_relevant_for_plan(
             return False
 
     # Guard against incidental delayed geometric pins on distant PV moves.
+    # The mere existence of an earlier check somewhere in the PV is NOT proof of
+    # a causal connection to a later pin.
     if claim.kind == "pin" and claim.ply_index >= 3:
         is_positive = classification in {"BOOK", "GOOD", "EXCELLENT", "BEST", "GREAT", "BRILLIANT"}
         if is_positive:
             return False
-        # On negative moves, allow a delayed pin only if it is inside a short forcing sequence
-        # (<= 4 plies) or actually involves a check on the path.
-        if claim.ply_index > 4:
-            if not proof_line_uci:
-                return False
-            try:
-                probe = chess.Board(root_fen)
-                saw_check = False
-                for i, uci in enumerate(proof_line_uci[: claim.ply_index + 1]):
-                    mv = chess.Move.from_uci(uci)
-                    if mv not in probe.legal_moves:
-                        break
-                    probe.push(mv)
-                    if i >= 1 and probe.is_check():
-                        saw_check = True
-                if not saw_check:
+        # Reject distant pins (ply >= 5) outright as primary explanations; they lack
+        # a direct causal link to the reviewed move (e.g. P3-RB-1 Qc7 ply-8 pin,
+        # P3-RB-2 Kh8 ply-7 pin in best line).
+        if claim.ply_index >= 5:
+            return False
+        # For ply 3-4 pins on negative moves, require a direct forcing link
+        # (a check or capture in the immediately preceding 1-2 plies leading into
+        # the pin), rejecting quiet opening transpositions (e.g. P3-RB-3 1...e5 -> Bb4).
+        if not proof_line_uci or len(proof_line_uci) <= claim.ply_index:
+            return False
+        try:
+            probe = chess.Board(root_fen)
+            immediately_forcing = False
+            for i, uci in enumerate(proof_line_uci[: claim.ply_index + 1]):
+                mv = chess.Move.from_uci(uci)
+                if mv not in probe.legal_moves:
                     return False
-            except ValueError:
+                is_cap = probe.is_capture(mv)
+                probe.push(mv)
+                if i in (claim.ply_index - 2, claim.ply_index - 1) and (probe.is_check() or is_cap):
+                    immediately_forcing = True
+            if not immediately_forcing:
                 return False
+        except ValueError:
+            return False
 
     # On positive BOOK/GOOD moves, only keep genuinely immediate or high-impact tactics
     # (never incidental delayed hanging pieces or quiet pins far down the line).
