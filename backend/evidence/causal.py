@@ -66,8 +66,30 @@ def _replay_san(root_fen: str, moves: list[str], max_plies: int = 8) -> list[str
     return sans
 
 
+def can_promote_immediately(board: chess.Board, pawn_sq: chess.Square, promo_sq: chess.Square) -> bool:
+    """True iff the pawn on `pawn_sq` can legally push directly onto `promo_sq`."""
+    piece = board.piece_at(pawn_sq)
+    if piece is None or piece.piece_type != chess.PAWN:
+        return False
+    probe = board.copy(stack=False)
+    probe.turn = piece.color
+    try:
+        promo_move = chess.Move(pawn_sq, promo_sq, promotion=chess.QUEEN)
+        return promo_move in probe.legal_moves
+    except ValueError:
+        return False
+
+
 def detect_promotion_blockade_claim(verified: VerifiedPack) -> ChessClaim | None:
-    """Prove whether `best` directly creates a promotion-square blockade absent at root and after `played`."""
+    """Prove whether `best` directly occupies a promotion square absent at root and after `played`.
+
+    Strictly distinguishes:
+    - `OCCUPIES_PROMOTION_SQUARE`: physical occupancy on `promo_sq`.
+    - `BLOCKS_IMMEDIATE_PROMOTION`: pawn cannot immediately promote & blocker is not lost via profitable capture.
+    - `NEUTRALIZES_PROMOTION_THREAT`: never inferred from occupancy alone.
+    """
+    from backend.evidence.timeline import see
+
     if not verified.best_line:
         return None
     try:
@@ -107,6 +129,33 @@ def detect_promotion_blockade_claim(verified: VerifiedPack) -> ChessClaim | None
         if blocker_piece is None or blocker_piece.color != mover:
             continue
 
+        # Check whether the blocking piece can be captured profitably immediately!
+        blocker_vulnerable = False
+        for cap in best_after.generate_legal_captures():
+            if cap.to_square == promo_sq and see(best_after, promo_sq, enemy) > 0:
+                blocker_vulnerable = True
+                break
+
+        promo_immediately_blocked = not can_promote_immediately(best_after, pawn_sq, promo_sq)
+        if blocker_vulnerable:
+            blockade_level = "OCCUPIES_PROMOTION_SQUARE"
+            proof_status = "SUPPORTED"
+            assertion_kind = "COUNTERFACTUAL"
+            evidence_level = "GEOMETRIC_OBSERVATION"
+            fact_suffix = " (though the blocking piece can be challenged immediately)."
+        elif promo_immediately_blocked:
+            blockade_level = "BLOCKS_IMMEDIATE_PROMOTION"
+            proof_status = "PROVEN"
+            assertion_kind = "CAUSAL_EXPLANATION"
+            evidence_level = "TACTICAL_EVENT"
+            fact_suffix = " and blocks immediate promotion."
+        else:
+            blockade_level = "OCCUPIES_PROMOTION_SQUARE"
+            proof_status = "SUPPORTED"
+            assertion_kind = "COUNTERFACTUAL"
+            evidence_level = "GEOMETRIC_OBSERVATION"
+            fact_suffix = "."
+
         promo_name = chess.square_name(promo_sq)
         pawn_name = chess.square_name(pawn_sq)
         played_san = root.san(played_move)
@@ -120,12 +169,12 @@ def detect_promotion_blockade_claim(verified: VerifiedPack) -> ChessClaim | None
             played_after_result=False,
             best_after_result=True,
             root_delta="CREATED_BY_MOVE",
-            proof_status="PROVEN",
+            proof_status=proof_status,  # type: ignore[arg-type]
             root_fen=root.fen(),
             played_move_uci=played_move.uci(),
             best_move_uci=best_move.uci(),
             supporting_pv_san=played_pv_san or best_pv_san,
-            reason=f"{played_san} leaves {promo_name} unoccupied; {best_san} places a {chess.piece_name(blocker_piece.piece_type)} directly on {promo_name}.",
+            reason=f"{played_san} leaves {promo_name} unoccupied; {best_san} directly occupies {promo_name} ({blockade_level}).",
         )
         claim = ChessClaim(
             claim_id=f"blocks_promotion:best:0:{promo_name}",
@@ -152,12 +201,20 @@ def detect_promotion_blockade_claim(verified: VerifiedPack) -> ChessClaim | None
             causal_role="PREVENTED",
             move_san=best_san,
             move_uci=best_move.uci(),
-            provenance={"source": "counterfactual_blockade", "depth": verified.pack.depth_reached, "pv": list(verified.best_line[:4])},
+            provenance={
+                "source": "counterfactual_blockade",
+                "depth": verified.pack.depth_reached,
+                "pv": list(verified.best_line[:4]),
+                "blockade_level": blockade_level,
+                "blocker_vulnerable": blocker_vulnerable,
+                "neutralizes_all_lines": False,
+            },
             evidence_refs=[best_san, promo_name],
-            certainty=0.98,
-            fact=f"{played_san} leaves the {promo_name} promotion square open; {best_san} places a {chess.piece_name(blocker_piece.piece_type)} directly on {promo_name} and blocks the {pawn_name} pawn.",
-            assertion_kind="CAUSAL_EXPLANATION",
-            causal_proof_status="PROVEN",
+            certainty=0.98 if not blocker_vulnerable else 0.7,
+            fact=f"{played_san} leaves the {promo_name} promotion square open; {best_san} places a {chess.piece_name(blocker_piece.piece_type)} directly on {promo_name}{fact_suffix}",
+            assertion_kind=assertion_kind,  # type: ignore[arg-type]
+            evidence_level=evidence_level,  # type: ignore[arg-type]
+            causal_proof_status=proof_status,  # type: ignore[arg-type]
             causal_proof=proof,
             event_side="post",
             source_kind="COUNTERFACTUAL",

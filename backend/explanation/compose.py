@@ -49,6 +49,15 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
     color = plan.mover.title()
     strategy = plan.render_strategy
 
+    # Guard invariant: unverified tactical claims must never drive tactical/causal prose.
+    if strategy in {"MISSED_DEFENSE", "DIRECT_TACTIC", "COUNTERFACTUAL_DIFFERENCE"} and (
+        primary is None or not primary.validated or primary.validation_status != "VERIFIED"
+    ):
+        strategy = "EVIDENCE_INSUFFICIENT"
+    # Never render an UNPROVEN causal claim as a definitive assertion.
+    if strategy == "DIRECT_TACTIC" and primary is not None and primary.causal_proof_status == "UNPROVEN":
+        strategy = "COUNTERFACTUAL_DIFFERENCE"
+
     # 1. FORCED_MOVE — never blame the only legal move.
     if strategy == "FORCED_MOVE":
         if primary is not None and primary.validated and primary.relation == "mates":

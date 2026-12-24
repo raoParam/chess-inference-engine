@@ -23,6 +23,7 @@ def _sanitize_claim(claim: ChessClaim | None) -> dict | None:
         "temporal_scope": claim.temporal_scope,
         "causal_role": claim.causal_role,
         "assertion_kind": claim.assertion_kind,
+        "evidence_level": claim.evidence_level,
         "causal_proof_status": claim.causal_proof_status,
         "validation_status": claim.validation_status,
         "trigger_san": claim.move_san,

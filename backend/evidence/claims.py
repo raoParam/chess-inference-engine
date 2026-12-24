@@ -172,7 +172,9 @@ def _v_pins(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
         return False, "extra blocker between pinner and behind"
     if msq not in board.attacks(psq):
         return False, "pinner does not attack pinned square"
-    return True, "pin verified"
+    claim.evidence_level = "GEOMETRIC_OBSERVATION"
+    claim.provenance["pin_kind"] = "absolute" if behind["piece"] == "king" else "relative"
+    return True, f"{claim.provenance['pin_kind']} pin verified"
 
 
 def _v_forks(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
@@ -189,7 +191,9 @@ def _v_forks(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
         tsq = chess.parse_square(target["square"])
         if target["color"] == forker["color"] or tsq not in attacks:
             return False, f"forker at {forker['square']} does not attack enemy at {target['square']}"
-    return True, "fork verified"
+    claim.evidence_level = "TACTICAL_EVENT"
+    claim.provenance.setdefault("material_gain_proven", False)
+    return True, "fork geometry verified (material gain not implied)"
 
 
 def _v_skewers(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
@@ -212,7 +216,9 @@ def _v_skewers(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
         return False, "extra blocker on skewer ray"
     if fsq not in board.attacks(ssq):
         return False, "slider does not attack front piece"
-    return True, "skewer verified"
+    claim.evidence_level = "GEOMETRIC_OBSERVATION"
+    claim.provenance.setdefault("material_gain_proven", False)
+    return True, "skewer geometry verified (material gain not implied)"
 
 
 def _v_blocks_promotion(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
@@ -247,9 +253,26 @@ def _v_discovers_check(claim: ChessClaim, board: chess.Board) -> tuple[bool, str
     if checker["color"] == king["color"]:
         return False, "checker and king must be opposing colors"
     csq = chess.parse_square(checker["square"])
+    ksq = chess.parse_square(king["square"])
     if not board.is_check() or csq not in board.checkers():
         return False, f"checker {checker['square']} is not giving check on event board"
-    return True, "discovered check verified"
+    # Verify this is ACTUALLY a discovered check (not an ordinary direct check)
+    # whenever PV provenance is available.
+    pv = claim.provenance.get("pv") if isinstance(claim.provenance, dict) else None
+    if isinstance(pv, list) and 0 <= claim.ply_index < len(pv):
+        before, _, _, move_uci = _reconstruct_event_board(claim.root_fen, pv, claim.ply_index)
+        if not move_uci:
+            return False, "invalid triggering move for discovered check"
+        mv = chess.Move.from_uci(move_uci)
+        if mv.to_square == csq:
+            return False, "direct check by the moved piece is not a discovered check"
+        if csq in before.checkers():
+            return False, "checker was already giving check before the move"
+        if not (chess.BB_SQUARES[mv.from_square] & chess.between(csq, ksq)):
+            return False, "moved piece did not vacate the checking ray"
+        claim.evidence_level = "TACTICAL_EVENT"
+        return True, "discovered check verified before/after"
+    return False, "discovered check requires PV before/after provenance"
 
 
 def _v_discovers_attack(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
@@ -265,7 +288,22 @@ def _v_discovers_attack(claim: ChessClaim, board: chess.Board) -> tuple[bool, st
     tsq = chess.parse_square(target["square"])
     if tsq not in board.attacks(ssq):
         return False, f"slider {slider['square']} does not attack {target['square']}"
-    return True, "discovered attack verified"
+    pv = claim.provenance.get("pv") if isinstance(claim.provenance, dict) else None
+    if isinstance(pv, list) and 0 <= claim.ply_index < len(pv):
+        before, _, _, move_uci = _reconstruct_event_board(claim.root_fen, pv, claim.ply_index)
+        if not move_uci:
+            return False, "invalid triggering move for discovered attack"
+        mv = chess.Move.from_uci(move_uci)
+        if mv.to_square == ssq:
+            return False, "direct attack by the moved slider is not a discovered attack"
+        if tsq in before.attacks(ssq):
+            return False, "slider already attacked target before the move"
+        if not (chess.BB_SQUARES[mv.from_square] & chess.between(ssq, tsq)):
+            return False, "moved piece did not vacate the attacking ray"
+        claim.evidence_level = "TACTICAL_EVENT"
+        return True, "discovered attack verified before/after"
+    claim.evidence_level = "GEOMETRIC_OBSERVATION"
+    return True, "slider attack observed (before/after provenance absent)"
 
 
 def _v_promotion_threat(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
@@ -330,6 +368,7 @@ def _v_mates(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
 
 
 def _v_hangs(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
+    from backend.evidence.timeline import see
     hanging = claim.roles.get("hanging")
     attacker = claim.roles.get("attacker")
     if not (hanging and attacker):
@@ -340,14 +379,30 @@ def _v_hangs(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
     asq = chess.parse_square(attacker["square"])
     if hsq not in board.attacks(asq):
         return False, f"attacker {attacker['square']} does not attack {hanging['square']}"
-    return True, "hanging piece attack verified"
+    attacker_color = attacker["color"] == "white"
+    gain = see(board, hsq, attacker_color)
+    claim.provenance["see_gain"] = gain
+    if gain > 0:
+        claim.evidence_level = "VERIFIED_CONSEQUENCE"
+        claim.provenance["loss_established"] = True
+        return True, f"hanging piece verified (SEE gain {gain})"
+    claim.evidence_level = "GEOMETRIC_OBSERVATION"
+    claim.provenance["loss_established"] = False
+    return True, f"piece attacked but adequately defended (SEE {gain})"
 
 
 def _v_forcing_attack(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
     target = claim.roles.get("sacrifice_square") or claim.roles.get("king")
     if not target:
         return False, "forcing_attack missing sacrifice_square or king role"
-    return True, "forcing attack anchor verified"
+    pv = claim.provenance.get("pv") if isinstance(claim.provenance, dict) else None
+    if isinstance(pv, list) and len(pv) > claim.ply_index + 1:
+        _, after_follow, _, _ = _reconstruct_event_board(claim.root_fen, pv, claim.ply_index + 1)
+        if after_follow.is_check() or board.is_check():
+            claim.evidence_level = "TACTICAL_EVENT"
+            return True, "forcing attack with demonstrated checking continuation"
+    claim.evidence_level = "GEOMETRIC_OBSERVATION"
+    return True, "observed attack without demonstrated forcing continuation"
 
 
 RELATION_VALIDATORS: dict[str, ValidatorFn] = {

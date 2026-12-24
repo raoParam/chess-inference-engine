@@ -13,6 +13,10 @@ CausalStatus = Literal[
 ]
 ValidationStatus = Literal["VERIFIED", "UNVERIFIED", "REJECTED"]
 AssertionKind = Literal["OBSERVATION", "COUNTERFACTUAL", "CAUSAL_EXPLANATION"]
+EvidenceLevel = Literal[
+    "GEOMETRIC_OBSERVATION", "TACTICAL_EVENT",
+    "VERIFIED_CONSEQUENCE", "CAUSAL_EXPLANATION",
+]
 CausalProofStatus = Literal["PROVEN", "SUPPORTED", "UNPROVEN"]
 RootDelta = Literal[
     "EXISTED_AT_ROOT", "CREATED_BY_MOVE", "REMOVED_BY_MOVE",
@@ -319,6 +323,7 @@ class ChessClaim:
     validated: bool = False
     fact: str = ""
     assertion_kind: AssertionKind = "OBSERVATION"
+    evidence_level: EvidenceLevel = "GEOMETRIC_OBSERVATION"
     causal_proof_status: CausalProofStatus = "UNPROVEN"
     causal_proof: CausalProofRecord | None = None
     event_side: Literal["pre", "post"] = "post"
