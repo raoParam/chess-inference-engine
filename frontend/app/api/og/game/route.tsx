@@ -446,7 +446,6 @@ export async function GET(req: NextRequest) {
                 height: 34,
                 borderRadius: 17,
                 background: badgeColor,
-                border: "2.5px solid #ffffff",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
