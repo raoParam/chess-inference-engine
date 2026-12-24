@@ -63,12 +63,15 @@ export default function AnalysisProgressModal({
   status,
   progress,
 }: AnalysisProgressModalProps): React.JSX.Element {
+  // SSR-stable deterministic initial deck to avoid React hydration mismatches.
   const [deck, setDeck] = useState<{ order: number[]; pos: number }>(() => ({
-    order: createShuffledIndices(CHESS_TIPS.length),
+    order: Array.from({ length: CHESS_TIPS.length }, (_, i) => i),
     pos: 0,
   }));
 
   useEffect(() => {
+    // Shuffle only after client mount so SSR and initial client render match identically.
+    setDeck({ order: createShuffledIndices(CHESS_TIPS.length), pos: 0 });
     const timer = window.setInterval(() => {
       setDeck((curr) => {
         const nextPos = curr.pos + 1;

@@ -15,6 +15,7 @@ from backend.evidence.types import Line, NormalizedScore
 from backend.models import (
     ClientLine,
     ClientPositionEval,
+    EngineCandidateLineSchema,
     PositionEvalEvidenceSchema,
     StockfishResult,
 )
@@ -184,7 +185,7 @@ def position_eval_to_stockfish_result(
     alt_evals: List[float] = []
     candidate_evals: Dict[str, float] = {}
     for line in alt_lines:
-        if isinstance(line, PositionEvalEvidenceSchema):
+        if isinstance(line, (PositionEvalEvidenceSchema, EngineCandidateLineSchema)):
             l_cp, l_mate, l_depth, l_uci = line.score_cp, line.mate_in, line.depth, line.best_move_uci
         else:
             l_cp, l_mate, l_depth = line.cp, line.mate, line.depth
