@@ -126,13 +126,13 @@ export async function resizeImageFileToDataUrl(file: File, maxSize = 160): Promi
           reject(new Error("Image processing is unavailable in this browser."));
           return;
         }
-        // Center-crop to square so avatars never stretch
+        // Center-crop to square so avatars never stretch.
+        // Use JPEG so avatars are also natively supported by server OG image rendering.
         const side = Math.min(img.width, img.height);
         const sx = (img.width - side) / 2;
         const sy = (img.height - side) / 2;
         ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
-        const webp = canvas.toDataURL("image/webp", 0.85);
-        resolve(webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", 0.85));
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
       };
       img.src = String(reader.result);
     };

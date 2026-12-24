@@ -107,7 +107,9 @@ async function getPieceDataUrl(code: string, pieceTheme: string): Promise<string
 
 async function getAvatarDataUrl(src?: string | null): Promise<string | null> {
   if (!src) return null;
-  if (src.startsWith("data:image/")) return src;
+  // Satori supports PNG, JPEG, GIF, and SVG data URLs (NOT WebP).
+  if (/^data:image\/(png|jpeg|jpg|gif);base64,/.test(src)) return src;
+  if (src.startsWith("data:")) return null;
   if (!/^\/(avatars|bots)\/[a-zA-Z0-9._/-]+$/.test(src)) return null;
   if (avatarCache.has(src)) return avatarCache.get(src) ?? null;
   try {
@@ -391,8 +393,8 @@ export async function GET(req: NextRequest) {
                       <div
                         style={{
                           position: "absolute",
-                          top: 3,
-                          left: 4,
+                          top: 4,
+                          left: 5,
                           fontSize: 12,
                           fontWeight: 700,
                           color: isLight ? palette.dark : palette.light,
@@ -406,8 +408,8 @@ export async function GET(req: NextRequest) {
                       <div
                         style={{
                           position: "absolute",
-                          bottom: 2,
-                          right: 4,
+                          bottom: 3,
+                          right: 5,
                           fontSize: 12,
                           fontWeight: 700,
                           color: isLight ? palette.dark : palette.light,

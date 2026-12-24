@@ -11,6 +11,31 @@ import {
 import { useChessTheme } from "@/lib/ChessThemeContext";
 import { getCustomAvatar } from "@/lib/avatars";
 
+async function normalizeAvatarForOg(avatar?: string | null): Promise<string | null> {
+  if (!avatar) return null;
+  if (!avatar.startsWith("data:image/webp")) return avatar;
+  // Convert legacy WebP avatars saved in localStorage to JPEG for Satori/OG compatibility.
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const size = Math.min(160, Math.max(img.width, img.height) || 160);
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(null);
+        ctx.drawImage(img, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.src = avatar;
+  });
+}
+
 interface ShareGameModalProps {
   open: boolean;
   onClose: () => void;
@@ -83,26 +108,31 @@ export default function ShareGameModal({
     setShareId("");
     setCreating(true);
     const snap = latestDataRef.current;
-    const resolvedWhiteAvatar = snap.white?.avatar || getCustomAvatar(snap.white?.name);
-    const resolvedBlackAvatar = snap.black?.avatar || getCustomAvatar(snap.black?.name);
 
-    const payload = createSharePayload({
-      pgn: snap.pgn,
-      moves: snap.moves,
-      white: snap.white ? { ...snap.white, avatar: resolvedWhiteAvatar } : undefined,
-      black: snap.black ? { ...snap.black, avatar: resolvedBlackAvatar } : undefined,
-      openingName: snap.openingName,
-      result: snap.result,
-      boardTheme: snap.boardTheme,
-      pieceTheme: snap.pieceTheme,
-    });
+    void (async () => {
+      try {
+        const [resolvedWhiteAvatar, resolvedBlackAvatar] = await Promise.all([
+          normalizeAvatarForOg(snap.white?.avatar || getCustomAvatar(snap.white?.name)),
+          normalizeAvatarForOg(snap.black?.avatar || getCustomAvatar(snap.black?.name)),
+        ]);
+        if (cancelled) return;
 
-    fetch("/api/share", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
-      .then(async (res) => {
+        const payload = createSharePayload({
+          pgn: snap.pgn,
+          moves: snap.moves,
+          white: snap.white ? { ...snap.white, avatar: resolvedWhiteAvatar } : undefined,
+          black: snap.black ? { ...snap.black, avatar: resolvedBlackAvatar } : undefined,
+          openingName: snap.openingName,
+          result: snap.result,
+          boardTheme: snap.boardTheme,
+          pieceTheme: snap.pieceTheme,
+        });
+
+        const res = await fetch("/api/share", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.id) {
           throw new Error(
@@ -112,17 +142,16 @@ export default function ShareGameModal({
           );
         }
         if (!cancelled) setShareId(String(data.id));
-      })
-      .catch((err) => {
+      } catch (err) {
         if (!cancelled) {
           setCreateError(
             err instanceof Error ? err.message : "Unable to create share link right now."
           );
         }
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setCreating(false);
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;
