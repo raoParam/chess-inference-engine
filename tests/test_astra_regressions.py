@@ -229,6 +229,7 @@ def test_delayed_discovered_check_cannot_claim_ply_zero_cause():
 
 def test_forced_move_is_not_blamed_for_mate():
     """A forced move allowing checkmate must say 'Only legal move', not 'Black allows checkmate'."""
+    from backend.evidence.types import CoachingPlan
     fen_before = "6rk/6pp/8/8/8/8/8/4Q2K b - - 0 1"
     finding = MotifEvidence(
         motif_id="mate_against",
@@ -243,6 +244,20 @@ def test_forced_move_is_not_blamed_for_mate():
         impact=Impact(material_swing=0, mate_in=-1, ep_swing=-1.0),
         certainty=1.0,
         fact="Qg7# checkmates the king on h8.",
+    )
+    plan = CoachingPlan(
+        plan_id="plan:forced:test",
+        primary_claim=None,
+        supporting_claims=[],
+        causal_comparison=None,
+        preferred_san="Kh7",
+        proof_line_san=["Kh7", "Qg7#"],
+        evidence_status="FULL",
+        limitations=[],
+        classification="FORCED",
+        mover="black",
+        played_san="Kh7",
+        render_strategy="FORCED_MOVE",
     )
     story = Story(
         type="TACTICAL",
@@ -261,6 +276,7 @@ def test_forced_move_is_not_blamed_for_mate():
         played_san="Kh7",
         preferred_san="Kh7",
         allowed_moves={"h8h7": "Kh7"},
+        coaching_plan=plan,
     )
     draft = compose_from_story(story)
     assert draft["headline"] == "Only legal move"

@@ -12,6 +12,32 @@ CausalStatus = Literal[
     "PREVENTED", "EXPOSED", "INCIDENTAL", "REFUTED", "UNKNOWN",
 ]
 ValidationStatus = Literal["VERIFIED", "UNVERIFIED", "REJECTED"]
+AssertionKind = Literal["OBSERVATION", "COUNTERFACTUAL", "CAUSAL_EXPLANATION"]
+CausalProofStatus = Literal["PROVEN", "SUPPORTED", "UNPROVEN"]
+RootDelta = Literal[
+    "EXISTED_AT_ROOT", "CREATED_BY_MOVE", "REMOVED_BY_MOVE",
+    "UNCHANGED", "DEMONSTRATED_LATER", "UNKNOWN",
+]
+RenderStrategy = Literal[
+    "DIRECT_TACTIC", "MISSED_DEFENSE", "COUNTERFACTUAL_DIFFERENCE",
+    "POSITIONAL_OBSERVATION", "FORCED_MOVE", "EVIDENCE_INSUFFICIENT",
+]
+
+
+@dataclass(frozen=True)
+class CausalProofRecord:
+    """Explicit evidence linking a root predicate across played and best branches."""
+    predicate: str
+    root_result: bool | None
+    played_after_result: bool | None
+    best_after_result: bool | None
+    root_delta: RootDelta
+    proof_status: CausalProofStatus
+    root_fen: str
+    played_move_uci: str
+    best_move_uci: str | None
+    supporting_pv_san: list[str]
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -292,6 +318,11 @@ class ChessClaim:
     validation_reason: str = ""
     validated: bool = False
     fact: str = ""
+    assertion_kind: AssertionKind = "OBSERVATION"
+    causal_proof_status: CausalProofStatus = "UNPROVEN"
+    causal_proof: CausalProofRecord | None = None
+    event_side: Literal["pre", "post"] = "post"
+    source_kind: Literal["PV_REPLAY", "ROOT_OBSERVATION", "COUNTERFACTUAL"] = "PV_REPLAY"
 
 
 @dataclass
@@ -330,7 +361,16 @@ class CoachingPlan:
     played_san: str = ""
     opening_name: str | None = None
     named_line: str | None = None
-    cache_version: str = "v3"
+    render_strategy: RenderStrategy = "EVIDENCE_INSUFFICIENT"
+    fallback_fact: str = ""
+    tactic_headline: str = ""
+    verified_lesson: str = ""
+    escape_summary: str = ""
+    prior_defender_note: str = ""
+    weak_square_note: str = ""
+    better_move_note: str = ""
+    key_reply_text: str = ""
+    cache_version: str = "v4"
 
 
 @dataclass

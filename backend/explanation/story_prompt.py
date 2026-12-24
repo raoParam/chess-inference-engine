@@ -1,87 +1,108 @@
-"""Build a constrained phrasing request from verified evidence."""
+"""Build a sanitized phrasing prompt containing ONLY verified CoachingPlan facts.
 
-from dataclasses import asdict
+Removes untrusted legacy `main`, `support`, raw FEN, and raw UCI strings so the
+LLM acts strictly as a paraphraser of verified claims rather than a chess fact
+generator.
+"""
+
+from __future__ import annotations
+
 import json
 
-from backend.evidence.knowledge import ROOT, examples_for, terms_for, finding_id
-from backend.evidence.types import MotifEvidence, Story
-from backend.explanation.guard import required_capture_headline, only_immediate_mate_defence
+from backend.evidence.knowledge import ROOT, examples_for, terms_for
+from backend.evidence.types import ChessClaim, Story
 
 
-def build_story_prompt(story: Story, level: str = "intermediate", *, repair: bool = False,
-                       omission_hint: str | None = None, draft: dict[str, str] | None = None) -> str:
-    if draft is None:
-        from backend.explanation.compose import compose_from_story
-        draft = compose_from_story(story)
-    base = "\nBase draft (preserve its verified information, improve wording only and add at most one coaching sentence): " + json.dumps(draft, ensure_ascii=False)
-    facts = asdict(story)
-    facts.pop("best_move_story")
-    facts.pop("fen_before")
-    facts.pop("notes")
-    facts.pop("ep_loss")
-    facts.pop("move_uci")
-    facts.pop("claims", None)
-    facts.pop("causal", None)
-    plan = story.coaching_plan
-    facts.pop("coaching_plan", None)
-    if plan is not None and plan.primary_claim is not None:
-        facts["coaching_plan"] = {
-            "cache_version": plan.cache_version,
-            "evidence_status": plan.evidence_status,
-            "primary_claim": {
-                "claim_id": plan.primary_claim.claim_id,
-                "relation": plan.primary_claim.relation,
-                "roles": plan.primary_claim.roles,
-                "temporal_scope": plan.primary_claim.temporal_scope,
-                "causal_role": plan.primary_claim.causal_role,
-                "validation_status": plan.primary_claim.validation_status,
-                "trigger_san": plan.primary_claim.move_san,
-            },
-            "limitations": list(plan.limitations),
+def _sanitize_claim(claim: ChessClaim | None) -> dict | None:
+    if claim is None or not claim.validated:
+        return None
+    payload: dict = {
+        "claim_id": claim.claim_id,
+        "relation": claim.relation,
+        "roles": claim.roles,
+        "temporal_scope": claim.temporal_scope,
+        "causal_role": claim.causal_role,
+        "assertion_kind": claim.assertion_kind,
+        "causal_proof_status": claim.causal_proof_status,
+        "validation_status": claim.validation_status,
+        "trigger_san": claim.move_san,
+        "fact": claim.fact,
+    }
+    if claim.causal_proof is not None:
+        payload["proof"] = {
+            "predicate": claim.causal_proof.predicate,
+            "root_result": claim.causal_proof.root_result,
+            "played_after_result": claim.causal_proof.played_after_result,
+            "best_after_result": claim.causal_proof.best_after_result,
+            "root_delta": claim.causal_proof.root_delta,
+            "proof_status": claim.causal_proof.proof_status,
+            "reason": claim.causal_proof.reason,
         }
-    for note in facts["key_line"]:
-        note.pop("uci", None)
-    facts["allowed_moves"] = sorted(set(story.allowed_moves.values()))
-    for item in [facts["main"], *facts["support"]]:
-        if item and "impact" in item:
-            item["impact"].pop("ep_swing", None)
-    main = story.main
-    prior_guard = main.roles.get("capture_defence_fact") if isinstance(main, MotifEvidence) else None
-    exact_headline = required_capture_headline(story)
-    safe = only_immediate_mate_defence(main) if isinstance(main, MotifEvidence) else None
+    return payload
+
+
+def build_story_prompt(
+    story: Story,
+    level: str = "intermediate",
+    *,
+    repair: bool = False,
+    omission_hint: str | None = None,
+    draft: dict[str, str] | None = None,
+) -> str:
+    if draft is None:
+        from backend.explanation.compose import compose_from_plan
+        draft = compose_from_plan(story.coaching_plan)
+
+    plan = story.coaching_plan
+    primary_claim = _sanitize_claim(plan.primary_claim) if plan else None
+    supporting_claims = [
+        sc for sc in (_sanitize_claim(c) for c in (plan.supporting_claims if plan else []))
+        if sc is not None
+    ]
+    sanitized_plan = {
+        "cache_version": plan.cache_version if plan else "v4",
+        "render_strategy": plan.render_strategy if plan else "EVIDENCE_INSUFFICIENT",
+        "evidence_status": plan.evidence_status if plan else "PARTIAL",
+        "classification": plan.classification if plan else story.classification,
+        "mover": plan.mover if plan else story.mover,
+        "played_san": plan.played_san if plan else story.played_san,
+        "preferred_san": plan.preferred_san if plan else story.preferred_san,
+        "proof_line_san": list(plan.proof_line_san) if plan else list(story.proof_line_san),
+        "primary_claim": primary_claim,
+        "supporting_claims": supporting_claims,
+        "limitations": list(plan.limitations) if plan else [],
+        "allowed_moves": sorted(set(story.allowed_moves.values())),
+    }
+    if plan and plan.fallback_fact and primary_claim is None:
+        sanitized_plan["verified_observation"] = plan.fallback_fact
+    if plan and plan.opening_name:
+        sanitized_plan["opening_name"] = plan.opening_name
+    if plan and plan.named_line:
+        sanitized_plan["named_line"] = plan.named_line
+
+    base = (
+        "\nBase draft (preserve its verified information, improve wording only): "
+        + json.dumps(draft, ensure_ascii=False)
+    )
     if repair:
         return (
             "Return only a JSON object with string fields headline, because, line, lesson. "
-            "Rewrite in your own words, like a coach talking. Headline max 8 words, because 45, lesson 20. "
-            "Keep the exact SAN. State verified facts plainly and hedge only principles. "
-            "Avoid technical language and copying facts. "
+            "Rewrite in your own words strictly from the sanitized CoachingPlan facts. Headline max 8 words, because 45, lesson 20. "
+            "Never invent squares, pieces, colors, pins, forks, or causal certainty. "
             + (f"You left out: {omission_hint}. " if omission_hint else "")
-            + (f"Required defender detail: {prior_guard} " if prior_guard else "")
-            + (f"Headline: {exact_headline}. " if exact_headline else "")
-            + (f"Only defence: {safe}. " if safe else "")
-            + "Name the main tactic using its vocabulary term or an alias. For UNEXPLAINED give no reason beyond the need to look a few moves deeper. "
-            + json.dumps({key: facts[key] for key in ("type", "main", "support", "proof_line_san", "key_line", "named_line", "mover", "classification", "played_san", "preferred_san", "allowed_moves", "required_facts")}, ensure_ascii=False)
+            + "\nPlan: " + json.dumps(sanitized_plan, ensure_ascii=False)
             + base
         )
     return (
         (ROOT / "style_guide.md").read_text(encoding="utf-8")
         + "\nReturn only a JSON object with string fields headline, because, line, lesson."
-        + "\nHeadline <= 8 words, because <= 45 words, lesson <= 20 words. Rewrite facts in your own words, like a coach talking. Do not copy multiple fact sentences."
-        + "\nAvoid swap, legally, capturer, static exchange, SEE, in the line, points of material, and the captured piece has no legal recapture."
-        + "\nUse the precise SAN sequence in proof_line_san for line. Never introduce new squares, pieces or numbers."
-        + "\nNarrate the verified key_line tags when describing a continuation. A move is forced only if its forced tag is true. Use named_line when present."
-        + "\nOnly use SAN moves in allowed_moves. Never use UCI. When SAN identifies the destination, avoid restating the origin and destination. Say castles for O-O or O-O-O."
-        + "\nFor inaccuracies, mistakes, blunders and misses, lead with the opponent’s opportunity or the advantage of the better move.\nState verified facts plainly and hedge only principle claims. If a static effect is from the best alternative, mention both moves and that effect using conditional wording."
-        + "\nFor UNEXPLAINED show the verified annotated continuation and say the reason may be a few moves deep. Do not infer a causal reason."
-        + "\nInclude every required_facts detail in your own words. Name the main tactic or pattern using its term or an alias. For mate, group escape squares by blocking or covering piece."
-        + "\nKeep the better-move comparison and its verified effect from the base draft. Do not repeat the headline in because. Only improve the wording and optionally add one coaching sentence. Mention a better move only with its verified reason. Use takes for a capture unless the quiet-end material gain is verified."
-        + (f"\nInclude this original-target defence detail in because: {prior_guard}" if prior_guard else "")
-        + (f"\nUse exactly this verified headline: {exact_headline}." if exact_headline else "")
-        + (f"\nState in because that {safe} was the only move that avoided immediate mate." if safe else "")
-        + "\nUse White and Black in headline and because since the reader's colour is unknown. For mates distinguish the mating piece's square from the mated king's square."
-        + "\nMake the lesson specific to the main motif or effect, using its vocabulary entry. Reserve generic advice to compare replies for UNEXPLAINED."
-        + f"\nLevel: {level}\nFacts: " + json.dumps(facts, ensure_ascii=False)
-        + "\nVocabulary: " + json.dumps([term for term in terms_for(story) if term["id"] == finding_id(story.main)], ensure_ascii=False)
+        + "\nHeadline <= 8 words, because <= 45 words, lesson <= 20 words."
+        + "\nParaphrase strictly from the sanitized CoachingPlan JSON. Do NOT add new chess relationships, squares, pieces, or causal claims."
+        + "\nUse the precise SAN sequence in proof_line_san for line. Never use UCI or FEN."
+        + "\nFor SUPPORTED or UNPROVEN claims, describe only what happens in the analyzed line without claiming certainty."
+        + f"\nLevel: {level}"
+        + "\nCoachingPlan: " + json.dumps(sanitized_plan, ensure_ascii=False)
+        + "\nVocabulary: " + json.dumps(terms_for(story), ensure_ascii=False)
         + "\nStyle examples only (do not borrow their facts): " + json.dumps(examples_for(story), ensure_ascii=False)
         + base
     )
