@@ -262,6 +262,8 @@ interface CoachSlot {
   accent: string;
   lang: string;
   gender: "Female" | "Male";
+  pitch: number;
+  rate: number;
   tagline: string;
   intro: string;
 }
@@ -274,6 +276,8 @@ const FIVE_COACHES: CoachSlot[] = [
     accent: "Indian",
     lang: "en-IN",
     gender: "Female",
+    pitch: 1.08,
+    rate: 0.93,
     tagline: "Sharp calculation with calm, clear plans.",
     intro: "Hey, I'm Ananya, welcome to Chesslysis. Sharp calculation with calm, clear plans.",
   },
@@ -284,6 +288,8 @@ const FIVE_COACHES: CoachSlot[] = [
     accent: "Indian",
     lang: "en-IN",
     gender: "Male",
+    pitch: 0.74,
+    rate: 0.97,
     tagline: "Spotting tactics and forcing lines before your opponent.",
     intro: "Hey, I'm Arjun, welcome to Chesslysis. Spotting tactics and forcing lines before your opponent.",
   },
@@ -294,6 +300,8 @@ const FIVE_COACHES: CoachSlot[] = [
     accent: "US",
     lang: "en-US",
     gender: "Female",
+    pitch: 1.14,
+    rate: 0.96,
     tagline: "Practical habits that turn tough positions into wins.",
     intro: "Hey, I'm Claire, welcome to Chesslysis. Practical habits that turn tough positions into wins.",
   },
@@ -304,6 +312,8 @@ const FIVE_COACHES: CoachSlot[] = [
     accent: "US",
     lang: "en-US",
     gender: "Male",
+    pitch: 0.70,
+    rate: 0.92,
     tagline: "Engine-backed clarity in plain English.",
     intro: "Hey, I'm Daniel, welcome to Chesslysis. Engine-backed clarity in plain English.",
   },
@@ -314,10 +324,20 @@ const FIVE_COACHES: CoachSlot[] = [
     accent: "UK",
     lang: "en-GB",
     gender: "Male",
+    pitch: 0.78,
+    rate: 0.88,
     tagline: "Classical structure, strong plans, and crisp endgames.",
     intro: "Hey, I'm Oliver, welcome to Chesslysis. Classical structure, strong plans, and crisp endgames.",
   },
 ];
+
+function slotForVoiceURI(uri: string): CoachSlot {
+  const lower = (uri || "").toLowerCase();
+  const byId = FIVE_COACHES.find((s) => lower.includes(`:${s.id}`) || lower.includes(s.id));
+  if (byId) return byId;
+  // Also match saved coach selection if stored directly by slot id.
+  return FIVE_COACHES[0];
+}
 
 function mapRawVoices(rawVoices: Array<{ voiceURI: string; name: string; lang: string }>): CoachVoiceOption[] {
   const english = rawVoices.filter((v) => /^en([-_]|$)/i.test(v.lang));
@@ -350,7 +370,7 @@ function mapRawVoices(rawVoices: Array<{ voiceURI: string; name: string; lang: s
     const pick = [...available].sort((a, b) => score(b) - score(a))[0];
     if (pick) used.add(pick.v.voiceURI);
     return {
-      voiceURI: pick ? pick.v.voiceURI : `lang:${slot.lang}:${slot.id}`,
+      voiceURI: pick ? `${slot.id}::${pick.v.voiceURI}` : `lang:${slot.lang}:${slot.id}`,
       name: pick ? pick.v.name : `Default ${slot.accent} English`,
       shortName: pick ? pick.shortName : `System ${slot.lang}`,
       coachName: slot.coachName,
@@ -450,28 +470,34 @@ export function speakCoachText(
   const spoken = humanizeChessNotationForSpeech(text);
   if (!spoken) return false;
 
+  const rawChosenURI = options?.voiceURI ?? getSavedCoachVoiceURI();
+  const [slotPrefix, underlyingURI] = rawChosenURI.includes("::")
+    ? (rawChosenURI.split("::", 2) as [string, string])
+    : ["", rawChosenURI];
+  const slot =
+    FIVE_COACHES.find((s) => s.id === slotPrefix) || slotForVoiceURI(rawChosenURI);
+
   if (isCapacitorNative()) {
-    const chosenURI = options?.voiceURI ?? getSavedCoachVoiceURI();
     options?.onStart?.();
     void (async () => {
       try {
         const { TextToSpeech } = await import("@capacitor-community/text-to-speech");
         await TextToSpeech.stop().catch(() => {});
         const { voices } = await TextToSpeech.getSupportedVoices().catch(() => ({ voices: [] }));
-        const presetLang = chosenURI.startsWith("lang:") ? chosenURI.split(":")[1] : "";
-        const idx = !presetLang && chosenURI ? voices.findIndex((v) => v.voiceURI === chosenURI) : -1;
-        const lang = presetLang || (idx >= 0 ? voices[idx].lang : "en-IN");
+        const presetLang = underlyingURI.startsWith("lang:") ? underlyingURI.split(":")[1] : "";
+        const idx = !presetLang && underlyingURI ? voices.findIndex((v) => v.voiceURI === underlyingURI) : -1;
+        const lang = presetLang || (idx >= 0 ? voices[idx].lang : slot.lang);
         await TextToSpeech.speak({
           text: spoken,
           lang,
-          rate: 0.96,
-          pitch: 1.0,
+          rate: slot.rate,
+          pitch: slot.pitch,
           volume: 1.0,
           voice: idx >= 0 ? idx : undefined,
         });
       } catch {
         // Fallback to Web Speech if native bridge isn't compiled into the APK yet.
-        speakWithWebSpeech(spoken, options);
+        speakWithWebSpeech(spoken, { ...options, voiceURI: rawChosenURI });
         return;
       }
       options?.onEnd?.();
@@ -479,7 +505,7 @@ export function speakCoachText(
     return true;
   }
 
-  return speakWithWebSpeech(spoken, options);
+  return speakWithWebSpeech(spoken, { ...options, voiceURI: rawChosenURI });
 }
 
 function speakWithWebSpeech(
@@ -497,11 +523,16 @@ function speakWithWebSpeech(
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    const chosenURI = options?.voiceURI ?? getSavedCoachVoiceURI();
+    const rawChosenURI = options?.voiceURI ?? getSavedCoachVoiceURI();
+    const [slotPrefix, underlyingURI] = rawChosenURI.includes("::")
+      ? (rawChosenURI.split("::", 2) as [string, string])
+      : ["", rawChosenURI];
+    const slot =
+      FIVE_COACHES.find((s) => s.id === slotPrefix) || slotForVoiceURI(rawChosenURI);
     const voices = window.speechSynthesis.getVoices();
-    const presetLang = chosenURI.startsWith("lang:") ? chosenURI.split(":")[1] : "";
+    const presetLang = underlyingURI.startsWith("lang:") ? underlyingURI.split(":")[1] : "";
     const match =
-      (!presetLang && chosenURI && voices.find((v) => v.voiceURI === chosenURI)) ||
+      (!presetLang && underlyingURI && voices.find((v) => v.voiceURI === underlyingURI)) ||
       (presetLang && voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(presetLang.toLowerCase()))) ||
       voices.find((v) => /^en[-_]IN/i.test(v.lang) && QUALITY_HINTS.test(v.name)) ||
       voices.find((v) => /^en[-_]IN/i.test(v.lang)) ||
@@ -512,9 +543,11 @@ function speakWithWebSpeech(
       utterance.lang = match.lang;
     } else if (presetLang) {
       utterance.lang = presetLang;
+    } else {
+      utterance.lang = slot.lang;
     }
-    utterance.rate = 0.94;
-    utterance.pitch = 1.0;
+    utterance.rate = slot.rate;
+    utterance.pitch = slot.pitch;
     utterance.onstart = () => options?.onStart?.();
     utterance.onend = () => options?.onEnd?.();
     utterance.onerror = () => options?.onEnd?.();
