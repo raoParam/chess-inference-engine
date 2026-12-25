@@ -215,7 +215,7 @@ export function isWebSpeechSupported(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
 }
 
-function isCapacitorNative(): boolean {
+export function isCapacitorNative(): boolean {
   if (typeof window === "undefined") return false;
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
   return Boolean(cap?.isNativePlatform?.());
@@ -481,22 +481,18 @@ export function speakCoachText(
     FIVE_COACHES.find((s) => s.id === slotPrefix) || slotForVoiceURI(rawChosenURI);
 
   if (isCapacitorNative()) {
+    // Mobile APK uses the device's clean default voice with natural pitch/rate.
     options?.onStart?.();
     void (async () => {
       try {
         const { TextToSpeech } = await import("@capacitor-community/text-to-speech");
         await TextToSpeech.stop().catch(() => {});
-        const { voices } = await TextToSpeech.getSupportedVoices().catch(() => ({ voices: [] }));
-        const presetLang = underlyingURI.startsWith("lang:") ? underlyingURI.split(":")[1] : "";
-        const idx = !presetLang && underlyingURI ? voices.findIndex((v) => v.voiceURI === underlyingURI) : -1;
-        const lang = presetLang || (idx >= 0 ? voices[idx].lang : slot.lang);
         await TextToSpeech.speak({
           text: spoken,
-          lang,
-          rate: slot.rate,
-          pitch: slot.pitch,
+          lang: "en-IN",
+          rate: 0.96,
+          pitch: 1.0,
           volume: 1.0,
-          voice: idx >= 0 ? idx : undefined,
         });
       } catch {
         // Fallback to Web Speech if native bridge isn't compiled into the APK yet.

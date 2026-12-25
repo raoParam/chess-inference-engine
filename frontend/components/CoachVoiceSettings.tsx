@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import {
   FALLBACK_VOICE_PRESETS,
   getSavedCoachVoiceURI,
+  isCapacitorNative,
   isSpeechSupported,
   loadCoachVoiceOptions,
   saveCoachVoiceURI,
@@ -13,7 +14,8 @@ import {
   type CoachVoiceOption,
 } from "@/lib/coachVoice";
 
-export default function CoachVoiceSettings(): React.JSX.Element {
+export default function CoachVoiceSettings(): React.JSX.Element | null {
+  const [isNative, setIsNative] = useState(false);
   const [supported, setSupported] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [voices, setVoices] = useState<CoachVoiceOption[]>([]);
@@ -22,6 +24,9 @@ export default function CoachVoiceSettings(): React.JSX.Element {
   const [previewingURI, setPreviewingURI] = useState<string | null>(null);
 
   useEffect(() => {
+    const native = isCapacitorNative();
+    setIsNative(native);
+    if (native) return;
     const ok = isSpeechSupported();
     setSupported(ok);
     if (!ok) {
@@ -93,6 +98,10 @@ export default function CoachVoiceSettings(): React.JSX.Element {
       onEnd: () => setPreviewingURI((cur) => (cur === voice.voiceURI ? null : cur)),
     });
   };
+
+  if (isNative) {
+    return null;
+  }
 
   if (!supported) {
     return (
