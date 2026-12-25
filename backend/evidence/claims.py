@@ -585,6 +585,8 @@ def motif_to_claim(
             "depth": pack.depth_reached,
             "ply_index": motif.ply_index,
             "pv": list(line_moves[: motif.ply_index + 4]),
+            "material_swing": motif.impact.material_swing,
+            "ignored_threat": bool(motif.roles.get("ignored_threat")),
         },
         evidence_refs=[move_san] if move_san else [],
         certainty=motif.certainty,

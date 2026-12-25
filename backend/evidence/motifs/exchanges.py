@@ -48,23 +48,41 @@ def hanging_piece(ctx: LineContext, trace=None) -> MotifEvidence | None:
             if trace is not None:
                 ctx.reject(trace, 'hanging_piece', 'not victim or victim.color != actor or (not after.is_capture(reply))', ply_index=index)
             continue
-        if target != move.to_square and see(before, target, not actor) > 0:
-            if trace is not None:
-                ctx.reject(trace, 'hanging_piece', 'target != move.to_square and see(before, target, not actor) > 0', ply_index=index)
-            continue
+        was_already_hanging = target != move.to_square and see(before, target, not actor) > 0
+        if was_already_hanging:
+            # Backward + forward check: if the reviewed move itself (ply 0 on the played
+            # line) IGNORED a preexisting winning attack on an own piece and left it
+            # capturable while the best move avoided losing at least as much material,
+            # the move directly caused the piece loss by failing to save it.
+            best_swing = (
+                ctx.best.material_swing * (1 if ctx.boards[0].turn == actor else -1)
+                if ctx.best.plies else None
+            )
+            ignored_immediate_threat = (
+                ctx.name == "played"
+                and index == 0
+                and see(after, target, not actor) > 0
+                and (best_swing is None or ctx.swing_for(actor) < best_swing)
+            )
+            if not ignored_immediate_threat:
+                if trace is not None:
+                    ctx.reject(trace, 'hanging_piece', 'target != move.to_square and see(before, target, not actor) > 0', ply_index=index)
+                continue
         gain = capture_gain(after, reply)
         if gain is None or gain <= 0 or see(after, target, not actor) <= 0:
             if trace is not None:
                 ctx.reject(trace, 'hanging_piece', 'gain is None or gain <= 0 or see(after, target, not actor) <= 0', ply_index=index)
             continue
-        if captures_square(captured_board, target) or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor):
+        if captures_square(captured_board, target) or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor) or captured_board.is_checkmate():
             if trace is not None:
-                ctx.reject(trace, 'hanging_piece', 'captures_square(captured_board, target) or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor)', ply_index=index)
+                ctx.reject(trace, 'hanging_piece', 'captures_square(captured_board, target) or ctx.swing_for(actor) >= 0 or _wins_mate(ctx, actor) or captured_board.is_checkmate()', ply_index=index)
             continue
         captured_name = chess.piece_name(victim.piece_type)
         attacker = chess.piece_name(after.piece_type_at(reply.from_square))
         check = material_defence(captured_board, [target], baseline=after)
         guard_roles, guard_facts, guard_pieces = _capture_guard(before, move, reply)
+        extra_roles: dict = {}
+        extra_works: list[str] = []
         if guard_roles:
             before_victim = before.piece_at(move.to_square)
             captured_val = MATERIAL_VALUES.get(before_victim.piece_type, 0) if before_victim else 0
@@ -81,14 +99,33 @@ def hanging_piece(ctx: LineContext, trace=None) -> MotifEvidence | None:
                     )
                 continue
             loss_fact = f"{before.san(move)} loses the {captured_name} for a {guard_roles['captured_piece']}."
+        elif was_already_hanging:
+            victim_owner = "White" if actor == chess.WHITE else "Black"
+            attacker_owner = "Black" if actor == chess.WHITE else "White"
+            extra_roles = {
+                "ignored_threat": True,
+                "preexisting_threat": True,
+                "ignored_move": before.san(move),
+            }
+            extra_works = [
+                f"{victim_owner}'s {captured_name} on {name(target)} was already attacked by {attacker_owner}'s {attacker} on {name(reply.from_square)}.",
+                f"{before.san(move)} ignored the threat instead of saving the {captured_name}.",
+            ]
+            loss_fact = (
+                f"{victim_owner}'s {captured_name} on {name(target)} was already attacked by "
+                f"{attacker_owner}'s {attacker} on {name(reply.from_square)}; "
+                f"{before.san(move)} ignores the threat and {after.san(reply)} wins "
+                f"{material_phrase(gain, [captured_name])}."
+            )
         else:
             loss_fact = f"The {attacker} on {name(reply.from_square)} can take the {captured_name} on {name(target)} for free."
         return ctx.evidence(
             "hanging_piece", actor, index, [target, reply.from_square],
             list(dict.fromkeys([captured_name, attacker, *guard_pieces])),
-            {"hanging": name(target), "attacker": name(reply.from_square), **guard_roles},
+            {"hanging": name(target), "attacker": name(reply.from_square), **guard_roles, **extra_roles},
             [
                 *guard_facts,
+                *extra_works,
                 f"{after.san(reply)} wins {material_phrase(gain, [captured_name])}.",
                 "Nothing can take back on that square.",
             ],

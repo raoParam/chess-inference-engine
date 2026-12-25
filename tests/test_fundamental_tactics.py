@@ -1,0 +1,153 @@
+"""Deterministic regression tests for fundamental tactical reasoning reliability."""
+
+import chess
+
+from backend.evidence.judge import build_story
+from backend.evidence.types import EvidencePack, Line
+from backend.evidence.verify import verify_pack
+from backend.explanation.compose import compose_from_plan
+
+
+def _fen_after_moves(sans: list[str]) -> str:
+    board = chess.Board()
+    for san in sans:
+        board.push_san(san)
+    return board.fen()
+
+
+def test_screenshot_regression_qh5_nc3_detects_hanging_queen():
+    """1.e4 e5 2.Qh5 Nf6 3.Nc3?? must report the hanging queen via Nxh5, NOT missed Qxe5+."""
+    fen = _fen_after_moves(["e4", "e5", "Qh5", "Nf6"])
+    pack = EvidencePack(
+        fen,
+        "b1c3",
+        "client",
+        14,
+        [Line(20, None, 14, ["h5e5", "f8e7", "e5g5", "e8g8"])],
+        [Line(-900, None, 14, ["f6h5", "g1f3", "b8c6", "f1c4"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+    composed = compose_from_plan(story.coaching_plan)
+
+    assert story.classification == "BLUNDER"
+    assert story.type == "TACTICAL"
+    assert story.main is not None
+    assert story.main.motif_id == "hanging_piece"
+    assert story.main.line == "played"
+    assert story.main.roles.get("ignored_threat") is True
+    assert story.main.roles.get("hanging") == "h5"
+    assert story.main.roles.get("attacker") == "f6"
+
+    assert story.coaching_plan is not None
+    assert story.coaching_plan.primary_claim is not None
+    assert story.coaching_plan.primary_claim.kind == "hanging_piece"
+    assert "queen" in composed["headline"].lower()
+    assert "missed capture" not in composed["headline"].lower()
+    assert "nxh5" in composed["because"].lower()
+    assert "ignore" in composed["because"].lower()
+    assert "Nc3 Nxh5" in composed["line"]
+    assert "pawn" not in composed["lesson"].lower()
+
+
+def test_shallow_after_pv_preserved_when_root_matching_line_is_one_ply():
+    """A 1-move root matching line must not destroy a valid after-move reply PV (Nxh5)."""
+    fen = _fen_after_moves(["e4", "e5", "Qh5", "Nf6"])
+    pack = EvidencePack(
+        fen,
+        "b1c3",
+        "client",
+        14,
+        [
+            Line(20, None, 14, ["h5e5", "f8e7", "e5g5", "e8g8"]),
+            Line(-900, None, 14, ["b1c3"]),
+        ],
+        [Line(-900, None, 10, ["f6h5", "g1f3"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+
+    assert verified.reply_line[:1] == ["f6h5"]
+    assert "missing_reply_pv" not in verified.warnings
+    assert story.main is not None
+    assert story.main.motif_id == "hanging_piece"
+    assert story.coaching_plan is not None
+    assert "queen" in story.coaching_plan.tactic_headline.lower()
+
+
+def test_empty_after_pv_reports_missing_reply_pv_warning():
+    """Missing reply evidence must be explicitly surfaced as missing_reply_pv."""
+    fen = _fen_after_moves(["e4", "e5", "Qh5", "Nf6"])
+    pack = EvidencePack(
+        fen,
+        "b1c3",
+        "client",
+        14,
+        [Line(20, None, 14, ["h5e5", "f8e7", "e5g5", "e8g8"])],
+        [Line(-900, None, 14, [])],
+    )
+    verified = verify_pack(pack)
+    assert "missing_reply_pv" in verified.warnings
+
+
+def test_ignored_attack_on_rook_outranks_missed_pawn_capture():
+    """Leaving a rook hanging (-5) must outrank missing a pawn capture (+1) on large EP loss."""
+    # Legal position: White rook on e4 attacked by Black knight on c5; White plays a3??
+    # ignoring the rook threat while Black also has a pawn on g7.
+    fen = "6k1/6p1/8/2n5/4R3/8/PPPP1PPP/6K1 w - - 0 1"
+    board = chess.Board(fen)
+    assert board.is_valid()
+    assert chess.Move.from_uci("e4g4") in board.legal_moves
+    pack = EvidencePack(
+        fen,
+        "a2a3",
+        "client",
+        14,
+        [Line(250, None, 14, ["e4g4", "c5e6", "a2a3"])],
+        [Line(-350, None, 14, ["c5e4", "f2f3", "e4d6"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+
+    assert story.main is not None
+    assert story.main.motif_id == "hanging_piece"
+    assert story.main.line == "played"
+    assert story.main.pieces[0] == "rook"
+
+
+def test_checkmate_reply_not_mislabeled_as_hanging_piece():
+    """A move allowing immediate checkmate (Qxf7#) must report mate, not hanging pawn."""
+    fen = _fen_after_moves(["e4", "e5", "Qh5", "Nc6", "Bc4"])
+    pack = EvidencePack(
+        fen,
+        "g8f6",
+        "client",
+        14,
+        [Line(30, None, 14, ["g7g6", "h5f3", "g8f6"])],
+        [Line(None, 1, 14, ["h5f7"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+
+    assert story.main is not None
+    assert getattr(story.main, "motif_id", None) != "hanging_piece"
+    assert story.main.impact.mate_in is not None
+
+
+def test_equal_trade_not_mislabeled_as_hanging_piece():
+    """Taking a defended equal-value piece (Bxd6 cxd6) must not be flagged as hanging."""
+    fen = "4k3/8/3b4/8/1B6/8/8/4K3 w - - 0 1"
+    board = chess.Board(fen)
+    board.set_piece_at(chess.C7, chess.Piece(chess.PAWN, chess.BLACK))
+    pack = EvidencePack(
+        board.fen(),
+        "b4d6",
+        "client",
+        14,
+        [Line(0, None, 14, ["b4d6", "c7d6"])],
+        [Line(0, None, 14, ["c7d6"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+
+    assert story.main is None or getattr(story.main, "motif_id", None) != "hanging_piece"

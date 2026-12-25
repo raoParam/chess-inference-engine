@@ -141,10 +141,16 @@ def verify_pack(pack: EvidencePack) -> VerifiedPack:
     played_eval = after_lines[0] if after_lines else None
     eval_basis = "after_lines[0]"
     matching = next((line for line in before_lines if line.pv and line.pv[0] == pack.move_uci), None)
+    after_primary = played_eval
     if matching and (played_eval is None or (root_eval and played_eval.depth < root_eval.depth - 2)):
         played_eval = matching
         eval_basis = f"before_lines[{before_lines.index(matching)}]"
     reply_line = list(played_eval.pv[1:] if eval_basis.startswith("before") else played_eval.pv) if played_eval else []
+    if not reply_line and after_primary and after_primary.pv:
+        # Preserve a verified after-move reply PV even when root matching line is 1-ply.
+        reply_line = list(after_primary.pv)
+    if not reply_line and not after.is_game_over():
+        warnings.append("missing_reply_pv")
     cleaned = replace(pack, before_lines=before_lines, after_lines=after_lines, threat=threat)
     compensation = {}
     notes = []

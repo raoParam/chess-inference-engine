@@ -343,11 +343,22 @@ def compare_branches(
             and c.causal_role not in ("INCIDENTAL", "REFUTED")
         ]
         if candidates:
+            def _material_mag(c: ChessClaim) -> int:
+                raw = c.provenance.get("material_swing", 0) if isinstance(c.provenance, dict) else 0
+                return abs(raw) if isinstance(raw, (int, float)) else 0
+
             candidates.sort(key=lambda c: (
                 proof_rank[c.causal_proof_status],
                 c.relation != "mates",
                 c.relation != "blocks_promotion",
+                c.kind == "missed_capture" and any(
+                    o.line == "played" and o.kind in ("hanging_piece", "bad_exchange")
+                    and _material_mag(o) > _material_mag(c)
+                    for o in candidates
+                ),
+                -_material_mag(c),
                 c.ply_index,
+                c.line != "played",
                 -c.certainty,
             ))
             primary = candidates[0]
@@ -542,11 +553,22 @@ def build_coaching_plan(
             played_move_uci=verified.pack.move_uci,
         )
     ]
+    def _claim_material_mag(c: ChessClaim) -> int:
+        raw = c.provenance.get("material_swing", 0) if isinstance(c.provenance, dict) else 0
+        return abs(raw) if isinstance(raw, (int, float)) else 0
+
     actionable.sort(key=lambda c: (
         proof_rank[c.causal_proof_status],
         c.relation != "mates",
         c.relation != "blocks_promotion",
+        c.kind == "missed_capture" and any(
+            o.line == "played" and o.kind in ("hanging_piece", "bad_exchange")
+            and _claim_material_mag(o) > _claim_material_mag(c)
+            for o in actionable
+        ),
+        -_claim_material_mag(c),
         c.ply_index,
+        c.line != "played",
         -c.certainty,
     ))
     primary = actionable[0] if actionable else None

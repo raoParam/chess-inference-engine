@@ -145,9 +145,19 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
     eligible.sort(key=lambda item: (
         item.impact.mate_in is None,
         item.motif_id != "promotion_threat",
+        # A direct material loss on the played line (e.g. hanging queen/rook/piece)
+        # must outrank a smaller missed capture opportunity on the best line.
+        item.motif_id == "missed_capture" and any(
+            other.line == "played"
+            and other.motif_id in LOSS_MOTIFS
+            and abs(other.impact.material_swing) > abs(item.impact.material_swing)
+            for other in eligible
+        ),
         item.motif_id not in {"forcing_attack", "sacrificial_fork"},
         item.motif_id not in ATTACK_MOTIFS,
-        -max(abs(item.impact.material_swing) / 9, abs(impact)),
+        -abs(item.impact.material_swing),
+        item.ply_index,
+        item.line != "played",
         item.motif_id in GENERIC_MATES, item.motif_id == "generic_mate",
     ))
     main = None
@@ -348,7 +358,14 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
             weak_square_note = matched_motif.roles["weak_square_cause"]
         if matched_motif.motif_id == "hanging_piece":
             owner = story.mover.title() if matched_motif.side == "mover" else ("Black" if story.mover == "white" else "White")
-            tactic_headline = f"{owner} hangs the {matched_motif.pieces[0]}"
+            if matched_motif.roles.get("ignored_threat"):
+                tactic_headline = f"{owner} leaves the {matched_motif.pieces[0]} hanging"
+                verified_lesson = (
+                    f"Before playing a quiet or developing move, check whether your {matched_motif.pieces[0]} "
+                    "or another valuable piece is already under attack."
+                )
+            else:
+                tactic_headline = f"{owner} hangs the {matched_motif.pieces[0]}"
         elif matched_motif.motif_id == "missed_capture":
             tactic_headline = "Missed capture"
         elif matched_motif.motif_id == "fork":

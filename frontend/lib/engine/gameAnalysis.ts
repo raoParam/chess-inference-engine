@@ -106,6 +106,72 @@ export interface ScanProgress {
   total: number;
 }
 
+const PIECE_VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+const MAX_ENRICHMENTS_PER_SCAN = 8;
+
+/**
+ * Identify whether the position AFTER a played move needs a bounded targeted
+ * Stockfish check (e.g., empty/missing PV or an unverified immediate capture of
+ * a hanging minor/major piece).
+ */
+export function hasSuspiciousMissingReply(fenAfter: string, evalAfter: PositionEval | null | undefined): boolean {
+  if (!evalAfter || terminalEval(fenAfter)) return false;
+  if (!evalAfter.pv || evalAfter.pv.length === 0) return true;
+  if (evalAfter.pv.length >= 2) return false;
+
+  try {
+    const chess = new Chess(fenAfter);
+    const firstMove = evalAfter.pv[0];
+    const moves = chess.moves({ verbose: true });
+    // If the side to move has a clearly profitable immediate capture of a minor/major
+    // piece that is not reflected as a capture/check in the 1-ply PV, enrich.
+    const pvMove = moves.find((m) => m.from + m.to + (m.promotion ?? "") === firstMove);
+    if (pvMove && (pvMove.captured || pvMove.san.includes("+") || pvMove.san.includes("#"))) {
+      return false;
+    }
+    return moves.some((m) => {
+      if (!m.captured) return false;
+      const victimVal = PIECE_VALUES[m.captured] ?? 0;
+      const attackerVal = PIECE_VALUES[m.piece] ?? 0;
+      return victimVal >= 3 && victimVal > attackerVal;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Perform a bounded, cached, cancellable targeted Stockfish search on `fenAfter`
+ * when a critical legal reply PV is missing or suspiciously short.
+ */
+async function enrichAfterPosition(
+  engine: StockfishEngine,
+  fenAfter: string,
+  current: PositionEval,
+  budgetMs: number,
+  cache: Map<string, PositionEval>,
+  cancel?: { cancelled: boolean },
+): Promise<PositionEval> {
+  const key = `${fenAfter}|${budgetMs}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  try {
+    const enriched = await analyzePosition(engine, fenAfter, {
+      movetimeMs: Math.min(budgetMs, 600),
+      multipv: 2,
+      isStale: () => !!cancel?.cancelled,
+    });
+    if (enriched.pv.length > current.pv.length || (enriched.depth >= current.depth && enriched.pv.length >= 2)) {
+      const result: PositionEval = { ...enriched, stage: current.stage };
+      cache.set(key, result);
+      return result;
+    }
+  } catch {
+    // Keep original evaluation on enrichment failure; backend marks missing evidence honestly.
+  }
+  return current;
+}
+
 export async function scanGame(
   engine: StockfishEngine,
   fens: string[],
@@ -115,11 +181,22 @@ export async function scanGame(
   playedMoves?: string[]
 ): Promise<PositionEval[]> {
   const evals: (PositionEval | null)[] = new Array(fens.length).fill(null);
+  const enrichmentCache = new Map<string, PositionEval>();
+  let enrichmentsUsed = 0;
 
   // Pass 1: fast scan of every position
   for (let i = 0; i < fens.length; i++) {
     if (cancel?.cancelled) throw new Error("cancelled");
     evals[i] = await analyzePlayedPosition(engine, fens[i], playedMoves?.[i], 1, { movetimeMs: preset.fastMs, multipv: preset.fastMultipv, isStale: () => !!cancel?.cancelled });
+    // Bounded targeted enrichment if the reply PV after a move is missing or suspicious.
+    if (
+      i > 0 &&
+      enrichmentsUsed < MAX_ENRICHMENTS_PER_SCAN &&
+      hasSuspiciousMissingReply(fens[i], evals[i])
+    ) {
+      enrichmentsUsed++;
+      evals[i] = await enrichAfterPosition(engine, fens[i], evals[i]!, preset.fastMs, enrichmentCache, cancel);
+    }
     onProgress({ phase: 1, done: i + 1, total: fens.length }, evals);
   }
 
