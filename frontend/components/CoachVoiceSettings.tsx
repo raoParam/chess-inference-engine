@@ -2,9 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  getCoachVoiceOptions,
   getSavedCoachVoiceURI,
   isSpeechSupported,
+  loadCoachVoiceOptions,
   saveCoachVoiceURI,
   speakCoachText,
   stopCoachSpeech,
@@ -23,22 +23,30 @@ export default function CoachVoiceSettings(): React.JSX.Element {
     setSupported(ok);
     if (!ok) return;
 
+    let cancelled = false;
     const load = () => {
-      const list = getCoachVoiceOptions();
-      setVoices(list);
-      const saved = getSavedCoachVoiceURI();
-      if (saved && list.some((v) => v.voiceURI === saved)) {
-        setSelectedURI(saved);
-      } else if (list.length > 0 && !saved) {
-        setSelectedURI(list[0].voiceURI);
-      }
+      void loadCoachVoiceOptions().then((list) => {
+        if (cancelled) return;
+        setVoices(list);
+        const saved = getSavedCoachVoiceURI();
+        if (saved && list.some((v) => v.voiceURI === saved)) {
+          setSelectedURI(saved);
+        } else if (list.length > 0 && !saved) {
+          setSelectedURI(list[0].voiceURI);
+        }
+      });
     };
 
     load();
-    window.speechSynthesis.addEventListener("voiceschanged", load);
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.addEventListener("voiceschanged", load);
+    }
     const unsub = subscribeCoachVoice((uri) => setSelectedURI(uri));
     return () => {
-      window.speechSynthesis.removeEventListener("voiceschanged", load);
+      cancelled = true;
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.removeEventListener("voiceschanged", load);
+      }
       unsub();
       stopCoachSpeech();
     };
@@ -66,7 +74,7 @@ export default function CoachVoiceSettings(): React.JSX.Element {
   if (!supported) {
     return (
       <div className="rounded-lg border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs text-[#a8a6a2]">
-        Coach voice is not supported in this browser.
+        Coach voice is not supported on this device/browser.
       </div>
     );
   }
@@ -75,14 +83,14 @@ export default function CoachVoiceSettings(): React.JSX.Element {
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-[#a8a6a2]">Coach voice</span>
-        <span className="text-[11px] text-[#8f8c86]">Tap ▶ to preview intro</span>
+        <span className="text-[11px] text-[#8f8c86]">Tap speaker to preview</span>
       </div>
       {voices.length === 0 ? (
         <div className="rounded-lg border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs text-[#a8a6a2]">
-          No English voices reported by your browser yet.
+          Loading available voices…
         </div>
       ) : (
-        <div className="max-h-48 overflow-y-auto flex flex-col gap-1.5 pr-1">
+        <div className="max-h-56 overflow-y-auto flex flex-col gap-1.5 pr-1">
           {voices.map((voice) => {
             const active = selectedURI === voice.voiceURI;
             const playing = previewingURI === voice.voiceURI;
@@ -101,9 +109,9 @@ export default function CoachVoiceSettings(): React.JSX.Element {
                   aria-pressed={active}
                   className="flex-1 min-w-0 text-left focus-visible:outline-none"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                     <span className={`text-xs font-bold truncate ${active ? "text-white" : "text-[#e0deda]"}`}>
-                      {voice.shortName}
+                      {voice.coachName}
                     </span>
                     <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#262522] text-[#a5ce76]">
                       {voice.accent}
@@ -113,13 +121,19 @@ export default function CoachVoiceSettings(): React.JSX.Element {
                         {voice.gender}
                       </span>
                     )}
+                    {voice.quality === "neural" && (
+                      <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#81b64c]/20 text-[#b7e88e]">
+                        HD
+                      </span>
+                    )}
                   </div>
-                  <p className="text-[10px] text-[#9e9b94] truncate mt-0.5">{voice.intro}</p>
+                  <p className="text-[11px] font-medium text-[#c9c6be] truncate mt-0.5">{voice.tagline}</p>
+                  <p className="text-[10px] text-[#9e9b94] truncate mt-0.5">{voice.shortName}</p>
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePreview(voice)}
-                  aria-label={playing ? `Stop preview of ${voice.shortName}` : `Preview ${voice.shortName}`}
+                  aria-label={playing ? `Stop preview of ${voice.coachName}` : `Preview ${voice.coachName}`}
                   title={playing ? "Stop preview" : "Preview voice"}
                   className={`size-9 shrink-0 rounded-lg grid place-items-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
                     playing
