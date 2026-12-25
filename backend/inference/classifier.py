@@ -241,6 +241,14 @@ def classify_move(
     )):
         return "BEST", "Matches the engine's top choice."
 
+    # Turning a non-mated position into forced checkmate against the mover is
+    # always a BLUNDER even when expected-points loss is small from an already
+    # losing evaluation.
+    mated_before = (stockfish_before.eval if mover_is_white else -stockfish_before.eval) <= -(MATE_EVAL_MAX - 100)
+    mated_after = (stockfish_after.eval if mover_is_white else -stockfish_after.eval) <= -(MATE_EVAL_MAX - 100)
+    if mated_after and not mated_before and not is_best_move:
+        return "BLUNDER", "Allows forced checkmate when the position was not already mated."
+
     # 5. EXCELLENT: loss <= 0.02
     if loss <= 0.02:
         return "EXCELLENT", "An excellent move, nearly matching the best continuation."

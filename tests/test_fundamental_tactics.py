@@ -151,3 +151,40 @@ def test_equal_trade_not_mislabeled_as_hanging_piece():
     story = build_story(verified)
 
     assert story.main is None or getattr(story.main, "motif_id", None) != "hanging_piece"
+
+
+def test_allowing_checkmate_from_losing_position_is_blunder_not_inaccuracy():
+    """Suite A regression (A1_0067): turning a non-mated losing position into M1 is BLUNDER."""
+    fen = "4r1k1/1p2R1p1/p2p2Pp/P1pP4/5q2/1R3p2/1P1Q3P/5B1K b - - 0 34"
+    pack = EvidencePack(
+        fen,
+        "f4d2",
+        "client",
+        10,
+        [Line(633, None, 10, ["f4f8", "e7e8", "f8e8"])],
+        [Line(None, 1, 10, ["e7e8"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+    composed = compose_from_plan(story.coaching_plan)
+
+    assert story.classification == "BLUNDER"
+    assert "allows checkmate" in composed["headline"].lower()
+
+
+def test_allowing_mate_in_1_in_already_mated_position_not_forced_blunder():
+    """Negative control: if position was already mated-in-3, allowing M1 uses normal EP bands."""
+    fen = "4r1k1/1p2R1p1/p2p2Pp/P1pP4/5q2/1R3p2/1P1Q3P/5B1K b - - 0 34"
+    pack = EvidencePack(
+        fen,
+        "f4d2",
+        "client",
+        10,
+        [Line(None, 3, 10, ["f4f8", "e7e8", "f8e8"])],
+        [Line(None, 1, 10, ["e7e8"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+    assert story.classification != "BLUNDER"
+
+
