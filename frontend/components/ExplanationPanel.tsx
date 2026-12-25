@@ -4,6 +4,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { MoveAnalysis } from "../lib/api";
 import { formatPawns, toFigurine } from "@/lib/engine/format";
 import { CLASSIFICATION_CONFIG } from "@/lib/constants/chessTokens";
+import {
+  buildCoachSpeechText,
+  isSpeechSupported,
+  speakCoachText,
+  stopCoachSpeech,
+} from "@/lib/coachVoice";
 
 interface ExplanationPanelProps {
   analysis: MoveAnalysis | null;
@@ -65,6 +71,36 @@ export default function ExplanationPanel({
 }: ExplanationPanelProps): React.JSX.Element {
   const [debugEnabled, setDebugEnabled] = useState(false);
   const [debugStatus, setDebugStatus] = useState("Copy debug");
+  const [speaking, setSpeaking] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  useEffect(() => {
+    setSpeechSupported(isSpeechSupported());
+    return () => {
+      stopCoachSpeech();
+    };
+  }, []);
+  useEffect(() => {
+    stopCoachSpeech();
+    setSpeaking(false);
+  }, [analysis?.move_uci, analysis?.explanation, fen]);
+  const toggleSpeak = () => {
+    if (!analysis) return;
+    if (speaking) {
+      stopCoachSpeech();
+      setSpeaking(false);
+      return;
+    }
+    const text = buildCoachSpeechText({
+      headline: analysis.headline,
+      explanation: analysis.explanation,
+      lesson: analysis.lesson,
+    });
+    if (!text) return;
+    setSpeaking(true);
+    speakCoachText(text, {
+      onEnd: () => setSpeaking(false),
+    });
+  };
   useEffect(() => {
     const sync = () => setDebugEnabled(localStorage.getItem("mw_debug") === "1");
     sync();
@@ -132,9 +168,37 @@ export default function ExplanationPanel({
                   {analysis.move_san} {CLASSIFICATION_CONFIG[cls]?.title ?? ""}
                 </span>
               </div>
-              <span className="font-mono text-[11px] bg-[#1b1a17] border border-[#363430] rounded px-1.5 py-0.5 text-white shrink-0 tabular-nums">
-                {formatPawns(analysis.eval_after, fen, liveMate, analysis.continuation)}
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {speechSupported && (
+                  <button
+                    type="button"
+                    onClick={toggleSpeak}
+                    aria-label={speaking ? "Stop reading explanation" : "Read explanation aloud"}
+                    aria-pressed={speaking}
+                    title={speaking ? "Stop" : "Listen to coach"}
+                    className={`size-6 rounded-md grid place-items-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c] ${
+                      speaking
+                        ? "bg-[#81b64c] text-[#1d2817]"
+                        : "bg-[#1b1a17] border border-[#363430] text-[#c3c1be] hover:text-white hover:border-[#81b64c]"
+                    }`}
+                  >
+                    {speaking ? (
+                      <svg className="size-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                      </svg>
+                    ) : (
+                      <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                      </svg>
+                    )}
+                  </button>
+                )}
+                <span className="font-mono text-[11px] bg-[#1b1a17] border border-[#363430] rounded px-1.5 py-0.5 text-white shrink-0 tabular-nums">
+                  {formatPawns(analysis.eval_after, fen, liveMate, analysis.continuation)}
+                </span>
+              </div>
             </div>
 
             <ScrollExplanation analysis={analysis} />

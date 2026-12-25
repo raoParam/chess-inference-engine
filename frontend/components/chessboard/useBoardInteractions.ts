@@ -64,6 +64,7 @@ export function useBoardInteractions({
   const [queuedPremoves, setQueuedPremoves] = useState<Premove[]>([]);
   const [suppressPremoveAnim, setSuppressPremoveAnim] = useState(false);
   const pendingRef = useRef<Premove[]>([]);
+  const pendingDragPromoRef = useRef(false);
   const animTimerRef = useRef<number | null>(null);
   const dropRef = useRef(onPieceDrop);
   dropRef.current = onPieceDrop;
@@ -262,11 +263,19 @@ export function useBoardInteractions({
         const isLegalTarget = legal.some((m) => m.to === targetSquare);
         if (!isLegalTarget) return false;
 
-        return true;
+        // Open our own full-size PromotionOverlay (never react-chessboard's
+        // built-in dialog, which shrinks to half width on the rightmost file).
+        if (mode === "interactive") {
+          pendingDragPromoRef.current = true;
+          setPromotionFromSquare(sourceSquare);
+          setPromotionToSquare(targetSquare);
+          setShowPromotionDialog(true);
+        }
+        return false;
       }
       return false;
     },
-    [getLegalMovesForSquare]
+    [getLegalMovesForSquare, mode]
   );
 
   const handlePromotionPieceSelect = useCallback(
@@ -276,6 +285,7 @@ export function useBoardInteractions({
       promoteToSquare?: Square
     ): boolean => {
       if (!piece) {
+        pendingDragPromoRef.current = false;
         setShowPromotionDialog(false);
         setPromotionToSquare(null);
         setPromotionFromSquare(null);
@@ -284,6 +294,7 @@ export function useBoardInteractions({
 
       const from = promoteFromSquare || promotionFromSquare;
       const to = promoteToSquare || promotionToSquare;
+      pendingDragPromoRef.current = false;
       setShowPromotionDialog(false);
       setPromotionToSquare(null);
       setPromotionFromSquare(null);
@@ -323,6 +334,11 @@ export function useBoardInteractions({
           pieceOnSource.type === "p" &&
           ((pieceOnSource.color === "w" && targetSquare.endsWith("8")) ||
             (pieceOnSource.color === "b" && targetSquare.endsWith("1")));
+
+        if (isPromotion && pendingDragPromoRef.current) {
+          pendingDragPromoRef.current = false;
+          return false;
+        }
 
         let promo: ("q" | "r" | "b" | "n") | undefined = undefined;
         if (isPromotion) {
@@ -429,6 +445,7 @@ export function useBoardInteractions({
     setSelectedSquare,
     legalMoves,
     showPromotionDialog,
+    promotionFromSquare,
     promotionToSquare,
     isDraggablePiece,
     handlePromotionCheck,

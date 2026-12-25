@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect } from "react";
 import { useAnalysisFocus } from "@/components/NavigationShell";
+import CoachVoiceSettings from "@/components/CoachVoiceSettings";
 import type { EvalPlacement, LoaderAnimation } from "@/lib/hooks/useEngineSettings";
 
 interface AnalysisAction {
@@ -136,6 +137,8 @@ export default function SettingsSheet(p: SettingsSheetProps): React.JSX.Element 
             ))}
           </div>
         </div>
+        <div className="border-t border-[#363430]" />
+        <CoachVoiceSettings />
       </div>
     </div>
   );

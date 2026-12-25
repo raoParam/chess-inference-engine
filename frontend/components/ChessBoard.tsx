@@ -12,6 +12,7 @@ import { useSquareHighlights } from "./chessboard/useSquareHighlights";
 import {
   useBoardInteractions,
   BoardInteractionMode,
+  type PromotionPieceOption,
 } from "./chessboard/useBoardInteractions";
 import { SquareBadge, SquareSpinner } from "./chessboard/SquareBadge";
 
@@ -104,6 +105,7 @@ export default function ChessBoard({
     cancelPremove,
     legalMoves,
     showPromotionDialog,
+    promotionFromSquare,
     promotionToSquare,
     isDraggablePiece,
     handlePromotionCheck,
@@ -231,8 +233,8 @@ export default function ChessBoard({
           snapToCursor={false}
           allowDragOutsideBoard={true}
           autoPromoteToQueen={false}
-          showPromotionDialog={showPromotionDialog}
-          promotionToSquare={promotionToSquare}
+          showPromotionDialog={false}
+          promotionToSquare={null}
           promotionDialogVariant="vertical"
           onPromotionCheck={handlePromotionCheck as any}
           onPromotionPieceSelect={handlePromotionPieceSelect}
@@ -244,6 +246,69 @@ export default function ChessBoard({
         />
 
         {bestMoveOverlay}
+
+        {showPromotionDialog && promotionToSquare && boardWidth > 0 && (() => {
+          const squareSize = boardWidth / 8;
+          const fileIdx = promotionToSquare.charCodeAt(0) - 97;
+          const rankNum = Number(promotionToSquare[1]);
+          const col = boardOrientation === "white" ? fileIdx : 7 - fileIdx;
+          const isTopEdge = boardOrientation === "white" ? rankNum === 8 : rankNum === 1;
+          const color = rankNum === 1 ? "b" : "w";
+          const options: Array<"Q" | "R" | "N" | "B"> = isTopEdge
+            ? ["Q", "R", "N", "B"]
+            : ["B", "N", "R", "Q"];
+          const left = col * squareSize;
+          const top = isTopEdge ? 0 : boardWidth - squareSize * options.length;
+
+          return (
+            <>
+              <div
+                aria-label="Cancel promotion"
+                onClick={() => handlePromotionPieceSelect(undefined)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  handlePromotionPieceSelect(undefined);
+                }}
+                className="absolute inset-0 z-40 bg-black/20"
+              />
+              <div
+                role="dialog"
+                aria-label="Choose promotion piece"
+                className="absolute z-50 flex flex-col rounded-md overflow-hidden shadow-2xl bg-[#f4f2ee] ring-1 ring-black/20"
+                style={{
+                  left: `${left}px`,
+                  top: `${top}px`,
+                  width: `${squareSize}px`,
+                  height: `${squareSize * options.length}px`,
+                }}
+              >
+                {options.map((piece) => {
+                  const key = `${color}${piece}` as PromotionPieceOption;
+                  const renderPiece = BOARD_PIECES[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      data-piece={key}
+                      aria-label={`Promote to ${piece === "Q" ? "Queen" : piece === "R" ? "Rook" : piece === "N" ? "Knight" : "Bishop"}`}
+                      onClick={() =>
+                        handlePromotionPieceSelect(
+                          key,
+                          promotionFromSquare ?? undefined,
+                          promotionToSquare
+                        )
+                      }
+                      className="flex items-center justify-center shrink-0 hover:bg-[#dfe8d2] active:scale-95 transition-colors cursor-pointer"
+                      style={{ width: `${squareSize}px`, height: `${squareSize}px` }}
+                    >
+                      {renderPiece({ squareWidth: squareSize * 0.9 })}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          );
+        })()}
 
         {isAnalyzing ? (
           <SquareSpinner
