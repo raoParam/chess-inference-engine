@@ -12,9 +12,10 @@ import {
   normalizeMoveAnalysis,
   withMoveExplanation,
 } from "@/lib/api";
-import type { ExplanationDetails, MoveEvidence, PositionEvalEvidence } from "@/lib/types/evidence";
+import type { AnalysisEvidence, ExplanationDetails, MoveEvidence, PositionEvalEvidence } from "@/lib/types/evidence";
 import { StockfishEngine } from "@/lib/engine/stockfishEngine";
 import {
+  buildAnalysisEvidence,
   parsePgn,
   scanGame,
   FAST_PRESET,
@@ -131,6 +132,7 @@ export function useGameAnalysis(opts: Options) {
     initial.moves.map((move) => normalizeMoveAnalysis(move))
   );
   const [summary, setSummary] = useState<GameAnalysisSummary>(initial.summary);
+  const [evidence, setEvidence] = useState<AnalysisEvidence | null>(null);
   const [status, setStatus] = useState<StreamStatus>("idle");
   const [scan, setScan] = useState<ScanProgress | null>(null);
   const [explanations, setExplanations] = useState<Record<number, Explanation>>({});
@@ -248,8 +250,10 @@ export function useGameAnalysis(opts: Options) {
         parsed.ucis
       );
       if (cancel.cancelled || runId !== runIdRef.current) return;
+      const builtEvidence = buildAnalysisEvidence(pgn as string, finalEvals);
       const res = await analyzeGameWithEvals(pgn as string, finalEvals);
       if (runId !== runIdRef.current || controller.signal.aborted) return;
+      setEvidence(builtEvidence);
       setRawMoves(res.moves.map((move) => normalizeMoveAnalysis(move)));
       setSummary(res.summary);
       setScan(null);
@@ -284,5 +288,5 @@ export function useGameAnalysis(opts: Options) {
     };
   }, [pgn, engineMode, analysisRevision]);
 
-  return { moves, summary, status, scan, explainState, requestExplanation };
+  return { moves, summary, evidence, status, scan, explainState, requestExplanation };
 }

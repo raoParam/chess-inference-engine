@@ -208,7 +208,7 @@ function GameReview({ initial, meta }: { initial: GameAnalysisResponse; meta: an
   const moveExplanation = useMoveExplanation({
     pgn: meta?.pgn || null,
     moves: baseMoves,
-    evidence: chessComAnalysis.evidence,
+    evidence: chessComGameUuid ? chessComAnalysis.evidence : gameHook.evidence,
     gameUuid: chessComGameUuid,
     apiKey,
     userProvider,
