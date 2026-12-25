@@ -231,7 +231,18 @@ export async function scanGame(
   let done = 0;
   for (const idx of todo) {
     if (cancel?.cancelled) throw new Error("cancelled");
-    evals[idx] = await analyzePlayedPosition(engine, fens[idx], playedMoves?.[idx], 2, { movetimeMs: preset.deepMs, multipv: preset.deepMultipv, isStale: () => !!cancel?.cancelled });
+    const prev = evals[idx];
+    let next = await analyzePlayedPosition(engine, fens[idx], playedMoves?.[idx], 2, { movetimeMs: preset.deepMs, multipv: preset.deepMultipv, isStale: () => !!cancel?.cancelled });
+    // Preserve or re-enrich reply PV completeness so Pass 2 never silently drops Pass 1 enrichment.
+    if (idx > 0 && hasSuspiciousMissingReply(fens[idx], next)) {
+      if (prev && prev.pv.length >= 2 && !hasSuspiciousMissingReply(fens[idx], prev)) {
+        next = { ...next, pv: prev.pv, bestMove: next.bestMove || prev.bestMove, lines: next.lines.length ? next.lines : prev.lines };
+      } else if (enrichmentsUsed < MAX_ENRICHMENTS_PER_SCAN) {
+        enrichmentsUsed++;
+        next = await enrichAfterPosition(engine, fens[idx], next, preset.deepMs, enrichmentCache, cancel);
+      }
+    }
+    evals[idx] = next;
     done++;
     onProgress({ phase: 2, done, total: todo.length }, evals);
   }
