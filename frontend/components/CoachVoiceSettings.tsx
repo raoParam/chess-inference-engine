@@ -138,26 +138,12 @@ export default function CoachVoiceSettings(): React.JSX.Element {
                   aria-pressed={active}
                   className="flex-1 min-w-0 text-left focus-visible:outline-none"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span className={`text-xs font-bold truncate ${active ? "text-white" : "text-[#e0deda]"}`}>
                       {voice.coachName}
                     </span>
-                    <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#262522] text-[#a5ce76]">
-                      {voice.accent}
-                    </span>
-                    {voice.gender !== "Neutral" && (
-                      <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#262522] text-[#b4b1a9]">
-                        {voice.gender}
-                      </span>
-                    )}
-                    {voice.quality === "neural" && (
-                      <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#81b64c]/20 text-[#b7e88e]">
-                        HD
-                      </span>
-                    )}
                   </div>
-                  <p className="text-[11px] font-medium text-[#c9c6be] truncate mt-0.5">{voice.tagline}</p>
-                  <p className="text-[10px] text-[#9e9b94] truncate mt-0.5">{voice.shortName}</p>
+                  <p className="text-[11px] text-[#b4b1a9] truncate mt-0.5">{voice.tagline}</p>
                 </button>
                 <button
                   type="button"
