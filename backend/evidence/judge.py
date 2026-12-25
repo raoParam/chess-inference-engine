@@ -142,8 +142,18 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
     if trace is not None:
         trace["router"].append(f"{grade}: expected points loss {loss:.4f}; {len(eligible)} tactics meet relevance, certainty and impact thresholds.")
     eligible = _dedupe(eligible)
+    has_immediate_played_piece_loss = any(
+        other.line == "played"
+        and other.motif_id in LOSS_MOTIFS
+        and other.ply_index == 0
+        and abs(other.impact.material_swing) >= 3
+        for other in eligible
+    )
     eligible.sort(key=lambda item: (
         item.impact.mate_in is None,
+        # A hypothetical promotion on the best branch must not hide an immediate
+        # piece loss (e.g. hanging queen) on the played line.
+        item.motif_id == "promotion_threat" and item.line == "best" and has_immediate_played_piece_loss,
         item.motif_id != "promotion_threat",
         # A direct material loss on the played line (e.g. hanging queen/rook/piece)
         # must outrank a smaller missed capture opportunity on the best line.

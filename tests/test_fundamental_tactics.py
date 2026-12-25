@@ -188,3 +188,32 @@ def test_allowing_mate_in_1_in_already_mated_position_not_forced_blunder():
     assert story.classification != "BLUNDER"
 
 
+def test_immediate_hanging_queen_outranks_best_branch_promotion_threat():
+    """Suite A regression (A2_0209): a5?? hangs the b5 queen to Qxb5 (+19.18 -> -4.61).
+
+    A hypothetical promotion on ply 7 of the best branch must not hide an immediate
+    hanging queen on the played line.
+    """
+    fen = "k2r4/p5p1/3bP3/1Q2q2p/P3p2P/8/1PP2PP1/1K1R3R w - - 1 26"
+    pack = EvidencePack(
+        fen,
+        "a4a5",
+        "client",
+        10,
+        [Line(1918, None, 10, ["b5e5", "d6e5", "d1d8", "a8b7", "e6e7", "e5b2", "e7e8q", "b2c3", "e5e4", "b7c7"])],
+        [Line(-461, None, 10, ["e5b5", "c2c4", "b5e8", "c4c5", "d6f4", "d1d8", "e8d8", "c5c6", "d8d3", "b1a1"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+    composed = compose_from_plan(story.coaching_plan)
+
+    assert story.classification == "BLUNDER"
+    assert story.main is not None
+    assert story.main.motif_id == "hanging_piece"
+    assert story.main.line == "played"
+    assert "queen" in composed["headline"].lower()
+    assert "b5" in composed["because"].lower()
+    assert "qxe5" in composed["because"].lower()
+
+
+
