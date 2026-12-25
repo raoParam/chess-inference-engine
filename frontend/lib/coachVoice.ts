@@ -255,46 +255,111 @@ export function subscribeCoachVoice(cb: (voiceURI: string) => void): () => void 
   };
 }
 
+interface CoachSlot {
+  id: string;
+  firstName: string;
+  coachName: string;
+  accent: string;
+  lang: string;
+  gender: "Female" | "Male";
+  tagline: string;
+  intro: string;
+}
+
+const FIVE_COACHES: CoachSlot[] = [
+  {
+    id: "ananya",
+    firstName: "Ananya",
+    coachName: "Coach Ananya",
+    accent: "Indian",
+    lang: "en-IN",
+    gender: "Female",
+    tagline: "Sharp calculation with calm, clear plans.",
+    intro: "Hey, I'm Ananya, welcome to Chesslysis. Sharp calculation with calm, clear plans.",
+  },
+  {
+    id: "arjun",
+    firstName: "Arjun",
+    coachName: "Coach Arjun",
+    accent: "Indian",
+    lang: "en-IN",
+    gender: "Male",
+    tagline: "Spotting tactics and forcing lines before your opponent.",
+    intro: "Hey, I'm Arjun, welcome to Chesslysis. Spotting tactics and forcing lines before your opponent.",
+  },
+  {
+    id: "claire",
+    firstName: "Claire",
+    coachName: "Coach Claire",
+    accent: "US",
+    lang: "en-US",
+    gender: "Female",
+    tagline: "Practical habits that turn tough positions into wins.",
+    intro: "Hey, I'm Claire, welcome to Chesslysis. Practical habits that turn tough positions into wins.",
+  },
+  {
+    id: "daniel",
+    firstName: "Daniel",
+    coachName: "Coach Daniel",
+    accent: "US",
+    lang: "en-US",
+    gender: "Male",
+    tagline: "Engine-backed clarity in plain English.",
+    intro: "Hey, I'm Daniel, welcome to Chesslysis. Engine-backed clarity in plain English.",
+  },
+  {
+    id: "oliver",
+    firstName: "Oliver",
+    coachName: "Coach Oliver",
+    accent: "UK",
+    lang: "en-GB",
+    gender: "Male",
+    tagline: "Classical structure, strong plans, and crisp endgames.",
+    intro: "Hey, I'm Oliver, welcome to Chesslysis. Classical structure, strong plans, and crisp endgames.",
+  },
+];
+
 function mapRawVoices(rawVoices: Array<{ voiceURI: string; name: string; lang: string }>): CoachVoiceOption[] {
   const english = rawVoices.filter((v) => /^en([-_]|$)/i.test(v.lang));
   const pool = english.length > 0 ? english : rawVoices;
 
-  const seenPersona = new Map<string, number>();
-  const preliminary = pool.map((v) => {
+  const candidates = pool.map((v) => {
     const lang = v.lang.replace("_", "-");
-    const accent = accentFromLang(lang);
-    const shortName = cleanShortName(v.name) || v.name;
-    const gender = guessGender(v.name);
-    const quality: "neural" | "standard" = QUALITY_HINTS.test(v.name) ? "neural" : "standard";
-    return { v, lang, accent, shortName, gender, quality };
-  });
-
-  // Sort neural/natural voices first inside each accent priority so the best-sounding voices appear at top.
-  preliminary.sort((a, b) => {
-    const pa = ACCENT_PRIORITY[a.lang] ?? 20;
-    const pb = ACCENT_PRIORITY[b.lang] ?? 20;
-    if (pa !== pb) return pa - pb;
-    if (a.quality !== b.quality) return a.quality === "neural" ? -1 : 1;
-    if (a.gender !== b.gender) return a.gender.localeCompare(b.gender);
-    return a.shortName.localeCompare(b.shortName);
-  });
-
-  return preliminary.slice(0, 12).map(({ v, lang, accent, shortName, gender, quality }) => {
-    const key = `${accent}:${gender}`;
-    const count = seenPersona.get(key) ?? 0;
-    seenPersona.set(key, count + 1);
-    const persona = getPersona(accent, gender, count);
     return {
-      voiceURI: v.voiceURI,
-      name: v.name,
-      shortName,
-      coachName: persona.coachName,
-      tagline: persona.tagline,
+      v,
       lang,
-      accent,
-      gender,
-      quality,
-      intro: persona.intro,
+      accent: accentFromLang(lang),
+      shortName: cleanShortName(v.name) || v.name,
+      gender: guessGender(v.name),
+      quality: (QUALITY_HINTS.test(v.name) ? "neural" : "standard") as "neural" | "standard",
+    };
+  });
+
+  // Always return exactly 5 distinct coaches with unique names, taglines, and intros.
+  const used = new Set<string>();
+  return FIVE_COACHES.map((slot) => {
+    const available = candidates.filter((c) => !used.has(c.v.voiceURI));
+    const score = (c: (typeof candidates)[number]) => {
+      let s = 0;
+      if (c.accent === slot.accent) s += 10;
+      if (c.gender === slot.gender) s += 6;
+      if (c.quality === "neural") s += 4;
+      if (c.gender === "Neutral") s += 1;
+      return s;
+    };
+    const pick = [...available].sort((a, b) => score(b) - score(a))[0];
+    if (pick) used.add(pick.v.voiceURI);
+    return {
+      voiceURI: pick ? pick.v.voiceURI : `lang:${slot.lang}:${slot.id}`,
+      name: pick ? pick.v.name : `Default ${slot.accent} English`,
+      shortName: pick ? pick.shortName : `System ${slot.lang}`,
+      coachName: slot.coachName,
+      tagline: slot.tagline,
+      lang: pick ? pick.lang : slot.lang,
+      accent: slot.accent,
+      gender: slot.gender,
+      quality: pick ? pick.quality : "standard",
+      intro: slot.intro,
     };
   });
 }
@@ -304,56 +369,18 @@ export function getCoachVoiceOptions(): CoachVoiceOption[] {
   return mapRawVoices(window.speechSynthesis.getVoices());
 }
 
-export const FALLBACK_VOICE_PRESETS: CoachVoiceOption[] = [
-  {
-    voiceURI: "lang:en-IN:female",
-    name: "Default Indian English",
-    shortName: "System en-IN",
-    coachName: "Coach Ananya",
-    tagline: "Calm calculation & clear tactical plans",
-    lang: "en-IN",
-    accent: "Indian",
-    gender: "Female",
-    quality: "standard",
-    intro: PERSONAS["Indian:Female"].intro,
-  },
-  {
-    voiceURI: "lang:en-IN:male",
-    name: "Default Indian English",
-    shortName: "System en-IN",
-    coachName: "Coach Arjun",
-    tagline: "Sharp tactical vision & forcing lines",
-    lang: "en-IN",
-    accent: "Indian",
-    gender: "Male",
-    quality: "standard",
-    intro: PERSONAS["Indian:Male"].intro,
-  },
-  {
-    voiceURI: "lang:en-US:female",
-    name: "Default US English",
-    shortName: "System en-US",
-    coachName: "Coach Claire",
-    tagline: "Practical habits that win real games",
-    lang: "en-US",
-    accent: "US",
-    gender: "Female",
-    quality: "standard",
-    intro: PERSONAS["US:Female"].intro,
-  },
-  {
-    voiceURI: "lang:en-GB:male",
-    name: "Default UK English",
-    shortName: "System en-GB",
-    coachName: "Coach Oliver",
-    tagline: "Classical structure & crisp technique",
-    lang: "en-GB",
-    accent: "UK",
-    gender: "Male",
-    quality: "standard",
-    intro: PERSONAS["UK:Male"].intro,
-  },
-];
+export const FALLBACK_VOICE_PRESETS: CoachVoiceOption[] = FIVE_COACHES.map((slot) => ({
+  voiceURI: `lang:${slot.lang}:${slot.id}`,
+  name: `Default ${slot.accent} English`,
+  shortName: `System ${slot.lang}`,
+  coachName: slot.coachName,
+  tagline: slot.tagline,
+  lang: slot.lang,
+  accent: slot.accent,
+  gender: slot.gender,
+  quality: "standard",
+  intro: slot.intro,
+}));
 
 export async function loadCoachVoiceOptions(): Promise<CoachVoiceOption[]> {
   if (isCapacitorNative()) {
