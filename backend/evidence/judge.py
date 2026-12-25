@@ -149,6 +149,12 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         and abs(other.impact.material_swing) >= 3
         for other in eligible
     )
+    # Snapshot before sort: Python clears the list during list.sort(key=...).
+    double_check_keys = {
+        (other.line, other.ply_index)
+        for other in eligible
+        if other.motif_id == "double_check"
+    }
     eligible.sort(key=lambda item: (
         item.impact.mate_in is None,
         # A hypothetical promotion on the best branch must not hide an immediate
@@ -168,6 +174,9 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         -abs(item.impact.material_swing),
         item.ply_index,
         item.line != "played",
+        # A double check forces the king to move and is strictly more specific
+        # than the underlying discovered check on the same line and ply.
+        item.motif_id == "discovered_check" and (item.line, item.ply_index) in double_check_keys,
         item.motif_id in GENERIC_MATES, item.motif_id == "generic_mate",
     ))
     main = None

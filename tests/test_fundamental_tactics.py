@@ -216,4 +216,29 @@ def test_immediate_hanging_queen_outranks_best_branch_promotion_threat():
     assert "qxe5" in composed["because"].lower()
 
 
+def test_double_check_outranks_discovered_check_on_same_ply():
+    """Suite B regression (B5_0085): Bxf3+ delivers double check (bishop + queen).
+
+    When both double_check and discovered_check fire on the same line and ply,
+    double_check is strictly more specific and must be selected.
+    """
+    fen = "r3k2r/ppp2pp1/3p1nqp/4p3/2B1P1b1/3PBN2/PPP1QPK1/R5R1 b kq - 11 17"
+    pack = EvidencePack(
+        fen,
+        "g4f3",
+        "client",
+        10,
+        [Line(-522, None, 10, ["g4f3", "g2f3", "g6h5", "f3g2", "h5e2"])],
+        [Line(-573, None, 10, ["g2f1", "f3e2", "f1e2", "g6h5", "f2f3"])],
+    )
+    verified = verify_pack(pack)
+    story = build_story(verified)
+    composed = compose_from_plan(story.coaching_plan)
+
+    assert story.main is not None
+    assert story.main.motif_id == "double_check"
+    assert "double check" in composed["headline"].lower()
+
+
+
 

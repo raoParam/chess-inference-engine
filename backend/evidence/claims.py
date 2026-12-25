@@ -275,6 +275,31 @@ def _v_discovers_check(claim: ChessClaim, board: chess.Board) -> tuple[bool, str
     return False, "discovered check requires PV before/after provenance"
 
 
+def _v_double_checks(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
+    king = claim.roles.get("king")
+    c1 = claim.roles.get("checker_1")
+    c2 = claim.roles.get("checker_2")
+    if not (king and c1 and c2):
+        return False, "double_checks missing king or checkers"
+    if king["piece"] != "king":
+        return False, "double_checks king role is not a king"
+    if c1["square"] == c2["square"]:
+        return False, "double_checks requires two distinct checking squares"
+    if c1["color"] == king["color"] or c2["color"] == king["color"]:
+        return False, "checkers and king must be opposing colors"
+    checkers = board.checkers()
+    if not board.is_check() or len(checkers) != 2:
+        return False, f"event board does not have exactly two checkers ({len(checkers)})"
+    s1, s2 = chess.parse_square(c1["square"]), chess.parse_square(c2["square"])
+    if s1 not in checkers or s2 not in checkers:
+        return False, "claimed checkers do not match legal checking pieces"
+    ksq = chess.parse_square(king["square"])
+    if board.king(board.turn) != ksq:
+        return False, "king square does not match side to move"
+    claim.evidence_level = "TACTICAL_EVENT"
+    return True, "double check verified on event board"
+
+
 def _v_discovers_attack(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
     slider = claim.roles.get("slider")
     target = claim.roles.get("target")
@@ -411,6 +436,7 @@ RELATION_VALIDATORS: dict[str, ValidatorFn] = {
     "skewers": _v_skewers,
     "blocks_promotion": _v_blocks_promotion,
     "discovers_check": _v_discovers_check,
+    "double_checks": _v_double_checks,
     "discovers_attack": _v_discovers_attack,
     "preexisting_promotion_threat": _v_promotion_threat,
     "promotion_threat": _v_promotion_threat,
@@ -498,6 +524,15 @@ def motif_to_claim(
             sq_name = motif.roles.get(key)
             if isinstance(sq_name, str) and (entry := _role_entry(board_after, sq_name)):
                 roles[key] = entry
+    elif motif.motif_id == "double_check":
+        relation = "double_checks"
+        king_sq = motif.roles.get("king")
+        if isinstance(king_sq, str) and (entry := _role_entry(board_after, king_sq)):
+            roles["king"] = entry
+        checkers = motif.roles.get("checkers") or []
+        for idx, sq_name in enumerate(checkers[:2], start=1):
+            if isinstance(sq_name, str) and (entry := _role_entry(board_after, sq_name)):
+                roles[f"checker_{idx}"] = entry
     elif motif.motif_id == "discovered_check":
         relation = "discovers_check"
         for key in ("checker", "king"):

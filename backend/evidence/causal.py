@@ -557,6 +557,10 @@ def build_coaching_plan(
         raw = c.provenance.get("material_swing", 0) if isinstance(c.provenance, dict) else 0
         return abs(raw) if isinstance(raw, (int, float)) else 0
 
+    # Snapshot before sort: Python clears the list during list.sort(key=...).
+    double_check_keys = {
+        (o.line, o.ply_index) for o in actionable if o.kind == "double_check"
+    }
     actionable.sort(key=lambda c: (
         proof_rank[c.causal_proof_status],
         c.relation != "mates",
@@ -569,6 +573,7 @@ def build_coaching_plan(
         -_claim_material_mag(c),
         c.ply_index,
         c.line != "played",
+        c.kind == "discovered_check" and (c.line, c.ply_index) in double_check_keys,
         -c.certainty,
     ))
     primary = actionable[0] if actionable else None
