@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  FALLBACK_VOICE_PRESETS,
   getSavedCoachVoiceURI,
   isSpeechSupported,
   loadCoachVoiceOptions,
@@ -14,36 +15,58 @@ import {
 
 export default function CoachVoiceSettings(): React.JSX.Element {
   const [supported, setSupported] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [voices, setVoices] = useState<CoachVoiceOption[]>([]);
+  const [usingFallback, setUsingFallback] = useState(false);
   const [selectedURI, setSelectedURI] = useState("");
   const [previewingURI, setPreviewingURI] = useState<string | null>(null);
 
   useEffect(() => {
     const ok = isSpeechSupported();
     setSupported(ok);
-    if (!ok) return;
+    if (!ok) {
+      setLoaded(true);
+      return;
+    }
 
     let cancelled = false;
+    const applyList = (list: CoachVoiceOption[], isFallback: boolean) => {
+      if (cancelled) return;
+      setVoices(list);
+      setUsingFallback(isFallback);
+      setLoaded(true);
+      const saved = getSavedCoachVoiceURI();
+      if (saved && list.some((v) => v.voiceURI === saved)) {
+        setSelectedURI(saved);
+      } else if (list.length > 0 && !saved) {
+        setSelectedURI(list[0].voiceURI);
+      }
+    };
+
     const load = () => {
       void loadCoachVoiceOptions().then((list) => {
-        if (cancelled) return;
-        setVoices(list);
-        const saved = getSavedCoachVoiceURI();
-        if (saved && list.some((v) => v.voiceURI === saved)) {
-          setSelectedURI(saved);
-        } else if (list.length > 0 && !saved) {
-          setSelectedURI(list[0].voiceURI);
-        }
+        if (list.length > 0) applyList(list, false);
       });
     };
 
     load();
+    // Never hang forever on "Loading available voices…" in Android WebView / APK.
+    const fallbackTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      setVoices((cur) => {
+        if (cur.length > 0) return cur;
+        applyList(FALLBACK_VOICE_PRESETS, true);
+        return FALLBACK_VOICE_PRESETS;
+      });
+    }, 2000);
+
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.addEventListener("voiceschanged", load);
     }
     const unsub = subscribeCoachVoice((uri) => setSelectedURI(uri));
     return () => {
       cancelled = true;
+      window.clearTimeout(fallbackTimer);
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.removeEventListener("voiceschanged", load);
       }
@@ -85,12 +108,18 @@ export default function CoachVoiceSettings(): React.JSX.Element {
         <span className="text-xs font-semibold text-[#a8a6a2]">Coach voice</span>
         <span className="text-[11px] text-[#8f8c86]">Tap speaker to preview</span>
       </div>
-      {voices.length === 0 ? (
+      {!loaded && voices.length === 0 ? (
         <div className="rounded-lg border border-[#363430] bg-[#1b1a17] px-3 py-2 text-xs text-[#a8a6a2]">
           Loading available voices…
         </div>
       ) : (
-        <div className="max-h-56 overflow-y-auto flex flex-col gap-1.5 pr-1">
+        <>
+          {usingFallback && (
+            <p className="text-[11px] text-[#a8a6a2] leading-snug">
+              Using device default voice accents. If audio is silent inside the APK, rebuild Android after <span className="font-mono text-[#e0deda]">npx cap sync android</span> to enable native TTS.
+            </p>
+          )}
+          <div className="max-h-56 overflow-y-auto flex flex-col gap-1.5 pr-1">
           {voices.map((voice) => {
             const active = selectedURI === voice.voiceURI;
             const playing = previewingURI === voice.voiceURI;
@@ -157,6 +186,7 @@ export default function CoachVoiceSettings(): React.JSX.Element {
             );
           })}
         </div>
+        </>
       )}
     </div>
   );

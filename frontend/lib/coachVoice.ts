@@ -304,23 +304,79 @@ export function getCoachVoiceOptions(): CoachVoiceOption[] {
   return mapRawVoices(window.speechSynthesis.getVoices());
 }
 
+export const FALLBACK_VOICE_PRESETS: CoachVoiceOption[] = [
+  {
+    voiceURI: "lang:en-IN:female",
+    name: "Default Indian English",
+    shortName: "System en-IN",
+    coachName: "Coach Ananya",
+    tagline: "Calm calculation & clear tactical plans",
+    lang: "en-IN",
+    accent: "Indian",
+    gender: "Female",
+    quality: "standard",
+    intro: PERSONAS["Indian:Female"].intro,
+  },
+  {
+    voiceURI: "lang:en-IN:male",
+    name: "Default Indian English",
+    shortName: "System en-IN",
+    coachName: "Coach Arjun",
+    tagline: "Sharp tactical vision & forcing lines",
+    lang: "en-IN",
+    accent: "Indian",
+    gender: "Male",
+    quality: "standard",
+    intro: PERSONAS["Indian:Male"].intro,
+  },
+  {
+    voiceURI: "lang:en-US:female",
+    name: "Default US English",
+    shortName: "System en-US",
+    coachName: "Coach Claire",
+    tagline: "Practical habits that win real games",
+    lang: "en-US",
+    accent: "US",
+    gender: "Female",
+    quality: "standard",
+    intro: PERSONAS["US:Female"].intro,
+  },
+  {
+    voiceURI: "lang:en-GB:male",
+    name: "Default UK English",
+    shortName: "System en-GB",
+    coachName: "Coach Oliver",
+    tagline: "Classical structure & crisp technique",
+    lang: "en-GB",
+    accent: "UK",
+    gender: "Male",
+    quality: "standard",
+    intro: PERSONAS["UK:Male"].intro,
+  },
+];
+
 export async function loadCoachVoiceOptions(): Promise<CoachVoiceOption[]> {
   if (isCapacitorNative()) {
     try {
       const { TextToSpeech } = await import("@capacitor-community/text-to-speech");
-      const { voices } = await TextToSpeech.getSupportedVoices();
-      return mapRawVoices(
-        (voices || []).map((v) => ({
+      const result = await Promise.race([
+        TextToSpeech.getSupportedVoices(),
+        new Promise<{ voices: [] }>((resolve) => setTimeout(() => resolve({ voices: [] }), 2500)),
+      ]);
+      const mapped = mapRawVoices(
+        (result.voices || []).map((v) => ({
           voiceURI: v.voiceURI,
           name: v.name,
           lang: v.lang,
         }))
       );
+      if (mapped.length > 0) return mapped;
     } catch {
-      // Fall through to web speech if native plugin unavailable in current APK build.
+      // Fall through to web speech / presets if native plugin is unavailable.
     }
   }
-  return getCoachVoiceOptions();
+  const webVoices = getCoachVoiceOptions();
+  return webVoices.length > 0 ? webVoices : [];
 }
 
 export function stopCoachSpeech(): void {
@@ -375,8 +431,9 @@ export function speakCoachText(
         const { TextToSpeech } = await import("@capacitor-community/text-to-speech");
         await TextToSpeech.stop().catch(() => {});
         const { voices } = await TextToSpeech.getSupportedVoices().catch(() => ({ voices: [] }));
-        const idx = chosenURI ? voices.findIndex((v) => v.voiceURI === chosenURI) : -1;
-        const lang = idx >= 0 ? voices[idx].lang : "en-IN";
+        const presetLang = chosenURI.startsWith("lang:") ? chosenURI.split(":")[1] : "";
+        const idx = !presetLang && chosenURI ? voices.findIndex((v) => v.voiceURI === chosenURI) : -1;
+        const lang = presetLang || (idx >= 0 ? voices[idx].lang : "en-IN");
         await TextToSpeech.speak({
           text: spoken,
           lang,
@@ -415,8 +472,10 @@ function speakWithWebSpeech(
     const utterance = new SpeechSynthesisUtterance(text);
     const chosenURI = options?.voiceURI ?? getSavedCoachVoiceURI();
     const voices = window.speechSynthesis.getVoices();
+    const presetLang = chosenURI.startsWith("lang:") ? chosenURI.split(":")[1] : "";
     const match =
-      (chosenURI && voices.find((v) => v.voiceURI === chosenURI)) ||
+      (!presetLang && chosenURI && voices.find((v) => v.voiceURI === chosenURI)) ||
+      (presetLang && voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(presetLang.toLowerCase()))) ||
       voices.find((v) => /^en[-_]IN/i.test(v.lang) && QUALITY_HINTS.test(v.name)) ||
       voices.find((v) => /^en[-_]IN/i.test(v.lang)) ||
       voices.find((v) => /^en/i.test(v.lang) && QUALITY_HINTS.test(v.name)) ||
@@ -424,6 +483,8 @@ function speakWithWebSpeech(
     if (match) {
       utterance.voice = match;
       utterance.lang = match.lang;
+    } else if (presetLang) {
+      utterance.lang = presetLang;
     }
     utterance.rate = 0.94;
     utterance.pitch = 1.0;
