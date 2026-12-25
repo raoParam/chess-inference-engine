@@ -39,7 +39,10 @@ export const metadata = {
     canonical: "/",
   },
   verification: {
-    google: "y-qre8VBxHGQYyCrrTFjdAImhYRQOqHWO5-vBTR-acQ",
+    google: [
+      "y-qre8VBxHGQYyCrrTFjdAImhYRQOqHWO5-vBTR-acQ",
+      "IvbMc3Lv2Z3GI0rBeYo0r0Lu3NEBjOPpHG7GZMTicsY",
+    ],
   },
   robots: {
     index: true,
