@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import NavigationShell from "@/components/NavigationShell";
 import AppearanceSettings from "@/components/AppearanceSettings";
+import CoachVoiceSettings from "@/components/CoachVoiceSettings";
 import AvatarPickerModal from "@/components/AvatarPickerModal";
 import QuickGuideModal from "@/components/QuickGuideModal";
 import ProfileStatistics from "@/components/ProfileStatistics";
@@ -135,6 +136,9 @@ export default function ProfilePage(): React.JSX.Element {
                 </button>
               </div>
               <AppearanceSettings />
+              <div className="pt-4 border-t border-[#363430]">
+                <CoachVoiceSettings />
+              </div>
             </div>
             <section className="rounded-2xl border border-[#363430] bg-[#262522] p-5 sm:p-6 flex items-center justify-between gap-3">
               <div className="min-w-0">
