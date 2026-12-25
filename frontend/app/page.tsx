@@ -7,6 +7,7 @@ import NavigationShell from "@/components/NavigationShell";
 import BotAvatar from "@/components/BotAvatar";
 import { MiniBoard } from "@/components/MiniBoard";
 import QuickGuideModal, { hasSeenGuide } from "@/components/QuickGuideModal";
+import GetAppModal from "@/components/GetAppModal";
 import { useChessCom } from "@/lib/ChessComContext";
 import { SVG_PIECES } from "@/lib/pieces/ChessPieceSvg";
 import { BOTS } from "@/lib/bots/botConfig";
@@ -280,11 +281,11 @@ export default function HomePage() {
         <section className="px-1 pt-0.5 pb-1 flex flex-col gap-1.5" aria-label="About Chesslysis">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
             <div className="max-w-3xl">
-              <h1 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-tight">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white leading-snug">
                 Free AI Chess Analysis &amp; Game Review
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-[#b4b1a9] leading-relaxed">
-                Chesslysis is a free chess analysis platform powered by Stockfish 19 WASM. Review Chess.com games, spot brilliant sacrifices and blunders, get plain-English AI coaching explanations, play bots, solve daily puzzles, and track your opening repertoire.
+                Analyze your games with Stockfish 19. Discover brilliant moves, identify blunders, and get AI-powered coaching explanations. Play bots and solve puzzles.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -293,12 +294,6 @@ export default function HomePage() {
                 className="min-h-[38px] inline-flex items-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-1.5 text-xs font-extrabold text-[#1d2817] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
               >
                 Analyze a Game
-              </Link>
-              <Link
-                href="/play"
-                className="min-h-[38px] inline-flex items-center rounded-xl bg-[#262522] hover:bg-[#2f2d28] border border-[#363430] px-4 py-1.5 text-xs font-bold text-[#e0deda] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
-              >
-                Play Bots
               </Link>
             </div>
           </div>
@@ -561,6 +556,7 @@ export default function HomePage() {
         </section>
       </div>
       <QuickGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <GetAppModal blocked={guideOpen} />
     </NavigationShell>
   );
 }

@@ -6,6 +6,7 @@ import { calculateGameReport, REPORT_COLORS, REPORT_GRADES, whiteWinChance } fro
 import type { MoveAnalysis } from "@/lib/api";
 import { PlayerAvatar, type AnalysisPlayer } from "./AnalysisWorkspace";
 import { updateFavourite, useFavouriteGames, type FavouriteGame } from "@/lib/favouriteGames";
+import FeedbackModal from "./FeedbackModal";
 
 interface GameReviewCardProps {
   moves: MoveAnalysis[];
@@ -105,6 +106,7 @@ export default function GameReviewCard({ moves, fens, white, black, favourite, o
         </div>
         {players.map(({ color, stats }) => <strong key={color} aria-label={`${color} estimated rating`}>{stats.rating ?? "—"}</strong>)}
       </div>
+      <FeedbackModal trigger={moves.length > 0 && assessed === moves.length} context="game_review" />
     </section>
   );
 }
