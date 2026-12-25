@@ -1,5 +1,5 @@
 import { Chess } from "chess.js";
-import { EngineEval, StockfishEngine } from "./stockfishEngine";
+import type { EngineEval, StockfishEngine } from "./stockfishEngine";
 import type {
   AnalysisEvidence,
   MoveEvidence,
@@ -172,6 +172,59 @@ async function enrichAfterPosition(
   return current;
 }
 
+/**
+ * Verify that an evaluation candidate is internally coherent:
+ * non-empty PV, starts with bestMove, and every move is legal from `fen`.
+ */
+export function isCoherentEval(fen: string, evaluation: PositionEval | null | undefined): boolean {
+  if (!evaluation || !evaluation.bestMove || !evaluation.pv || evaluation.pv.length === 0) {
+    return false;
+  }
+  if (evaluation.pv[0] !== evaluation.bestMove) {
+    return false;
+  }
+  try {
+    const board = new Chess(fen);
+    for (const uci of evaluation.pv) {
+      const mv = board.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.length > 4 ? uci[4] : undefined,
+      });
+      if (!mv) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve Pass 2 vs Pass 1 evaluation WITHOUT ever mixing fields from different searches.
+ * Returns one coherent originating search result (either `next` or `prev` intact),
+ * or flags `needsEnrichment=true` when `next` is incomplete and no coherent `prev` exists.
+ */
+export function resolvePass2Eval(
+  fen: string,
+  prev: PositionEval | null | undefined,
+  next: PositionEval,
+  isAfterMove: boolean,
+): { selected: PositionEval; needsEnrichment: boolean } {
+  const nextCoherent = isCoherentEval(fen, next);
+  const nextSuspicious = isAfterMove && hasSuspiciousMissingReply(fen, next);
+  if (nextCoherent && !nextSuspicious) {
+    return { selected: next, needsEnrichment: false };
+  }
+  // Never splice `prev.pv` onto `next`'s score/depth/bestMove!
+  // Either keep the ENTIRE coherent `prev` search intact, or request fresh enrichment.
+  const prevCoherent = isCoherentEval(fen, prev);
+  const prevSuspicious = isAfterMove && hasSuspiciousMissingReply(fen, prev);
+  if (prev && prevCoherent && !prevSuspicious) {
+    return { selected: prev, needsEnrichment: false };
+  }
+  return { selected: next, needsEnrichment: isAfterMove };
+}
+
 export async function scanGame(
   engine: StockfishEngine,
   fens: string[],
@@ -232,17 +285,14 @@ export async function scanGame(
   for (const idx of todo) {
     if (cancel?.cancelled) throw new Error("cancelled");
     const prev = evals[idx];
-    let next = await analyzePlayedPosition(engine, fens[idx], playedMoves?.[idx], 2, { movetimeMs: preset.deepMs, multipv: preset.deepMultipv, isStale: () => !!cancel?.cancelled });
-    // Preserve or re-enrich reply PV completeness so Pass 2 never silently drops Pass 1 enrichment.
-    if (idx > 0 && hasSuspiciousMissingReply(fens[idx], next)) {
-      if (prev && prev.pv.length >= 2 && !hasSuspiciousMissingReply(fens[idx], prev)) {
-        next = { ...next, pv: prev.pv, bestMove: next.bestMove || prev.bestMove, lines: next.lines.length ? next.lines : prev.lines };
-      } else if (enrichmentsUsed < MAX_ENRICHMENTS_PER_SCAN) {
-        enrichmentsUsed++;
-        next = await enrichAfterPosition(engine, fens[idx], next, preset.deepMs, enrichmentCache, cancel);
-      }
+    const next = await analyzePlayedPosition(engine, fens[idx], playedMoves?.[idx], 2, { movetimeMs: preset.deepMs, multipv: preset.deepMultipv, isStale: () => !!cancel?.cancelled });
+    const resolved = resolvePass2Eval(fens[idx], prev, next, idx > 0);
+    let selected = resolved.selected;
+    if (resolved.needsEnrichment && enrichmentsUsed < MAX_ENRICHMENTS_PER_SCAN && !cancel?.cancelled) {
+      enrichmentsUsed++;
+      selected = await enrichAfterPosition(engine, fens[idx], selected, preset.deepMs, enrichmentCache, cancel);
     }
-    evals[idx] = next;
+    evals[idx] = selected;
     done++;
     onProgress({ phase: 2, done, total: todo.length }, evals);
   }
