@@ -219,7 +219,7 @@ export default function HomePage() {
         <header className="flex items-center justify-between md:justify-end gap-3 px-1 py-0.5">
           <div className="flex md:hidden items-center gap-2.5 min-w-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.png" alt="Chesslysis" className="size-8 rounded-lg object-contain shrink-0" />
+            <img src="/icon.png" alt="Chesslysis logo" className="size-8 rounded-lg object-contain shrink-0" />
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">Chesslysis</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -264,7 +264,7 @@ export default function HomePage() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={userAvatar}
-                  alt={username || "Profile"}
+                  alt={username ? `${username} profile avatar` : "Chesslysis user avatar"}
                   className="size-8 rounded-full object-cover"
                 />
               ) : (
@@ -275,6 +275,34 @@ export default function HomePage() {
             </Link>
           </div>
         </header>
+
+        {/* Compact SEO Hero: Platform positioning & main capabilities */}
+        <section className="px-1 pt-0.5 pb-1 flex flex-col gap-1.5" aria-label="About Chesslysis">
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+            <div className="max-w-3xl">
+              <h1 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-tight">
+                Free AI Chess Analysis &amp; Game Review
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-[#b4b1a9] leading-relaxed">
+                Chesslysis is a free chess analysis platform powered by Stockfish 19 WASM. Review Chess.com games, spot brilliant sacrifices and blunders, get plain-English AI coaching explanations, play bots, solve daily puzzles, and track your opening repertoire.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                href="/analyse"
+                className="min-h-[38px] inline-flex items-center rounded-xl bg-[#81b64c] hover:bg-[#72a342] px-4 py-1.5 text-xs font-extrabold text-[#1d2817] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a5ce76]"
+              >
+                Analyze a Game
+              </Link>
+              <Link
+                href="/play"
+                className="min-h-[38px] inline-flex items-center rounded-xl bg-[#262522] hover:bg-[#2f2d28] border border-[#363430] px-4 py-1.5 text-xs font-bold text-[#e0deda] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#81b64c]"
+              >
+                Play Bots
+              </Link>
+            </div>
+          </div>
+        </section>
 
         {/* Primary Actions: Play vs Bots + Daily Puzzle */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 sm:gap-3" aria-label="Primary actions">

@@ -78,12 +78,8 @@ export const metadata = {
     title: "Chesslysis",
   },
   icons: {
-    icon: [
-      { url: "/fevicon.png", type: "image/png" },
-      { url: "/icon.png", type: "image/png" },
-    ],
-    shortcut: "/fevicon.png",
-    apple: "/fevicon.png",
+    icon: "/favicon-96.png",
+    apple: "/favicon-192.png",
   },
 };
 

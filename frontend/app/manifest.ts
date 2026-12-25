@@ -24,7 +24,7 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "any",
       },
       {
-        src: "/icon.png",
+        src: "/favicon-192.png",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",

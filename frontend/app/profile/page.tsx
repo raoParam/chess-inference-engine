@@ -108,7 +108,7 @@ export default function ProfilePage(): React.JSX.Element {
                     <span className="block size-full rounded-2xl overflow-hidden bg-[#1b1a17] border border-[#484541] group-hover:border-[#81b64c] transition-colors">
                       {activeAvatar && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={activeAvatar} alt="Your avatar" className="size-full object-cover" />
+                        <img src={activeAvatar} alt={username ? `${username} profile avatar` : "Your Chesslysis avatar"} className="size-full object-cover" />
                       )}
                     </span>
                     <span
@@ -437,7 +437,7 @@ export default function ProfilePage(): React.JSX.Element {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/icon.png"
-                alt="Chesslysis"
+                alt="Chesslysis logo"
                 className="w-12 h-12 rounded-xl object-contain border border-[#363430] bg-[#1b1a17] p-1.5"
               />
               <h2 className="text-xl font-bold text-white mt-4">Connect your Chess.com profile</h2>

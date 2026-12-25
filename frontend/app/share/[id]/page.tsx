@@ -29,11 +29,19 @@ async function loadSharedGame(id: string) {
 export async function generateMetadata({ params }: ShareIdPageProps): Promise<Metadata> {
   const { id } = await params;
   const game = await loadSharedGame(id);
+  const sharePath = `/share/${encodeURIComponent(id)}`;
 
   if (!game) {
     return {
-      title: "Shared Game Expired | Chesslysis",
+      title: "Shared Game Expired",
       description: "Shared game links stay active for 3 days.",
+      alternates: {
+        canonical: sharePath,
+      },
+      robots: {
+        index: false,
+        follow: false,
+      },
     };
   }
 
@@ -41,7 +49,7 @@ export async function generateMetadata({ params }: ShareIdPageProps): Promise<Me
   const bName = game.black.name || "Black";
   const wAcc = game.report.white.accuracy !== null ? `${game.report.white.accuracy.toFixed(1)}%` : "—";
   const bAcc = game.report.black.accuracy !== null ? `${game.report.black.accuracy.toFixed(1)}%` : "—";
-  const title = `${wName} vs ${bName} — Chesslysis Review`;
+  const title = `${wName} vs ${bName} — Game Review`;
   const parts = [`Accuracy ${wAcc} vs ${bAcc}`];
   if (game.featured?.isBrilliant) parts.push(`Brilliant ${game.featured.san}!!`);
   if (game.openingName) parts.push(game.openingName);
@@ -51,22 +59,27 @@ export async function generateMetadata({ params }: ShareIdPageProps): Promise<Me
   return {
     title,
     description,
+    alternates: {
+      canonical: sharePath,
+    },
     openGraph: {
-      title,
+      title: `${title} | Chesslysis`,
       description,
+      url: sharePath,
+      siteName: "Chesslysis",
       type: "website",
       images: [
         {
           url: ogUrl,
           width: 1104,
           height: 624,
-          alt: `${wName} vs ${bName} game review`,
+          alt: `${wName} vs ${bName} chess game review summary card`,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: `${title} | Chesslysis`,
       description,
       images: [ogUrl],
     },
