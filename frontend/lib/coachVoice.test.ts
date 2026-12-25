@@ -26,3 +26,10 @@ test("does not mangle normal English words", () => {
   const out = humanizeChessNotationForSpeech("A quiet move ignores the threat on your queen.");
   assert.equal(out, "A quiet move ignores the threat on your queen.");
 });
+
+test("pronounces Chesslysis as Chess lay-sis", () => {
+  assert.equal(
+    humanizeChessNotationForSpeech("Hey, I'm Arjun, welcome to Chesslysis."),
+    "Hey, I'm Arjun, welcome to Chess lay-sis."
+  );
+});

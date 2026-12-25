@@ -155,6 +155,9 @@ export function humanizeChessNotationForSpeech(raw: string): string {
   if (!raw) return "";
   let text = raw;
 
+  // Pronounce brand name cleanly as "Chess lay-sis" instead of "Chess-ly-y-sis".
+  text = text.replace(/\bChesslysis\b/gi, "Chess lay-sis");
+
   // Castling first (longest match first)
   text = text.replace(/\bO-O-O([+#])?/g, (_, suffix) => {
     const end = suffix === "#" ? ", checkmate" : suffix === "+" ? ", check" : "";
