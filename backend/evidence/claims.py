@@ -300,6 +300,177 @@ def _v_double_checks(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
     return True, "double check verified on event board"
 
 
+def _v_diverted(claim: ChessClaim, board: chess.Board, *, require_capture: bool) -> tuple[bool, str]:
+    defender = claim.roles.get("defender")
+    target = claim.roles.get("target")
+    if not (defender and target):
+        return False, "diverted claim missing defender or target"
+    if defender["color"] != target["color"]:
+        return False, "defender and target must be friendly pieces"
+    if defender["square"] == target["square"]:
+        return False, "defender and target cannot share a square"
+    pv = claim.provenance.get("pv") if isinstance(claim.provenance, dict) else None
+    if not isinstance(pv, list) or len(pv) < claim.ply_index + 3:
+        return False, "diverted claim requires 3-ply PV provenance"
+    try:
+        before = chess.Board(claim.root_fen)
+        for uci in pv[: claim.ply_index]:
+            mv = chess.Move.from_uci(uci)
+            if mv not in before.legal_moves:
+                return False, "illegal prefix move in diverted PV"
+            before.push(mv)
+        first = chess.Move.from_uci(pv[claim.ply_index])
+        forced_reply = chess.Move.from_uci(pv[claim.ply_index + 1])
+        second = chess.Move.from_uci(pv[claim.ply_index + 2])
+        if first not in before.legal_moves:
+            return False, "illegal first move in diverted PV"
+        if before.is_capture(first) != require_capture:
+            return False, "capture type mismatch for diverted motif"
+        after = before.copy(stack=False)
+        after.push(first)
+        if forced_reply not in after.legal_moves or forced_reply.to_square != first.to_square or not after.is_capture(forced_reply):
+            return False, "reply does not capture on the offered square"
+        def_sq = chess.parse_square(defender["square"])
+        tgt_sq = chess.parse_square(target["square"])
+        if forced_reply.from_square != def_sq or first.to_square == tgt_sq:
+            return False, "same-square exchange or wrong defender square"
+        if tgt_sq not in before.attacks(def_sq):
+            return False, "defender did not guard target before move"
+        if require_capture and first.to_square not in before.attacks(def_sq):
+            return False, "overloaded defender did not guard first target square"
+        reply = after.copy(stack=False)
+        reply.push(forced_reply)
+        if second not in reply.legal_moves or second.to_square != tgt_sq or not reply.is_capture(second):
+            return False, "follow-up does not capture target"
+        if reply.attackers(not before.turn, tgt_sq):
+            return False, "target remained defended after forced reply"
+    except (ValueError, TypeError):
+        return False, "invalid UCI in diverted PV"
+    claim.evidence_level = "TACTICAL_EVENT"
+    return True, "overloading verified" if require_capture else "deflection verified"
+
+
+def _v_overloads(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
+    return _v_diverted(claim, board, require_capture=True)
+
+
+def _v_deflects(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
+    return _v_diverted(claim, board, require_capture=False)
+
+
+def _v_traps(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
+    from backend.evidence.motifs.material import _escape_values
+    from backend.evidence.timeline import see
+
+    trapped = claim.roles.get("trapped")
+    attacker = claim.roles.get("attacker")
+    if not (trapped and attacker):
+        return False, "traps missing trapped or attacker role"
+    if trapped["piece"] in ("pawn", "king"):
+        return False, "traps victim cannot be pawn or king"
+    if trapped["color"] == attacker["color"]:
+        return False, "trapped and attacker must be opposing colors"
+    tsq = chess.parse_square(trapped["square"])
+    asq = chess.parse_square(attacker["square"])
+    if tsq not in board.attacks(asq):
+        return False, "attacker does not attack trapped square on event board"
+    attacker_color = attacker["color"] == "white"
+    if see(board, tsq, attacker_color) <= 0:
+        return False, "trapped piece is not winningly attacked on event board"
+    escapes = _escape_values(board, tsq)
+    if not escapes or any(loss <= 0 for _, loss in escapes):
+        return False, "trapped piece has a safe escape or no legal moves"
+    claim.evidence_level = "TACTICAL_EVENT"
+    return True, "trapped piece verified on event board"
+
+
+def _v_zwischenzug(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
+    checker = claim.roles.get("checker")
+    king = claim.roles.get("king")
+    if not (checker and king):
+        return False, "zwischenzug missing checker or king role"
+    if king["piece"] != "king":
+        return False, "zwischenzug king role is not a king"
+    if checker["color"] == king["color"]:
+        return False, "checker and king must be opposing colors"
+    csq = chess.parse_square(checker["square"])
+    if not board.is_check() or csq not in board.checkers():
+        return False, "zwischenzug intermediate move does not give check"
+    pv = claim.provenance.get("pv") if isinstance(claim.provenance, dict) else None
+    if not isinstance(pv, list) or claim.ply_index < 1 or len(pv) < claim.ply_index + 3:
+        return False, "zwischenzug requires surrounding PV provenance"
+    try:
+        prev_board = chess.Board(claim.root_fen)
+        for uci in pv[: claim.ply_index - 1]:
+            mv = chess.Move.from_uci(uci)
+            if mv not in prev_board.legal_moves:
+                return False, "illegal prefix move in zwischenzug PV"
+            prev_board.push(mv)
+        prior_cap = chess.Move.from_uci(pv[claim.ply_index - 1])
+        inter = chess.Move.from_uci(pv[claim.ply_index])
+        reply_mv = chess.Move.from_uci(pv[claim.ply_index + 1])
+        recap = chess.Move.from_uci(pv[claim.ply_index + 2])
+        if prior_cap not in prev_board.legal_moves or not prev_board.is_capture(prior_cap):
+            return False, "prior move in zwischenzug PV was not a capture"
+        sq = prior_cap.to_square
+        mid = prev_board.copy(stack=False)
+        mid.push(prior_cap)
+        if not any(m.to_square == sq and mid.is_capture(m) for m in mid.legal_moves):
+            return False, "immediate recapture was not legally available"
+        if inter not in mid.legal_moves or inter.to_square == sq:
+            return False, "zwischenzug move recaptured immediately or was illegal"
+        mid.push(inter)
+        if reply_mv not in mid.legal_moves:
+            return False, "illegal opponent reply in zwischenzug PV"
+        mid.push(reply_mv)
+        if recap not in mid.legal_moves or recap.to_square != sq or not mid.is_capture(recap):
+            return False, "follow-up did not recapture on the original square"
+    except (ValueError, TypeError):
+        return False, "invalid UCI in zwischenzug PV"
+    claim.evidence_level = "TACTICAL_EVENT"
+    return True, "zwischenzug check verified on event board"
+
+
+def _v_attracts_to_mate(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
+    king = claim.roles.get("king")
+    mating = claim.roles.get("mating_piece")
+    if not (king and mating):
+        return False, "attracts_to_mate missing king or mating_piece"
+    if king["piece"] != "king":
+        return False, "attracts_to_mate king role is not a king"
+    ksq = chess.parse_square(king["square"])
+    msq = chess.parse_square(mating["square"])
+    if not board.is_checkmate() or board.king(board.turn) != ksq or msq not in board.checkers():
+        return False, "event board is not checkmate on the attraction square"
+    pv = claim.provenance.get("pv") if isinstance(claim.provenance, dict) else None
+    if not isinstance(pv, list) or claim.ply_index < 2 or len(pv) <= claim.ply_index:
+        return False, "attracts_to_mate requires 3-ply PV provenance"
+    try:
+        before = chess.Board(claim.root_fen)
+        for uci in pv[: claim.ply_index - 2]:
+            mv = chess.Move.from_uci(uci)
+            if mv not in before.legal_moves:
+                return False, "illegal prefix move in attraction PV"
+            before.push(mv)
+        first = chess.Move.from_uci(pv[claim.ply_index - 2])
+        forced_reply = chess.Move.from_uci(pv[claim.ply_index - 1])
+        if first not in before.legal_moves or first.to_square != ksq:
+            return False, "attraction offer does not land on king square"
+        after = before.copy(stack=False)
+        after.push(first)
+        if forced_reply not in after.legal_moves or forced_reply.to_square != ksq or not after.is_capture(forced_reply):
+            return False, "reply does not capture on attraction square"
+        p = after.piece_at(forced_reply.from_square)
+        if p is None or p.piece_type != chess.KING or forced_reply.from_square == ksq:
+            return False, "reply is not a king capture onto attraction square"
+        if after.legal_moves.count() != 1:
+            return False, "king capture was not forced"
+    except (ValueError, TypeError):
+        return False, "invalid UCI in attraction PV"
+    claim.evidence_level = "TACTICAL_EVENT"
+    return True, "forced king attraction to mate verified"
+
+
 def _v_discovers_attack(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
     slider = claim.roles.get("slider")
     target = claim.roles.get("target")
@@ -438,6 +609,11 @@ RELATION_VALIDATORS: dict[str, ValidatorFn] = {
     "discovers_check": _v_discovers_check,
     "double_checks": _v_double_checks,
     "discovers_attack": _v_discovers_attack,
+    "overloads": _v_overloads,
+    "deflects": _v_deflects,
+    "traps": _v_traps,
+    "zwischenzug": _v_zwischenzug,
+    "attracts_to_mate": _v_attracts_to_mate,
     "preexisting_promotion_threat": _v_promotion_threat,
     "promotion_threat": _v_promotion_threat,
     "supports_promotion": _v_supports_promotion,
@@ -560,6 +736,48 @@ def motif_to_claim(
         supporter_sq = motif.roles.get("supporter")
         if isinstance(supporter_sq, str) and (entry := _role_entry(event_board, supporter_sq)):
             roles["supporter"] = entry
+    elif motif.motif_id == "attraction":
+        relation = "attracts_to_mate"
+        # Event board for mate verification is ply_index + 2 (the mating move).
+        mate_ply = motif.ply_index + 2
+        if mate_ply < len(line_moves):
+            b_mate = chess.Board(root_fen)
+            ok_mate = True
+            for uci in line_moves[: mate_ply + 1]:
+                mv = chess.Move.from_uci(uci)
+                if mv not in b_mate.legal_moves:
+                    ok_mate = False
+                    break
+                b_mate.push(mv)
+            if ok_mate:
+                event_board = b_mate
+                event_side = "post"
+        king_sq = motif.roles.get("king")
+        mating_sq = motif.roles.get("mating_piece")
+        if isinstance(king_sq, str) and (entry := _role_entry(event_board, king_sq)):
+            roles["king"] = entry
+        if isinstance(mating_sq, str) and (entry := _role_entry(event_board, mating_sq)):
+            roles["mating_piece"] = entry
+    elif motif.motif_id in ("overloading", "deflection_decoy"):
+        relation = "overloads" if motif.motif_id == "overloading" else "deflects"
+        event_board = board_before
+        event_side = "pre"
+        for key in ("defender", "target"):
+            sq_name = motif.roles.get(key)
+            if isinstance(sq_name, str) and (entry := _role_entry(board_before, sq_name)):
+                roles[key] = entry
+    elif motif.motif_id == "trapped_piece":
+        relation = "traps"
+        for key in ("trapped", "attacker"):
+            sq_name = motif.roles.get(key)
+            if isinstance(sq_name, str) and (entry := _role_entry(board_after, sq_name)):
+                roles[key] = entry
+    elif motif.motif_id == "zwischenzug":
+        relation = "zwischenzug"
+        for key in ("checker", "king"):
+            sq_name = motif.roles.get(key)
+            if isinstance(sq_name, str) and (entry := _role_entry(board_after, sq_name)):
+                roles[key] = entry
     elif motif.impact.mate_in is not None:
         relation = "mates"
         king_sq = motif.roles.get("king")
@@ -601,6 +819,31 @@ def motif_to_claim(
     if motif.roles.get("preexisting") or motif.motif_id == "preexisting_promotion_threat":
         temporal = "preexisting"
 
+    claim_ply = motif.ply_index
+    claim_move_uci = move_uci
+    claim_move_san = move_san
+    if motif.motif_id == "attraction" and motif.ply_index + 2 < len(line_moves):
+        claim_ply = motif.ply_index + 2
+        claim_move_uci = line_moves[claim_ply]
+        b_pre_mate = chess.Board(root_fen)
+        ok_pre = True
+        for uci in line_moves[:claim_ply]:
+            try:
+                mv = chess.Move.from_uci(uci)
+            except (ValueError, TypeError):
+                ok_pre = False
+                break
+            if mv not in b_pre_mate.legal_moves:
+                ok_pre = False
+                break
+            b_pre_mate.push(mv)
+        if ok_pre:
+            try:
+                mv_mate = chess.Move.from_uci(claim_move_uci)
+                if mv_mate in b_pre_mate.legal_moves:
+                    claim_move_san = b_pre_mate.san(mv_mate)
+            except (ValueError, TypeError):
+                pass
     claim = ChessClaim(
         claim_id=f"{motif.motif_id}:{motif.line}:{motif.ply_index}:{claim_index}",
         kind=motif.motif_id,
@@ -608,13 +851,13 @@ def motif_to_claim(
         roles=roles,
         event_fen=event_board.fen(),
         root_fen=root_fen,
-        position_index=motif.ply_index + (0 if event_side == "pre" else 1),
-        ply_index=motif.ply_index,
+        position_index=claim_ply + (0 if event_side == "pre" else 1),
+        ply_index=claim_ply,
         line=motif.line,
         temporal_scope=temporal,  # type: ignore[arg-type]
         causal_role="OBSERVED",
-        move_san=move_san,
-        move_uci=move_uci,
+        move_san=claim_move_san,
+        move_uci=claim_move_uci,
         provenance={
             "source": "motif_detector",
             "depth": pack.depth_reached,

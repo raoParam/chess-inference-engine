@@ -12,12 +12,14 @@ from backend.evidence.types import MotifEvidence
 
 
 def _escape_values(board: chess.Board, square: chess.Square) -> list[tuple[chess.Move, int]]:
-    """Static losses after each legal move by a threatened piece."""
+    """Static net losses after each legal move by a threatened piece."""
     results = []
     for move in board.generate_legal_moves(from_mask=chess.BB_SQUARES[square]):
+        captured = board.piece_at(move.to_square)
+        captured_value = value(captured) if captured else 0
         position = board.copy(stack=False)
         position.push(move)
-        loss = see(position, move.to_square, position.turn)
+        loss = see(position, move.to_square, position.turn) - captured_value
         results.append((move, loss))
     return results
 
@@ -59,7 +61,7 @@ def trapped_piece(ctx: LineContext, trace=None) -> MotifEvidence | None:
             return ctx.evidence(
                 "trapped_piece", actor, index, [move.to_square, target, target_after],
                 [ctx.timeline.plies[index].piece, piece_name],
-                {"trapped": name(target), "escapes_tested": [after.san(m) for m, _ in escapes]},
+                {"trapped": name(target), "attacker": name(move.to_square), "escapes_tested": [after.san(m) for m, _ in escapes]},
                 ["The attacked piece can be won.",
                  "Every move by the attacked piece still leaves it vulnerable to a winning capture.",
                  f"{reply.san(capture)} wins it."],

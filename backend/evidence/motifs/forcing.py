@@ -36,10 +36,20 @@ def zwischenzug(ctx: LineContext, trace=None) -> MotifEvidence | None:
                 ctx.reject(trace, 'zwischenzug', 'reply.piece_at(square) != before.piece_at(square) or ctx.swing_for(actor) < 0', ply_index=index)
             continue
         check = combine_defences(material_defence(after, [square], baseline=before), mate_defence)
+        checkers = list(after.checkers())
+        king_sq = after.king(after.turn)
+        roles = {
+            "intermediate": before.san(intermediate),
+            "recapture": reply.san(recapture),
+            "target_square": name(square),
+            "king": name(king_sq) if king_sq is not None else "",
+        }
+        if checkers:
+            roles["checker"] = name(checkers[0])
         return ctx.evidence(
             "zwischenzug", actor, index, [intermediate.from_square, intermediate.to_square, square],
             [ctx.timeline.plies[index].piece, ctx.timeline.plies[index + 2].piece],
-            {"intermediate": before.san(intermediate), "recapture": reply.san(recapture)},
+            roles,
             ["A legal immediate recapture was available.",
              "The player first delivers check, requiring a legal response.",
              f"After that response, {reply.san(recapture)} takes back the piece that made the first capture."],

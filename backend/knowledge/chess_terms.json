@@ -279,6 +279,28 @@
     ]
   },
   {
+    "id": "attraction",
+    "term": "Attraction",
+    "category": "tactic",
+    "plain_meaning": "A forcing move lures the king onto a vulnerable square.",
+    "why_it_works": "The king's forced capture places it directly into a checkmating attack.",
+    "how_to_avoid": "Check forced mating replies before accepting a sacrifice with the king.",
+    "how_to_exploit": "Look for forcing sacrifices that pull the king onto a mating square.",
+    "say_it_like": [
+      "{fact}"
+    ],
+    "lesson": "Look for forcing sacrifices that lure the enemy king onto a square where it can be mated.",
+    "level_notes": {
+      "beginner": "A sacrifice pulls the king onto a square where checkmate follows.",
+      "advanced": "A forced king capture lands on a geometrically decisive mating square."
+    },
+    "review_status": "draft_needs_human_review",
+    "aliases": [
+      "king attraction",
+      "decoy mate"
+    ]
+  },
+  {
     "id": "trapped_piece",
     "term": "Trapped piece",
     "category": "tactic",

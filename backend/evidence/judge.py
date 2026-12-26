@@ -175,6 +175,7 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         item.motif_id not in {"forcing_attack", "sacrificial_fork"},
         item.motif_id not in ATTACK_MOTIFS,
         -abs(item.impact.material_swing),
+        item.motif_id in ("overloading", "deflection_decoy"),
         item.ply_index,
         item.line != "played",
         # A double check forces the king to move and is strictly more specific

@@ -246,7 +246,13 @@ def _select_render_strategy(
             and classification in {"BEST", "GREAT", "BRILLIANT", "EXCELLENT", "GOOD"}
             and primary.line == "played"
             and (
-                primary.kind in {"fork", "skewer", "discovered_check", "discovered_attack", "double_check", "x_ray", "pin", "promotion_threat", "forcing_attack", "sacrificial_fork"}
+                primary.kind in {
+                    "fork", "skewer", "discovered_check", "discovered_attack",
+                    "double_check", "x_ray", "pin", "promotion_threat",
+                    "forcing_attack", "sacrificial_fork",
+                    "overloading", "deflection_decoy", "trapped_piece",
+                    "zwischenzug", "attraction",
+                }
                 or primary.relation == "mates"
             )
         ):
@@ -578,6 +584,7 @@ def build_coaching_plan(
         c.relation != "blocks_promotion",
         c.kind == "missed_capture" and max_played_loss_mag > _claim_material_mag(c),
         -_claim_material_mag(c),
+        c.kind in ("overloading", "deflection_decoy"),
         c.ply_index,
         c.line != "played",
         c.kind == "discovered_check" and (c.line, c.ply_index) in double_check_keys,

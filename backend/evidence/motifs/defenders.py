@@ -76,9 +76,9 @@ def _diverted(ctx: LineContext, kind: str, trace=None) -> MotifEvidence | None:
             continue
         defender = forced_reply.from_square
         target = second.to_square
-        if defender == target or not before.piece_at(defender) or not before.piece_at(target):
+        if defender == target or first.to_square == target or not before.piece_at(defender) or not before.piece_at(target):
             if trace is not None:
-                ctx.reject(trace, kind, 'defender == target or not before.piece_at(defender) or (not before.piece_at(target))', ply_index=index)
+                ctx.reject(trace, kind, 'defender == target or first.to_square == target or not before.piece_at(defender) or (not before.piece_at(target))', ply_index=index)
             continue
         if before.piece_at(target).color == actor or target not in before.attacks(defender):
             if trace is not None:
@@ -120,3 +120,61 @@ def overloading(ctx: LineContext, trace=None) -> MotifEvidence | None:
 @motif("deflection_decoy")
 def deflection_decoy(ctx: LineContext, trace=None) -> MotifEvidence | None:
     return _diverted(ctx, "deflection_decoy", trace)
+
+
+@motif("attraction")
+def attraction(ctx: LineContext, trace=None) -> MotifEvidence | None:
+    """Narrow forced king-attraction-to-mate detector.
+
+    Matches a 3-ply sequence (first, forced_reply, second) where:
+    1. `first` offers a piece on `attraction_square`.
+    2. `forced_reply` is the ONLY legal reply, and it is a capture by the enemy king
+       onto `attraction_square` (from a different square).
+    3. `second` delivers checkmate with the mated king still on `attraction_square`.
+    """
+    for index in range(len(ctx.timeline.plies) - 2):
+        before, after, reply = ctx.boards[index:index + 3]
+        actor = before.turn
+        first, forced_reply, second = (chess.Move.from_uci(ctx.timeline.plies[i].uci) for i in range(index, index + 3))
+        sq = first.to_square
+        if not after.is_capture(forced_reply) or forced_reply.to_square != sq:
+            if trace is not None:
+                ctx.reject(trace, "attraction", "reply is not a capture on the offered square", ply_index=index)
+            continue
+        moving = after.piece_at(forced_reply.from_square)
+        if moving is None or moving.color == actor or moving.piece_type != chess.KING or forced_reply.from_square == sq:
+            if trace is not None:
+                ctx.reject(trace, "attraction", "reply is not a king capture onto the offered square", ply_index=index)
+            continue
+        if not ctx.timeline.plies[index + 1].forced:
+            if trace is not None:
+                ctx.reject(trace, "attraction", "king capture was not forced", ply_index=index)
+            continue
+        final = ctx.boards[index + 3]
+        if not final.is_checkmate() or final.king(not actor) != sq:
+            if trace is not None:
+                ctx.reject(trace, "attraction", "follow-up does not checkmate the king on the attraction square", ply_index=index)
+            continue
+        checkers = list(final.checkers())
+        if not checkers:
+            continue
+        offered_name = chess.piece_name(after.piece_type_at(sq))
+        mating_name = chess.piece_name(final.piece_type_at(checkers[0]))
+        return ctx.evidence(
+            "attraction", actor, index, [sq, checkers[0]],
+            [offered_name, "king", mating_name],
+            {
+                "attraction_square": name(sq),
+                "king": name(sq),
+                "mating_piece": name(checkers[0]),
+                "offered_piece": offered_name,
+            },
+            [
+                f"{before.san(first)} forces the king onto {name(sq)}.",
+                f"{after.san(forced_reply)} is the only legal reply.",
+                f"{reply.san(second)} delivers checkmate on {name(sq)}.",
+            ],
+            [responses(after, "king capture", lambda m: m.to_square == sq and after.is_capture(m), material_defence(after, [sq], baseline=before))],
+            f"{before.san(first)} lures the king onto {name(sq)}, leading to checkmate with {reply.san(second)}.",
+        )
+    return None
