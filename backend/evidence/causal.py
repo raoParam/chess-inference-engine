@@ -561,15 +561,19 @@ def build_coaching_plan(
     double_check_keys = {
         (o.line, o.ply_index) for o in actionable if o.kind == "double_check"
     }
+    max_played_loss_mag = max(
+        (
+            _claim_material_mag(o)
+            for o in actionable
+            if o.line == "played" and o.kind in ("hanging_piece", "bad_exchange")
+        ),
+        default=0,
+    )
     actionable.sort(key=lambda c: (
         proof_rank[c.causal_proof_status],
         c.relation != "mates",
         c.relation != "blocks_promotion",
-        c.kind == "missed_capture" and any(
-            o.line == "played" and o.kind in ("hanging_piece", "bad_exchange")
-            and _claim_material_mag(o) > _claim_material_mag(c)
-            for o in actionable
-        ),
+        c.kind == "missed_capture" and max_played_loss_mag > _claim_material_mag(c),
         -_claim_material_mag(c),
         c.ply_index,
         c.line != "played",

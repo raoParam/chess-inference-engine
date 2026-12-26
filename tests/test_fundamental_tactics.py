@@ -240,5 +240,137 @@ def test_double_check_outranks_discovered_check_on_same_ply():
     assert "double check" in composed["headline"].lower()
 
 
+def test_missed_capture_sort_snapshot_does_not_outrank_larger_played_loss():
+    """Suite B closure regression: precompute played-line loss magnitude before list.sort().
+
+    Python clears the list during list.sort(key=...), so an inline check against
+    `eligible` or `actionable` always evaluates to False. A smaller missed_capture
+    on the best line must not outrank a larger played-line hanging_piece/bad_exchange.
+    """
+    from backend.evidence.causal import build_coaching_plan
+    from backend.evidence.judge import _select
+    from backend.evidence.types import (
+        CausalComparison,
+        ChessClaim,
+        Impact,
+        MotifEvidence,
+    )
+
+    fen = "6k1/5ppp/8/8/3r4/2N5/5PPP/6K1 w - - 0 1"
+    pack = EvidencePack(
+        fen, "h2h3", "client", 10,
+        [Line(0, None, 10, ["h2h3", "d4d3"])],
+        [Line(-500, None, 10, ["d4c3"])],
+    )
+    verified = verify_pack(pack)
+
+    big_loss_claim = ChessClaim(
+        claim_id="c_hang",
+        kind="hanging_piece",
+        relation="hangs",
+        roles={"hanging": {"color": "white", "piece": "queen", "square": "d2"}, "attacker": {"color": "black", "piece": "rook", "square": "d4"}},
+        event_fen=fen,
+        root_fen=fen,
+        position_index=0,
+        ply_index=0,
+        line="played",
+        temporal_scope="immediate",
+        causal_role="EXPOSED",
+        move_san="h3",
+        move_uci="h2h3",
+        provenance={"material_swing": -9},
+        evidence_refs=["Rxd2"],
+        certainty=0.95,
+        fact="Leaves the queen hanging.",
+        validated=True,
+        validation_status="VERIFIED",
+        assertion_kind="CAUSAL_EXPLANATION",
+        evidence_level="VERIFIED_CONSEQUENCE",
+        causal_proof_status="PROVEN",
+    )
+    small_missed_claim = ChessClaim(
+        claim_id="c_missed",
+        kind="missed_capture",
+        relation="hangs",
+        roles={"hanging": {"color": "black", "piece": "pawn", "square": "g7"}, "attacker": {"color": "white", "piece": "knight", "square": "c3"}},
+        event_fen=fen,
+        root_fen=fen,
+        position_index=0,
+        ply_index=0,
+        line="best",
+        temporal_scope="immediate",
+        causal_role="PREVENTED",
+        move_san="Nxg7",
+        move_uci="c3g7",
+        provenance={"material_swing": 1},
+        evidence_refs=["Nxg7"],
+        certainty=0.95,
+        fact="Missed a pawn capture.",
+        validated=True,
+        validation_status="VERIFIED",
+        assertion_kind="CAUSAL_EXPLANATION",
+        evidence_level="VERIFIED_CONSEQUENCE",
+        causal_proof_status="PROVEN",
+    )
+    comp = CausalComparison(
+        root_fen=fen,
+        played_move_uci="h2h3",
+        best_move_uci="c3g7",
+        primary_relation="EXPOSED",
+        summary="Played move exposes a larger material loss.",
+    )
+    plan = build_coaching_plan(
+        verified,
+        # Intentionally put small_missed_claim FIRST to catch empty-list sort bug!
+        [small_missed_claim, big_loss_claim],
+        comp,
+        preferred_san="Nxg7",
+        proof_line_san=["h3", "Rxd2"],
+        classification="BLUNDER",
+        mover="white",
+        played_san="h3",
+    )
+    assert plan.primary_claim is not None
+    assert plan.primary_claim.kind == "hanging_piece"
+
+    # Also test judge._select() directly with a MotifEvidence tie/order where
+    # missed_capture precedes hanging_piece and both are eligible.
+    small_missed_motif = MotifEvidence(
+        motif_id="missed_capture", line="best", side="mover", ply_index=0,
+        squares=[], pieces=["pawn"], roles={},
+        impact=Impact(material_swing=1, mate_in=None, ep_swing=0.30),
+        certainty=0.95, works_because=[], countermeasures=[], fact="Missed pawn.",
+    )
+    big_loss_motif = MotifEvidence(
+        motif_id="hanging_piece", line="played", side="mover", ply_index=0,
+        squares=[], pieces=["queen"], roles={},
+        impact=Impact(material_swing=-9, mate_in=None, ep_swing=-0.30),
+        certainty=0.95, works_because=[], countermeasures=[], fact="Hung queen.",
+    )
+    # Give missed_capture equal material magnitude? No, specifically verify our
+    # sort key places hanging_piece (9) before missed_capture (1) when both appear
+    # AND when missed_capture has higher priority tie-breakers (e.g. played=False).
+    # Create a case where small_missed_motif is checked against max_played_loss_mag.
+    small_missed_motif_eq = MotifEvidence(
+        motif_id="missed_capture", line="best", side="mover", ply_index=0,
+        squares=[], pieces=["pawn"], roles={},
+        impact=Impact(material_swing=1, mate_in=None, ep_swing=0.30),
+        certainty=0.95, works_because=[], countermeasures=[], fact="Missed pawn.",
+    )
+    story = _select(
+        verified,
+        [small_missed_motif_eq, big_loss_motif],
+        [],
+        lambda _line: [],
+        "BLUNDER",
+        0.30,
+        0.30,
+        False,
+    )
+    assert story.main is not None
+    assert story.main.motif_id == "hanging_piece"
+
+
+
 
 

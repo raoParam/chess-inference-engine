@@ -155,6 +155,14 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         for other in eligible
         if other.motif_id == "double_check"
     }
+    max_played_loss_mag = max(
+        (
+            abs(other.impact.material_swing)
+            for other in eligible
+            if other.line == "played" and other.motif_id in LOSS_MOTIFS
+        ),
+        default=0,
+    )
     eligible.sort(key=lambda item: (
         item.impact.mate_in is None,
         # A hypothetical promotion on the best branch must not hide an immediate
@@ -163,12 +171,7 @@ def _select(verified, motifs, findings, effects, grade, loss, impact, positive, 
         item.motif_id != "promotion_threat",
         # A direct material loss on the played line (e.g. hanging queen/rook/piece)
         # must outrank a smaller missed capture opportunity on the best line.
-        item.motif_id == "missed_capture" and any(
-            other.line == "played"
-            and other.motif_id in LOSS_MOTIFS
-            and abs(other.impact.material_swing) > abs(item.impact.material_swing)
-            for other in eligible
-        ),
+        item.motif_id == "missed_capture" and max_played_loss_mag > abs(item.impact.material_swing),
         item.motif_id not in {"forcing_attack", "sacrificial_fork"},
         item.motif_id not in ATTACK_MOTIFS,
         -abs(item.impact.material_swing),
