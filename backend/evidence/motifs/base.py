@@ -205,6 +205,7 @@ class LineContext:
     ledgers: list[Ledger]
     played: Timeline
     best: Timeline
+    prior_move: tuple[chess.Board, chess.Move] | None = None
     _ray_cache: dict[tuple[int, chess.Color], tuple[list[Pin], list[Ray], list[Ray]]] = field(default_factory=dict)
 
     @cached_property
@@ -271,12 +272,36 @@ class LineContext:
         )
 
 
+def prior_move_from_history(history_uci: list[str] | tuple[str, ...] | None, fen_before: str) -> tuple[chess.Board, chess.Move] | None:
+    """Replay verified game history from startpos; fail closed on any mismatch or error."""
+    if not history_uci:
+        return None
+    try:
+        target_epd = chess.Board(fen_before).epd()
+        board = chess.Board()
+        prev_board: chess.Board | None = None
+        last_move: chess.Move | None = None
+        for uci in history_uci:
+            mv = chess.Move.from_uci(uci)
+            if mv not in board.legal_moves:
+                return None
+            prev_board = board.copy(stack=False)
+            last_move = mv
+            board.push(mv)
+        if prev_board is None or last_move is None or board.epd() != target_epd:
+            return None
+        return prev_board, last_move
+    except (ValueError, TypeError):
+        return None
+
+
 def contexts(
     verified: VerifiedPack, timelines: dict[LineName, Timeline] | None = None,
     ledgers: dict[LineName, list[Ledger]] | None = None,
 ) -> list[LineContext]:
     """Replay verified lines; only reuse a supplied timeline if it exactly matches."""
     pack = verified.pack
+    prior = prior_move_from_history(pack.history_uci, pack.fen_before)
     definitions: list[tuple[LineName, str, list[str]]] = [
         ("played", pack.fen_before, verified.played_line),
         ("best", pack.fen_before, verified.best_line),
@@ -304,5 +329,6 @@ def contexts(
         result.append(LineContext(
             verified, key, timeline, boards, (ledgers or {}).get(key, []),
             derived["played"], derived["best"],
+            prior_move=prior if key in ("played", "best") else None,
         ))
     return result

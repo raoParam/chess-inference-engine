@@ -221,3 +221,33 @@ def test_invariant_claim_roles_match_event_board_occupancy():
             assert piece is not None, f"{role_name}: empty square {entry['square']}"
             assert chess.piece_name(piece.piece_type) == entry["piece"]
             assert ("white" if piece.color else "black") == entry["color"]
+
+
+def test_root_move_zwischenzug_with_verified_history_and_fail_closed():
+    """Root-move zwischenzug (ply 0) works ONLY with valid matching history_uci."""
+    history = ["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4"]
+    b = chess.Board()
+    for u in history:
+        b.push_uci(u)
+    fen = b.fen()
+    pv = ["f1b5", "b8c6", "f3d4"]
+    pack_ok = verify_pack(
+        EvidencePack(fen, pv[0], "client", 14, [Line(50, None, 14, pv)], [Line(50, None, 14, pv[1:])], history_uci=history)
+    )
+    m_ok = zwischenzug(contexts(pack_ok)[0])
+    assert m_ok is not None and m_ok.ply_index == 0
+    c_ok = motif_to_claim(m_ok, pack_ok)
+    ok, reason = validate_claim(c_ok)
+    assert ok is True, reason
+
+    # Negative 1: missing history_uci -> MUST fail closed
+    pack_no_hist = verify_pack(
+        EvidencePack(fen, pv[0], "client", 14, [Line(50, None, 14, pv)], [Line(50, None, 14, pv[1:])], history_uci=[])
+    )
+    assert zwischenzug(contexts(pack_no_hist)[0]) is None
+
+    # Negative 2: mismatched history_uci -> MUST fail closed
+    pack_bad_hist = verify_pack(
+        EvidencePack(fen, pv[0], "client", 14, [Line(50, None, 14, pv)], [Line(50, None, 14, pv[1:])], history_uci=["e2e4", "e7e5"])
+    )
+    assert zwischenzug(contexts(pack_bad_hist)[0]) is None

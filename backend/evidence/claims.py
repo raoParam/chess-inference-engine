@@ -397,16 +397,28 @@ def _v_zwischenzug(claim: ChessClaim, board: chess.Board) -> tuple[bool, str]:
     if not board.is_check() or csq not in board.checkers():
         return False, "zwischenzug intermediate move does not give check"
     pv = claim.provenance.get("pv") if isinstance(claim.provenance, dict) else None
-    if not isinstance(pv, list) or claim.ply_index < 1 or len(pv) < claim.ply_index + 3:
+    if not isinstance(pv, list) or claim.ply_index < 0 or len(pv) < claim.ply_index + 3:
         return False, "zwischenzug requires surrounding PV provenance"
     try:
-        prev_board = chess.Board(claim.root_fen)
-        for uci in pv[: claim.ply_index - 1]:
-            mv = chess.Move.from_uci(uci)
-            if mv not in prev_board.legal_moves:
-                return False, "illegal prefix move in zwischenzug PV"
-            prev_board.push(mv)
-        prior_cap = chess.Move.from_uci(pv[claim.ply_index - 1])
+        if claim.ply_index == 0:
+            if claim.line == "threat":
+                return False, "zwischenzug root history cannot apply to threat line"
+            from backend.evidence.motifs.base import prior_move_from_history
+            history_uci = claim.provenance.get("history_uci") if isinstance(claim.provenance, dict) else None
+            if not isinstance(history_uci, list) or not history_uci:
+                return False, "zwischenzug at ply 0 requires verified history_uci"
+            prior = prior_move_from_history(history_uci, claim.root_fen)
+            if prior is None:
+                return False, "invalid or mismatched history_uci for root zwischenzug"
+            prev_board, prior_cap = prior
+        else:
+            prev_board = chess.Board(claim.root_fen)
+            for uci in pv[: claim.ply_index - 1]:
+                mv = chess.Move.from_uci(uci)
+                if mv not in prev_board.legal_moves:
+                    return False, "illegal prefix move in zwischenzug PV"
+                prev_board.push(mv)
+            prior_cap = chess.Move.from_uci(pv[claim.ply_index - 1])
         inter = chess.Move.from_uci(pv[claim.ply_index])
         reply_mv = chess.Move.from_uci(pv[claim.ply_index + 1])
         recap = chess.Move.from_uci(pv[claim.ply_index + 2])
@@ -865,6 +877,11 @@ def motif_to_claim(
             "pv": list(line_moves[: motif.ply_index + 4]),
             "material_swing": motif.impact.material_swing,
             "ignored_threat": bool(motif.roles.get("ignored_threat")),
+            **(
+                {"history_uci": list(pack.history_uci)}
+                if motif.motif_id == "zwischenzug" and motif.ply_index == 0 and motif.line != "threat"
+                else {}
+            ),
         },
         evidence_refs=[move_san] if move_san else [],
         certainty=motif.certainty,

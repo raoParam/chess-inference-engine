@@ -12,10 +12,18 @@ from backend.evidence.types import MotifEvidence
 
 @motif("zwischenzug")
 def zwischenzug(ctx: LineContext, trace=None) -> MotifEvidence | None:
-    for index in range(1, len(ctx.timeline.plies) - 2):
-        previous, before, after, reply = ctx.boards[index - 1:index + 3]
+    for index in range(0, len(ctx.timeline.plies) - 2):
+        if index == 0:
+            if ctx.name == "threat" or ctx.prior_move is None:
+                if trace is not None:
+                    ctx.reject(trace, 'zwischenzug', 'missing verified prior capture history for root move', ply_index=index)
+                continue
+            previous, capture = ctx.prior_move
+            before, after, reply = ctx.boards[0:3]
+        else:
+            previous, before, after, reply = ctx.boards[index - 1:index + 3]
+            capture = chess.Move.from_uci(ctx.timeline.plies[index - 1].uci)
         actor = before.turn
-        capture = chess.Move.from_uci(ctx.timeline.plies[index - 1].uci)
         intermediate = chess.Move.from_uci(ctx.timeline.plies[index].uci)
         recapture = chess.Move.from_uci(ctx.timeline.plies[index + 2].uci)
         square = capture.to_square
