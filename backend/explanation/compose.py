@@ -119,19 +119,42 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
             "lesson": "Stop advanced passed pawns by occupying the promotion square.",
         }
 
-    # 3. DIRECT_TACTIC — PROVEN direct board outcome (e.g. checkmate).
+    # 3. DIRECT_TACTIC — verified board outcome (e.g. checkmate or direct motif).
     if strategy == "DIRECT_TACTIC" and primary is not None and primary.validated:
+        is_later_mate = (
+            primary.relation == "mates"
+            and primary.line == "played"
+            and not negative
+            and primary.ply_index > 0
+        )
         if primary.relation == "mates":
-            headline = f"{color} delivers checkmate" if primary.line == "played" and not negative else "Missed checkmate"
+            if primary.line == "played" and not negative:
+                headline = "Line leads to checkmate" if is_later_mate else f"{color} delivers checkmate"
+            else:
+                headline = "Missed checkmate"
             lesson = plan.verified_lesson or "Check forcing checks and escape squares on every move."
         else:
             headline = _clean_label(plan.tactic_headline) or ("Strong tactic" if positive else "Verified tactical sequence")
             lesson = plan.verified_lesson or "Verify forcing lines and captures before choosing your move."
         if primary.relation == "mates" and plan.proof_line_san:
-            mating = plan.proof_line_san[-1]
+            mating = primary.move_san or plan.proof_line_san[-1]
             raw_label = _clean_label(plan.tactic_headline).lower() if plan.tactic_headline else "mate"
             label = raw_label if raw_label not in ("", "checkmate") else "mate"
-            parts = [f"{mating} is {label}."]
+            if is_later_mate:
+                parts = []
+                lead_check = next(
+                    (
+                        c for c in plan.supporting_claims
+                        if c.validated and c.line == "played" and c.ply_index == 0
+                        and c.kind in ("discovered_check", "double_check") and c.fact
+                    ),
+                    None,
+                )
+                if lead_check is not None:
+                    parts.append(_clean_label(lead_check.fact))
+                parts.append(f"The analyzed line leads to {label} with {mating}.")
+            else:
+                parts = [f"{mating} is {label}."]
         else:
             parts = [_clean_label(primary.fact)]
         if plan.escape_summary and plan.escape_summary not in primary.fact:
@@ -148,10 +171,18 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
             "lesson": lesson,
         }
 
-    # 4. COUNTERFACTUAL_DIFFERENCE — SUPPORTED PV difference (conservative wording).
+    # 4. COUNTERFACTUAL_DIFFERENCE — SUPPORTED / UNPROVEN PV difference (conservative wording).
     if strategy == "COUNTERFACTUAL_DIFFERENCE" and primary is not None and primary.validated:
+        is_later_mate = (
+            primary.relation == "mates"
+            and primary.line == "played"
+            and not negative
+            and primary.ply_index > 0
+        )
         if primary.relation == "mates" and negative:
             headline = f"{color} allows checkmate"
+        elif is_later_mate:
+            headline = "Line leads to checkmate"
         elif plan.tactic_headline:
             headline = _clean_label(plan.tactic_headline)
         elif positive and plan.classification in {"BEST", "GREAT", "BRILLIANT"}:
@@ -165,11 +196,24 @@ def compose_from_plan(plan: CoachingPlan | None) -> dict[str, str]:
         is_best_alt = negative and primary.line == "best" and bool(plan.preferred_san) and plan.preferred_san != plan.played_san
         # Preserve SAN casing (never lowercase Nxe5 / Bxe5 / Qxe5+).
         if primary.relation == "mates" and plan.proof_line_san:
-            mating = plan.proof_line_san[-1]
+            mating = primary.move_san or plan.proof_line_san[-1]
             raw_label = _clean_label(plan.tactic_headline) if plan.tactic_headline else "mate"
             label = raw_label if raw_label not in ("", "Checkmate", "checkmate") else "mate"
-            prefix = f"After {plan.played_san}, " if negative and mating != plan.played_san else ""
-            parts.append(f"{prefix}{mating} is {label}.")
+            if is_later_mate:
+                lead_check = next(
+                    (
+                        c for c in plan.supporting_claims
+                        if c.validated and c.line == "played" and c.ply_index == 0
+                        and c.kind in ("discovered_check", "double_check") and c.fact
+                    ),
+                    None,
+                )
+                if lead_check is not None:
+                    parts.append(_clean_label(lead_check.fact))
+                parts.append(f"The analyzed line leads to {label.lower()} with {mating}.")
+            else:
+                prefix = f"After {plan.played_san}, " if negative and mating != plan.played_san else ""
+                parts.append(f"{prefix}{mating} is {label}.")
         elif is_best_alt and not fact.startswith(("In the better line", "Better was")):
             parts.append(f"In the better line starting with {plan.preferred_san}, {_lower_lead(fact)}")
         elif fact and not fact.startswith(("In the analyzed line", "Later,", "After ")):

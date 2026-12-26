@@ -245,7 +245,10 @@ def _select_render_strategy(
             and primary.validation_status == "VERIFIED"
             and classification in {"BEST", "GREAT", "BRILLIANT", "EXCELLENT", "GOOD"}
             and primary.line == "played"
-            and primary.kind in {"fork", "skewer", "discovered_check", "discovered_attack", "double_check", "x_ray", "pin", "promotion_threat", "forcing_attack", "sacrificial_fork"}
+            and (
+                primary.kind in {"fork", "skewer", "discovered_check", "discovered_attack", "double_check", "x_ray", "pin", "promotion_threat", "forcing_attack", "sacrificial_fork"}
+                or primary.relation == "mates"
+            )
         ):
             return "DIRECT_TACTIC"
     if has_positional_fact:

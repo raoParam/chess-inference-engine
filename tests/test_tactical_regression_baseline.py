@@ -111,7 +111,7 @@ def test_baseline_a2_hanging_queen_outranks_best_line_promotion():
 
 
 @pytest.mark.parametrize(
-    ("case_id", "fen", "move_uci", "before", "after", "expected_motif"),
+    ("case_id", "fen", "move_uci", "before", "after", "expected_motif", "expected_headline_terms", "expected_because_terms", "forbid_unproven_win"),
     [
         (
             "B1_0120_fork",
@@ -120,6 +120,9 @@ def test_baseline_a2_hanging_queen_outranks_best_line_promotion():
             Line(-411, None, 10, ["f7f5", "e4e6", "c6e6", "g4f3", "e6f7", "f3f4"]),
             Line(-486, None, 10, ["g4f4", "f5e4", "f4e4", "c6e8", "b1e1", "d5d8"]),
             "fork",
+            ("fork",),
+            ("pawn", "f5", "rook", "e4", "queen", "g4"),
+            False,
         ),
         (
             "B2_0107_pin",
@@ -128,6 +131,9 @@ def test_baseline_a2_hanging_queen_outranks_best_line_promotion():
             Line(-277, None, 10, ["c6d6", "d2e3", "d6d4", "f7f6", "f5f6", "e3d4"]),
             Line(-479, None, 10, ["d2e2", "d6d4", "f7c7", "d4d6", "c7c4", "f5g4"]),
             "pin",
+            ("pin",),
+            ("bishop", "d4", "king", "d2"),
+            False,
         ),
         (
             "B3_0086_skewer",
@@ -136,6 +142,9 @@ def test_baseline_a2_hanging_queen_outranks_best_line_promotion():
             Line(444, None, 10, ["h7h8", "f8e7", "h8a8", "b2a2", "f3e5", "a2a4"]),
             Line(396, None, 10, ["f8e7", "h8a8", "b2a2", "g2g4", "b6b5", "a8b8"]),
             "skewer",
+            ("skewer",),
+            ("king", "f8", "rook", "a8"),
+            False,
         ),
         (
             "B4_0091_discovered_check",
@@ -144,6 +153,9 @@ def test_baseline_a2_hanging_queen_outranks_best_line_promotion():
             Line(None, 2, 10, ["g5e6", "h6h5", "e3h3"]),
             Line(None, 1, 10, ["h6h5", "e3h3"]),
             "discovered_check",
+            ("line leads to checkmate",),
+            ("ne6+", "e3", "qh3#", "leads to mate"),
+            True,
         ),
         (
             "B5_0085_double_check",
@@ -152,16 +164,39 @@ def test_baseline_a2_hanging_queen_outranks_best_line_promotion():
             Line(-522, None, 10, ["g4f3", "g2f3", "g6h5", "f3g2", "h5e2"]),
             Line(-573, None, 10, ["g2f1", "f3e2", "f1e2", "g6h5", "f2f3"]),
             "double_check",
+            ("double check",),
+            ("bxf3+", "two pieces"),
+            True,
         ),
     ],
 )
-def test_baseline_suite_b_motifs(case_id, fen, move_uci, before, after, expected_motif):
+def test_baseline_suite_b_motifs(
+    case_id,
+    fen,
+    move_uci,
+    before,
+    after,
+    expected_motif,
+    expected_headline_terms,
+    expected_because_terms,
+    forbid_unproven_win,
+):
     """Suite B verified positive anchors across fork, pin, skewer, discovered, and double check."""
     _, story, composed = _analyze(fen, move_uci, before, after)
     assert story.main is not None, f"{case_id}: expected main motif {expected_motif}"
     assert story.main.motif_id == expected_motif, f"{case_id}: got {story.main.motif_id}"
-    if expected_motif == "double_check":
-        assert "double check" in composed["headline"].lower()
+
+    headline = (composed.get("headline") or "").lower()
+    because = (composed.get("because") or "").lower()
+    assert any(term in headline for term in expected_headline_terms), (
+        f"{case_id}: headline {headline!r} missing any of {expected_headline_terms}"
+    )
+    for term in expected_because_terms:
+        assert term in because, f"{case_id}: because {because!r} missing {term!r}"
+    if forbid_unproven_win:
+        assert "wins " not in because and "for free" not in because, (
+            f"{case_id}: explanation claimed unproven material win: {because!r}"
+        )
 
 
 def test_baseline_truncated_pv_warning_and_no_fabricated_mate():
@@ -174,3 +209,67 @@ def test_baseline_truncated_pv_warning_and_no_fabricated_mate():
     )
     assert "mate_unverified:after_lines[0]" in verified.warnings
     assert story.classification != "BLUNDER"
+
+
+def test_mate_rendering_immediate_checkmate():
+    """Immediate checkmate on ply 0 uses 'delivers checkmate' wording."""
+    _, story, composed = _analyze(
+        "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+        "a1a8",
+        Line(None, 1, 10, ["a1a8"]),
+        Line(None, 0, 10, []),
+    )
+    assert story.main is not None
+    assert "delivers checkmate" in composed["headline"].lower()
+    assert "ra8#" in composed["because"].lower()
+
+
+def test_mate_rendering_later_mate_on_played_pv_is_distinct_and_unproven():
+    """Later mate on played PV (B4_0091) never claims Ne6+ itself is checkmate or PROVEN."""
+    _, story, composed = _analyze(
+        "4rr2/pp1b3p/5npk/q1p3N1/8/2N1Q3/PP3PPP/R3K2R w KQ - 8 20",
+        "g5e6",
+        Line(None, 2, 10, ["g5e6", "h6h5", "e3h3"]),
+        Line(None, 1, 10, ["h6h5", "e3h3"]),
+    )
+    plan = story.coaching_plan
+    assert plan is not None and plan.primary_claim is not None
+    assert plan.primary_claim.causal_proof_status == "UNPROVEN"
+    assert plan.render_strategy == "DIRECT_TACTIC"
+    headline = composed["headline"].lower()
+    because = composed["because"].lower()
+    assert headline == "line leads to checkmate"
+    assert "delivers checkmate" not in headline
+    assert "uncovers check" in because
+    assert "e3" in because
+    assert "qh3#" in because
+    assert "every reply" not in because
+    assert "by force" not in because
+    assert composed["line"] == "Ne6+ Kh5 Qh3#"
+
+
+def test_mate_rendering_only_on_best_branch_does_not_leak_played_delivery():
+    """Missing mate-in-1 (mate exists only on best branch) must never claim 'delivers checkmate'."""
+    _, story, composed = _analyze(
+        "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+        "g1f1",
+        Line(None, 1, 10, ["a1a8"]),
+        Line(500, None, 10, ["g8f8", "f1e2"]),
+    )
+    headline = (composed.get("headline") or "").lower()
+    assert "delivers checkmate" not in headline
+    assert "line leads to checkmate" not in headline
+    assert story.classification in ("BLUNDER", "MISTAKE", "INACCURACY")
+
+
+def test_mate_rendering_invalid_mate_pv_no_invented_mate():
+    """Invalid mate score on a non-mating PV must never invent a mate headline."""
+    verified, _, composed = _analyze(
+        "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+        "g1f1",
+        Line(0, 1, 10, ["h2h3"]),
+        Line(0, None, 10, ["g8f8"]),
+    )
+    assert "mate_unverified:before_lines[0]" in verified.warnings
+    assert "checkmate" not in (composed.get("headline") or "").lower()
+    assert "leads to mate" not in (composed.get("because") or "").lower()
